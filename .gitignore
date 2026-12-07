@@ -1,0 +1,17 @@
+# Liste blanche : seuls les sources, le projet, la sortie Mac et le workflow
+# sont publies (pas les notes, sauvegardes, designs, outils de test ni builds Windows)
+/*
+!/.gitignore
+!/.gitattributes
+!/.github/
+!/Axone.jucer
+!/Source/
+!/JuceLibraryCode/
+!/Builds/
+!/packaging/
+
+# builds locaux
+/Builds/VisualStudio*/
+/Builds/MacOSX/build/
+*.user
+.DS_Store

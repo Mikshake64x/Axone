@@ -1,0 +1,82 @@
+name: macOS build (Standalone + VST3 + pkg)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+# actions: write : pour supprimer les anciens artefacts (quota de stockage)
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: JUCE 9.0.6
+        run: git clone --depth 1 --branch 9.0.6 https://github.com/juce-framework/JUCE.git JUCE
+
+      - name: Version
+        run: |
+          V=$(grep -o ' version="[0-9]*\.[0-9]*\.[0-9]*"' Axone.jucer | head -1 | sed 's/.*"\(.*\)"/\1/')
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+          # etiquette de build (comme l'installeur Windows, MyAppLabel) : vide = version finale
+          echo "LABEL=_beta" >> "$GITHUB_ENV"
+          echo "Version $V beta"
+
+      - name: Build (Standalone + VST3)
+        run: bash packaging/ci_build.sh "Builds/MacOSX/Axone.xcodeproj" build.log
+
+      - name: Ad-hoc signing
+        run: |
+          set -e
+          OUT="Builds/MacOSX/build/Release"
+          echo "::notice::produits : $(ls "$OUT" 2>&1 | tr '\n' ' ')"
+          for b in "$OUT/Axone.app" "$OUT/Axone.vst3"; do
+            codesign --force --deep -s - "$b"
+            codesign --verify --verbose "$b"
+            lipo -archs "$b/Contents/MacOS/"* || true
+          done
+
+      - name: Package (.pkg)
+        run: |
+          set -e
+          OUT="Builds/MacOSX/build/Release"
+          mkdir -p stage/app stage/vst3 pkgs
+          cp -R "$OUT/Axone.app" stage/app/
+          cp -R "$OUT/Axone.vst3" stage/vst3/
+          chmod +x packaging/scripts/postinstall
+          # bundles non relocalisables : toujours installes a leur place
+          for c in app vst3; do
+            pkgbuild --analyze --root "stage/$c" "stage/$c.plist"
+            plutil -replace BundleIsRelocatable -bool NO "stage/$c.plist"
+          done
+          pkgbuild --root stage/app  --component-plist stage/app.plist  --install-location /Applications \
+                   --identifier com.SideKeySystem.Axone.app  --version "$VERSION" pkgs/app.pkg
+          pkgbuild --root stage/vst3 --component-plist stage/vst3.plist --install-location /Library/Audio/Plug-Ins/VST3 \
+                   --identifier com.SideKeySystem.Axone.vst3 --version "$VERSION" \
+                   --scripts packaging/scripts pkgs/vst3.pkg
+          productbuild --synthesize --package pkgs/app.pkg --package pkgs/vst3.pkg distribution.xml
+          productbuild --distribution distribution.xml --package-path pkgs "Axone_macOS_v$VERSION$LABEL.pkg"
+          ls -la *.pkg
+
+      # On ne garde que le nouveau .pkg (quota de stockage des artefacts)
+      - name: Free artifact storage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ids=$(gh api --paginate "repos/${{ github.repository }}/actions/artifacts?per_page=100" --jq '.artifacts[].id')
+          n=0
+          for id in $ids; do
+            gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id" && n=$((n+1)) || true
+          done
+          echo "::notice::anciens artefacts supprimes : $n"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Axone_macOS_v${{ env.VERSION }}${{ env.LABEL }}
+          path: Axone_macOS_v*.pkg
+          retention-days: 14

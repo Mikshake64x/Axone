@@ -1,0 +1,293 @@
+#pragma once
+#include <JuceHeader.h>
+#include "OptionsUi.h"
+#include "AppMode.h"
+#include "Params.h"
+
+//==============================================================================
+// Options d'Axone : tiroir a droite, meme design que Merlin Alpha / Sevenpack
+// (OptionsUi : onglets, cartes de reglages, interrupteurs, choix coches).
+// Pages : Design, Affichage, Oscilloscope, Jeu, MIDI, A propos.
+//==============================================================================
+class AxoneOptions : public juce::Component
+{
+public:
+    struct State
+    {
+        int waveStyle = 0;
+        int windowSize = 2;        // indice dans AxoneProcessor::windowPcts() (200, 195... 100... 50 %)
+        int wood = 1;              // 0 sans, 1 Classic, 2 New
+        int knobs = 0;             // 0 Soft, 1 Aluminium, 2 Soft-touch (1.1.38)
+        bool dark = false, light = false, tooltips = true;
+        float tune = 440.0f;
+        int lineWidth = 20, persist = 0, timeWin = 2;   // 20 / 25 / 30 / 40 ms
+        int bendRange = 0;         // +-2, 7, 12, 24
+        bool learn = false;
+        int ccCount = 0;
+        juce::String authorName, authorSite;   // 1.1.48 : auteur des sons enregistres
+    };
+
+    static constexpr int kDrawerWidth = 400;
+
+    AxoneOptions()
+    {
+        setLookAndFeel (&laf);
+        setWantsKeyboardFocus (true);
+        for (int i = 0; i < kNumPages; ++i)
+        {
+            auto* item = tabs.add (new OptionsUi::CategoryItem (U8 (pageDefs()[i].name), pageDefs()[i].icon, juce::Colour (pageDefs()[i].colour)));
+            addAndMakeVisible (item);
+            item->setCompact (true);
+            item->onClick = [this, i] { showPage (i); };
+        }
+        addAndMakeVisible (closeButton);
+        closeButton.onClick = [this] { if (onDismiss) onDismiss(); };
+        addAndMakeVisible (viewport);
+        viewport.setScrollBarsShown (true, false);
+        viewport.setScrollBarThickness (8);
+        for (auto& p : pages) p.setCompact (true);
+        build();
+        showPage (0);
+    }
+
+    ~AxoneOptions() override { setLookAndFeel (nullptr); }
+
+    void setState (const State& s)
+    {
+        pages[kDesign].setChoice (s.waveStyle == 2 ? 1 : 0);   // lignes : Standard, Neon
+        woodSeg.setSelected (juce::jlimit (0, 2, s.wood));
+        knobSeg.setSelected (juce::jlimit (0, 3, s.knobs));
+        darkSwitch.setOn (s.dark);
+        lightSwitch.setOn (s.light);
+        if (! tuneSlider.isMouseButtonDown (true)) tuneSlider.setValue (s.tune);
+        tipSwitch.setOn (s.tooltips);
+        if (! widthSlider.isMouseButtonDown (true)) widthSlider.setValue (s.lineWidth);
+        if (! persistSlider.isMouseButtonDown (true)) persistSlider.setValue (s.persist);
+        timeSeg.setSelected (juce::jlimit (0, 3, s.timeWin));
+        bendSeg.setSelected (juce::jlimit (0, 3, s.bendRange));
+        learnSwitch.setOn (s.learn);
+        if (! authorEdit.hasKeyboardFocus (true)) authorEdit.setText (s.authorName, juce::dontSendNotification);
+        if (! siteEdit.hasKeyboardFocus (true)) siteEdit.setText (s.authorSite, juce::dontSendNotification);
+        styleFields();
+        pages[kMidi].setRowSubtitle (U8 ("Contr\xc3\xb4leurs assign\xc3\xa9s"),
+                                     s.ccCount == 0 ? U8 ("Aucun pour l'instant")
+                                                    : juce::String (s.ccCount) + (s.ccCount > 1 ? U8 (" molettes pilot\xc3\xa9" "es par un CC") : U8 (" molette pilot\xc3\xa9" "e par un CC")));
+    }
+
+    void showPage (int index)
+    {
+        current = juce::jlimit (0, kNumPages - 1, index);
+        for (int i = 0; i < kNumPages; ++i)
+            tabs[i]->setToggleState (i == current, juce::dontSendNotification);
+        viewport.setViewedComponent (&pages[current], false);
+        pages[current].sendLookAndFeelChange();
+        viewport.setViewPosition (0, 0);
+    }
+
+    void resized() override
+    {
+        auto b = getLocalBounds();
+        titleArea = b.removeFromTop (48);
+        closeButton.setBounds (juce::Rectangle<int> (26, 26).withCentre ({ titleArea.getRight() - 22, titleArea.getCentreY() }));
+        auto t = b.removeFromTop (30).reduced (10, 0);
+        const int gap = 3, n = tabs.size();
+        const int tw = (t.getWidth() - gap * (n - 1)) / juce::jmax (1, n);
+        for (auto* it : tabs) { it->setBounds (t.removeFromLeft (tw)); t.removeFromLeft (gap); }
+        b.removeFromTop (6);
+        b.removeFromBottom (6);
+        viewport.setBounds (b);
+        for (auto& p : pages) p.layout (viewport.getWidth() - viewport.getScrollBarThickness());
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto th = OptionsUi::Theme::current();
+        g.fillAll (th.bg);
+        g.setColour (th.sep);
+        g.fillRect (0, 0, 1, getHeight());
+        auto t = titleArea.withTrimmedLeft (16).withTrimmedRight (44);
+        g.setColour (th.fg);
+        g.setFont (OptionsUi::font (18.0f, 2));
+        g.drawText ("Options", t, juce::Justification::centredLeft, true);
+        const float w = juce::GlyphArrangement::getStringWidth (OptionsUi::font (18.0f, 2), "Options");
+        g.setColour (th.muted);
+        g.setFont (OptionsUi::font (12.5f));
+        g.drawText ("Axone " + juce::String (ProjectInfo::versionString), t.withTrimmedLeft (juce::roundToInt (w) + 10), juce::Justification::centredLeft, true);
+    }
+
+    bool keyPressed (const juce::KeyPress& key) override
+    {
+        if (key == juce::KeyPress::escapeKey && onDismiss) { onDismiss(); return true; }
+        return false;
+    }
+
+    std::function<void()> onDismiss;
+    std::function<void (int)> onWaveStyle, onWindowSize, onLineWidth, onPersist, onTimeWin, onBendRange, onWood, onKnobs;
+    std::function<void (bool)> onDark, onLight, onTooltips, onLearn;
+    std::function<void (float)> onTune;
+    std::function<void (const juce::String&, const juce::String&)> onAuthor;   // nom, site
+    std::function<void()> onForgetCcs, onInitSound, onOpenTables;
+
+private:
+    enum { kDesign, kDisplay, kScope, kPlay, kMidi, kAbout, kNumPages };
+    struct PageDef { const char* name; OptionsUi::Icon icon; juce::uint32 colour; };
+    static const PageDef* pageDefs()
+    {
+        using OptionsUi::Icon;
+        static const PageDef d[kNumPages] = {
+            { "Design",    Icon::brush,   0xffbf5af2 },
+            { "Affichage", Icon::window,  0xff0a84ff },
+            { "Oscillo",   Icon::scope,   0xff30b0c7 },
+            { "Jeu",       Icon::music,   0xffff9f0a },
+            { "MIDI",      Icon::fader,   0xff30d158 },
+            { "Infos",     Icon::info,    0xff8e8e93 },
+        };
+        return d;
+    }
+
+    void build()
+    {
+        using OptionsUi::Icon;
+        // ---- Design : vue des frames
+        {
+            auto& p = pages[kDesign];
+            p.addGroup (U8 ("Vue des frames"), U8 ("Pour les deux oscillateurs. Tout est dessin\xc3\xa9 par la carte graphique (OpenGL)."));
+            struct S { const char* badge; juce::uint32 col; const char* title; const char* sub; };
+            static const S styles[] = {
+                { "ST", 0xff8e8e93, "Standard",      "Frames empil\xc3\xa9" "es en diagonale, frame jou\xc3\xa9" "e en couleur" },
+                { "NE", 0xff30b0c7, "N\xc3\xa9on",   "\xc3\x89" "cran sombre, traits lumineux" },
+            };   // Maillage, Cristal et Cristal clair retires en 1.1.19 (anciens reglages -> Standard)
+            static const int styleOf[] { 0, 2 };   // ligne -> style de GpuWaveView
+            for (int i = 0; i < 2; ++i)
+                p.addChoiceRow (styles[i].badge, juce::Colour (styles[i].col), U8 (styles[i].title), U8 (styles[i].sub), i == 0,
+                                [this, i] { pages[kDesign].setChoice (i); if (onWaveStyle) onWaveStyle (styleOf[i]); });
+            p.addGroup ("Cadre", U8 ("Le bois de Sevenpack Alpha (bois de Sunny) autour du synth\xc3\xa9."));
+            p.addRow (Icon::palette, juce::Colour (0xffa2845e), "Bois", U8 ("Classic : ch\xc3\xaane clair \xc2\xb7 New : planches"), &woodSeg, woodSeg.getIdealWidth());
+            woodSeg.onChange = [this] (int i) { if (onWood) onWood (i); };
+            p.addGroup ("Knobs", U8 ("Soft : les knobs d'origine \xc2\xb7 Aluminium : capuchon bross\xc3\xa9, jupe molet\xc3\xa9" "e \xc2\xb7 Soft-touch : caoutchouc mat, anneau de valeur \xc2\xb7 Chrome : m\xc3\xa9tal poli, point lumineux."));
+            p.addRow (Icon::fader, juce::Colour (0xff5e5ce6), "Style des knobs", U8 ("Pour tous les knobs du synth\xc3\xa9"), &knobSeg, knobSeg.getIdealWidth());
+            knobSeg.onChange = [this] (int i) { if (onKnobs) onKnobs (i); };
+        }
+        // ---- Affichage
+        {
+            auto& p = pages[kDisplay];
+            p.addGroup (U8 ("Fen\xc3\xaatre"));
+            p.addRow (Icon::theme, juce::Colour (0xff2d3340), U8 ("Th\xc3\xa8me sombre"), U8 ("Aussi par les boutons Clair / Sombre en haut"), &darkSwitch, 44, 26);
+            p.addRow (Icon::gauge, juce::Colour (0xff30d158), U8 ("Vue l\xc3\xa9g\xc3\xa8re"), U8 ("\xc3\x89" "crans OpenGL \xc3\xa0 30 i/s au lieu de 60 (oscilloscope, tables)"), &lightSwitch, 44, 26);
+            // taille de la fenetre : menu de l'en-tete (1.1.29)
+            darkSwitch.onChange = [this] (bool b) { if (onDark) onDark (b); };
+            lightSwitch.onChange = [this] (bool b) { if (onLight) onLight (b); };
+        }
+        // ---- Oscilloscope
+        {
+            auto& p = pages[kScope];
+            p.addGroup ("Trace");
+            widthSlider.setDefault (50.0);
+            p.addRow (Icon::phase, juce::Colour (0xff30b0c7), U8 ("\xc3\x89" "paisseur du trait"), U8 ("Double-clic : valeur d'origine"), &widthSlider, 240);
+            persistSlider.setRange (0.0, 100.0, 1.0, 50.0);
+            persistSlider.setDefault (35.0);   // 100 ms
+            persistSlider.formatValue = [] (double v)
+            {
+                const float ms = v <= 0.0 ? 0.0f : 20.0f * std::pow (100.0f, (float) v / 100.0f);
+                return ms <= 0.0f ? juce::String ("Off") : ms < 1000.0f ? juce::String (juce::roundToInt (ms)) + " ms" : juce::String (ms / 1000.0f, 1) + " s";
+            };
+            p.addRow (Icon::glass, juce::Colour (0xff30b0c7), U8 ("R\xc3\xa9manence"), U8 ("Tra\xc3\xae" "n\xc3\xa9" "e de phosphore, Off \xc3\xa0 2 s"), &persistSlider, 240);
+            p.addGroup (U8 ("Fen\xc3\xaatre de temps"), U8 ("Valeur \xc3\xa0 l'ouverture ; le curseur TIME la change en direct."));
+            p.addRow (Icon::timer, juce::Colour (0xffff9f0a), U8 ("Dur\xc3\xa9" "e affich\xc3\xa9" "e"), U8 ("30 ms : sons brefs et basses lisibles"), &timeSeg, timeSeg.getIdealWidth());
+            widthSlider.onValueChange = [this] { if (onLineWidth) onLineWidth (juce::roundToInt (widthSlider.getValue())); };
+            persistSlider.onValueChange = [this] { if (onPersist) onPersist (juce::roundToInt (persistSlider.getValue())); };
+            timeSeg.onChange = [this] (int i) { if (onTimeWin) onTimeWin (i); };
+        }
+        // ---- Jeu
+        {
+            auto& p = pages[kPlay];
+            p.addGroup ("Clavier");
+            p.addRow (Icon::music, juce::Colour (0xffff9f0a), "Plage du pitch bend", U8 ("Demi-tons, vers le haut et vers le bas"), &bendSeg, bendSeg.getIdealWidth());
+            tuneSlider.setRange (415.0, 466.0, 0.5, 440.0);
+            tuneSlider.setDefault (440.0);
+            tuneSlider.formatValue = [] (double v) { return juce::String (v, v == std::floor (v) ? 0 : 1) + " Hz"; };
+            p.addRow (Icon::fidelity, juce::Colour (0xffff9f0a), "Accordage", U8 ("Fr\xc3\xa9quence du La : 432, 440, 442 Hz\xe2\x80\xa6 \xc2\xb7 double-clic : 440"), &tuneSlider, 240);
+            tuneSlider.onValueChange = [this] { if (onTune) onTune ((float) tuneSlider.getValue()); };
+            p.addGroup ("Son", U8 ("Init remet tous les r\xc3\xa9glages, les modulations et les tables de base."));
+            p.addRow (Icon::back, juce::Colour (0xffff453a), U8 ("Son de d\xc3\xa9part"), U8 ("Repartir d'un son neutre"), &initBtn, 80);
+            bendSeg.onChange = [this] (int i) { if (onBendRange) onBendRange (i); };
+            initBtn.onClick = [this] { if (onInitSound) onInitSound(); };
+            // 1.1.48 : auteur des sons, repris a chaque enregistrement
+            p.addGroup ("Auteur des sons", U8 ("Repris dans chaque son que tu enregistres. Les sons d\xc3\xa9j\xc3\xa0 enregistr\xc3\xa9s gardent leur auteur."));
+            p.addRow (Icon::key, juce::Colour (0xffbf5af2), "Nom", U8 ("Ton nom ou ton label"), &authorEdit, 190);
+            p.addRow (Icon::window, juce::Colour (0xff0a84ff), "Site", U8 ("Ex. : monsite.fr"), &siteEdit, 190);
+            for (auto* ed : { &authorEdit, &siteEdit })
+            {
+                ed->setInputRestrictions (60);
+                ed->setIndents (8, 0);
+                ed->setJustification (juce::Justification::centredLeft);
+                ed->onTextChange = [this] { if (onAuthor) onAuthor (authorEdit.getText().trim(), siteEdit.getText().trim()); };
+                ed->onReturnKey = [ed] { ed->giveAwayKeyboardFocus(); };
+            }
+            authorEdit.setTextToShowWhenEmpty (U8 ("Ton nom"), juce::Colours::grey);
+            siteEdit.setTextToShowWhenEmpty ("monsite.fr", juce::Colours::grey);
+            styleFields();
+        }
+        // ---- MIDI
+        {
+            auto& p = pages[kMidi];
+            p.addGroup ("MIDI Learn", U8 ("Clic droit sur une molette : MIDI Learn ou oublier son CC."));
+            p.addRow (Icon::fader, juce::Colour (0xff30d158), "Mode MIDI Learn", U8 ("Clique une molette puis bouge un contr\xc3\xb4leur"), &learnSwitch, 44, 26);
+            p.addRow (Icon::stack, juce::Colour (0xff0a84ff), U8 ("Contr\xc3\xb4leurs assign\xc3\xa9s"), U8 ("Aucun pour l'instant"));
+            p.addRow (Icon::close, juce::Colour (0xffff453a), "Tout oublier", U8 ("Retire tous les CC assign\xc3\xa9s"), &forgetBtn, 80);
+            learnSwitch.onChange = [this] (bool b) { if (onLearn) onLearn (b); };
+            forgetBtn.onClick = [this] { if (onForgetCcs) onForgetCcs(); };
+        }
+        // ---- Infos
+        {
+            auto& p = pages[kAbout];
+            p.addGroup ({});
+            p.addRow (Icon::spectrum, juce::Colour (0xff5e5ce6), "Axone", "Version " + juce::String (ProjectInfo::versionString) + " beta");
+            p.addRow (Icon::key, juce::Colour (0xffffcc00), "Side Key System", "sidekeysystem.com");
+            p.addGroup ("Tables d'onde");
+            p.addRow (Icon::folder, juce::Colour (0xff0a84ff), "Mes tables", U8 ("Les .wav import\xc3\xa9s y sont copi\xc3\xa9s"), &tablesBtn, 80);
+            tablesBtn.onClick = [this] { if (onOpenTables) onOpenTables(); };
+        }
+        for (int i = 0; i < kNumPages; ++i) tabs[i]->setCount (pages[i].getNumVisibleRows());
+    }
+
+    // champs de texte aux couleurs du theme des options (clair / sombre)
+    void styleFields()
+    {
+        const auto th = OptionsUi::Theme::current();
+        for (auto* ed : { &authorEdit, &siteEdit })
+        {
+            ed->setFont (OptionsUi::font (13.5f));
+            ed->setColour (juce::TextEditor::backgroundColourId, th.field);
+            ed->setColour (juce::TextEditor::textColourId, th.fg);
+            ed->setColour (juce::TextEditor::outlineColourId, th.edge);
+            ed->setColour (juce::TextEditor::focusedOutlineColourId, th.accent);
+            ed->setColour (juce::TextEditor::highlightColourId, th.accent.withAlpha (0.3f));
+            ed->setColour (juce::CaretComponent::caretColourId, th.accent);
+            ed->applyFontToAllText (OptionsUi::font (13.5f));
+            ed->applyColourToAllText (th.fg);
+        }
+    }
+
+    // declare en premier : detruit en dernier
+    OptionsUi::LookAndFeel laf;
+    juce::SharedResourcePointer<OptionsUi::IconSet> icons;
+
+    OptionsUi::Segmented woodSeg { { "Sans", "Classic", "New" } };
+    OptionsUi::Segmented knobSeg { { "Soft", "Aluminium", "Soft-touch", "Chrome" } };
+    OptionsUi::Switch darkSwitch, lightSwitch, tipSwitch, learnSwitch;
+    OptionsUi::ValueSlider widthSlider, persistSlider, tuneSlider;
+    OptionsUi::Segmented timeSeg { { "20 ms", "25 ms", "30 ms", "40 ms" } };
+    OptionsUi::Segmented bendSeg { { U8 ("\xc2\xb1" "2"), U8 ("\xc2\xb1" "7"), U8 ("\xc2\xb1" "12"), U8 ("\xc2\xb1" "24") } };
+    OptionsUi::PillButton initBtn { "Init" }, forgetBtn { "Oublier" }, tablesBtn { "Ouvrir" };
+    juce::TextEditor authorEdit, siteEdit;
+
+    OptionsUi::Page pages[kNumPages];
+    juce::OwnedArray<OptionsUi::CategoryItem> tabs;
+    OptionsUi::CloseButton closeButton;
+    juce::Viewport viewport;
+    int current = 0;
+    juce::Rectangle<int> titleArea;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AxoneOptions)
+};

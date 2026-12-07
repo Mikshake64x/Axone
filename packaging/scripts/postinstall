@@ -1,0 +1,9 @@
+#!/bin/sh
+# Axone : apres installation, retire l'attribut de quarantaine de l'appli et
+# du plugin (sinon Gatekeeper les bloque, faute de notarisation).
+for p in "/Applications/Axone.app" "/Library/Audio/Plug-Ins/VST3/Axone.vst3"; do
+    if [ -e "$p" ]; then
+        xattr -dr com.apple.quarantine "$p" 2>/dev/null
+    fi
+done
+exit 0

@@ -1,0 +1,8 @@
+* text=auto
+*.sh text eol=lf
+packaging/scripts/* text eol=lf
+*.yml text eol=lf
+*.wav binary
+*.jpg binary
+*.png binary
+*.nib binary

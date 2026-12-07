@@ -1,0 +1,802 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+
+AxoneProcessor::AxoneProcessor()
+    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      apvts (*this, nullptr, "AXONE", Params::createLayout()),
+      engine (apvts)
+{
+    numParams = getParameters().size();
+    ccMap.reset (new std::atomic<int>[(size_t) numParams]);
+    for (int i = 0; i < numParams; ++i) ccMap[(size_t) i].store (-1);
+
+    for (int s = 0; s < 4; ++s) loadTable (s, defaultTable (s));
+    ensureFactoryPresets();
+    fx.bind (apvts);
+    loadPrefs();
+    loadInitPreset();   // 1.1.35 : une nouvelle instance part du son Init (l'hote remet ensuite son etat s'il en a un)
+    linkFollower = std::make_unique<LinkFollower> (*this);
+}
+
+//==============================================================================
+AxoneProcessor::LinkFollower::LinkFollower (AxoneProcessor& p) : proc (p)
+{
+    for (int o = 0; o < 2; ++o)
+    {
+        const juce::String pre = "o" + juce::String (o + 1) + "_";
+        for (int i = 0; i < Params::kTableParams; ++i)
+        {
+            const juce::String id1 = pre + Params::tableParam (i), id2 = id1 + "2";
+            auto* a = proc.apvts.getParameter (id1);
+            auto* b = proc.apvts.getParameter (id2);
+            p1[o][i] = a; p2[o][i] = b;
+            keys[id1] = { o, i, 0, a, b };
+            keys[id2] = { o, i, 1, b, a };
+        }
+        keys[pre + "link"] = { o, 0, 2, nullptr, nullptr };
+        keys[pre + "lkmask"] = { o, 0, 2, nullptr, nullptr };
+        recompute (o);
+    }
+    for (auto& [id, k] : keys) proc.apvts.addParameterListener (id, this);
+}
+
+AxoneProcessor::LinkFollower::~LinkFollower()
+{
+    for (auto& [id, k] : keys) proc.apvts.removeParameterListener (id, this);
+}
+
+void AxoneProcessor::LinkFollower::recompute (int o)
+{
+    for (int i = 0; i < Params::kTableParams; ++i)
+    {
+        auto* a = p1[o][i];
+        auto* b = p2[o][i];
+        if (a != nullptr && b != nullptr)
+            offset[o][i].store (b->convertFrom0to1 (b->getValue()) - a->convertFrom0to1 (a->getValue()));
+    }
+}
+
+void AxoneProcessor::LinkFollower::parameterChanged (const juce::String& id, float v)
+{
+    const auto it = keys.find (id);
+    if (it == keys.end()) return;
+    const auto& k = it->second;
+    if (k.which == 2) { if (mute.load() == 0) recompute (k.o); return; }   // on lie / delie : ecarts du moment
+    if (mute.load() > 0 || k.other == nullptr || ! proc.engine.linked (k.o, k.item)) return;
+    const float off = offset[k.o][k.item].load();
+    const auto& range = k.other->getNormalisableRange();
+    const float target = juce::jlimit (range.start, range.end, k.which == 0 ? v + off : v - off);
+    if (std::abs (k.other->convertFrom0to1 (k.other->getValue()) - target) < 1.0e-6f) return;
+    ++mute;
+    k.other->setValueNotifyingHost (k.other->convertTo0to1 (target));
+    --mute;
+}
+
+//==============================================================================
+namespace
+{
+    struct SnapAction : public juce::UndoableAction
+    {
+        SnapAction (AxoneProcessor& pr, AxoneProcessor::Snap b, AxoneProcessor::Snap a) : p (pr), before (std::move (b)), after (std::move (a)) {}
+        bool perform() override { if (first) { first = false; return true; } p.applySnap (after); return true; }   // deja fait a la souris
+        bool undo() override { p.applySnap (before); return true; }
+        int getSizeInUnits() override { return (int) (before.p.size() + after.p.size()) * 4; }
+        AxoneProcessor& p;
+        AxoneProcessor::Snap before, after;
+        bool first = true;
+    };
+}
+
+AxoneProcessor::Snap AxoneProcessor::takeSnap() const
+{
+    Snap s;
+    const auto& params = getParameters();
+    s.p.reserve ((size_t) params.size());
+    for (auto* prm : params) s.p.push_back (prm->getValue());
+    for (auto& sl : engine.slots)
+        if (sl.src.load() >= 0 && sl.target.load() >= 0)
+            s.m.push_back ({ (float) sl.src.load(), (float) sl.target.load(), sl.amt.load(), sl.bip.load() ? 1.0f : 0.0f });
+    return s;
+}
+
+void AxoneProcessor::applySnap (const Snap& s)
+{
+    LinkMute lm (*this);   // les deux tables reprennent leurs valeurs telles quelles
+    const auto& params = getParameters();
+    for (int i = 0; i < juce::jmin (params.size(), (int) s.p.size()); ++i)
+        if (std::abs (params[i]->getValue() - s.p[(size_t) i]) > 1.0e-6f)
+        {
+            params[i]->beginChangeGesture();
+            params[i]->setValueNotifyingHost (s.p[(size_t) i]);
+            params[i]->endChangeGesture();
+        }
+    if (takeSnap().m != s.m)
+    {
+        for (int i = 0; i < SynthEngine::kSlots; ++i) removeMod (i);
+        for (auto& m : s.m) addMod ((int) m[0], (int) m[1], m[2], m[3] > 0.5f ? 1 : 0);
+    }
+}
+
+void AxoneProcessor::beginGesture()
+{
+    if (inGesture) return;
+    inGesture = true;
+    gestureStart = takeSnap();
+}
+
+void AxoneProcessor::endGesture()
+{
+    if (! inGesture) return;
+    inGesture = false;
+    auto now = takeSnap();
+    if (now == gestureStart) return;
+    undoManager.beginNewTransaction();
+    undoManager.perform (new SnapAction (*this, std::move (gestureStart), std::move (now)));
+}
+
+void AxoneProcessor::migrateLink (const juce::String& savedVersion)
+{
+    const auto t = juce::StringArray::fromTokens (savedVersion, ".", "");
+    const bool old = t.size() < 3 || t[0].getIntValue() < 1
+                  || (t[0].getIntValue() == 1 && (t[1].getIntValue() < 1 || (t[1].getIntValue() == 1 && t[2].getIntValue() < 30)));
+    if (! old) return;
+    LinkMute lm (*this);
+    for (int o = 0; o < 2; ++o)
+        for (int i = 0; i < Params::kTableParams; ++i)
+            if (engine.linked (o, i))
+            {
+                const juce::String id1 = "o" + juce::String (o + 1) + "_" + Params::tableParam (i);
+                if (auto* a = apvts.getParameter (id1))
+                    if (auto* b = apvts.getParameter (id1 + "2")) b->setValueNotifyingHost (a->getValue());
+            }
+}
+
+// ordre du multi-effet en texte (etat, presets) : "eq,cho,dly,rev"
+namespace { const char* const kFxKeys[] { "eq", "cho", "dly", "rev", "dist" }; }
+juce::String AxoneProcessor::fxOrderString() const
+{
+    juce::StringArray a;
+    for (int s = 0; s < Fx::kCount; ++s) a.add (kFxKeys[juce::jlimit (0, Fx::kCount - 1, fxAt (s))]);
+    return a.joinIntoString (",");
+}
+
+// 1.1.47 : les anciens textes n'ont que 4 effets ; ceux qui manquent vont a la fin
+void AxoneProcessor::setFxOrderString (const juce::String& s)
+{
+    int o[Fx::kCount] {};
+    bool used[Fx::kCount] {};
+    int k = 0;
+    for (auto& t : juce::StringArray::fromTokens (s, ",", ""))
+        for (int j = 0; j < Fx::kCount; ++j)
+            if (t.trim() == kFxKeys[j] && ! used[j]) { used[j] = true; o[k++] = j; }
+    for (int j = 0; j < Fx::kCount; ++j) if (! used[j]) o[k++] = j;
+    setFxOrder (o);
+}
+
+bool AxoneProcessor::isFxShown (int id) const
+{
+    const int n = juce::jlimit (0, (int) Fx::kCount, fxShown.load());
+    for (int s = 0; s < n; ++s) if (fxAt (s) == id) return true;
+    return false;
+}
+
+void AxoneProcessor::addFx (int id, bool turnOn)
+{
+    if (id < 0 || id >= Fx::kCount) return;
+    if (! isFxShown (id))
+    {
+        const int n = juce::jlimit (0, (int) Fx::kCount, fxShown.load());
+        int o[Fx::kCount] {}, k = 0;
+        for (int s = 0; s < n; ++s) o[k++] = fxAt (s);
+        o[k++] = id;
+        for (int s = n; s < Fx::kCount; ++s) if (fxAt (s) != id) o[k++] = fxAt (s);
+        setFxOrder (o);
+        fxShown.store (n + 1);
+        ++fxVersion;
+    }
+    if (turnOn)
+        if (auto* p = apvts.getParameter (Fx::onParamId (id)))
+            if (p->getValue() < 0.5f) { p->beginChangeGesture(); p->setValueNotifyingHost (1.0f); p->endChangeGesture(); }
+}
+
+void AxoneProcessor::removeFx (int id)
+{
+    if (id < 0 || id >= Fx::kCount) return;
+    if (auto* p = apvts.getParameter (Fx::onParamId (id)))
+        if (p->getValue() > 0.5f) { p->beginChangeGesture(); p->setValueNotifyingHost (0.0f); p->endChangeGesture(); }
+    if (! isFxShown (id)) return;
+    const int n = juce::jlimit (0, (int) Fx::kCount, fxShown.load());
+    int o[Fx::kCount] {}, k = 0;
+    for (int s = 0; s < Fx::kCount; ++s) if (fxAt (s) != id) o[k++] = fxAt (s);
+    o[k++] = id;   // a la fin, eteint
+    setFxOrder (o);
+    fxShown.store (n - 1);
+    ++fxVersion;
+}
+
+// ordre + nombre d'effets du panneau ; un ancien son (sans fxShown) montre ses effets allumes,
+// dans leur ordre (les eteints laissaient passer le son : le resultat ne change pas)
+void AxoneProcessor::loadFxChain (const juce::String& order, const juce::var& shown)
+{
+    setFxOrderString (order);
+    if (! shown.isVoid())
+    {
+        fxShown.store (juce::jlimit (0, (int) Fx::kCount, (int) shown));
+        ++fxVersion;
+        return;
+    }
+    auto isOn = [this] (int id) { auto* a = apvts.getRawParameterValue (Fx::onParamId (id)); return a != nullptr && a->load() > 0.5f; };
+    int o[Fx::kCount] {}, k = 0;
+    for (int s = 0; s < Fx::kCount; ++s) if (isOn (fxAt (s))) o[k++] = fxAt (s);
+    const int n = k;
+    for (int s = 0; s < Fx::kCount; ++s) if (! isOn (fxAt (s))) o[k++] = fxAt (s);
+    setFxOrder (o);
+    fxShown.store (n);
+    ++fxVersion;
+}
+
+//==============================================================================
+juce::File AxoneProcessor::prefsFile()
+{
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+               .getChildFile ("SideKeySystem").getChildFile ("Axone").getChildFile ("settings.xml");
+}
+
+namespace
+{
+    std::unique_ptr<juce::XmlElement> makePrefs (const AxoneProcessor& p)
+    {
+        auto x = std::make_unique<juce::XmlElement> ("AxonePrefs");
+        x->setAttribute ("dark", p.darkMode);
+        x->setAttribute ("waveStyle", p.waveStyle);
+        x->setAttribute ("waveOnly1", p.waveOnly[0]);
+        x->setAttribute ("waveOnly2", p.waveOnly[1]);
+        x->setAttribute ("tooltips", p.tooltipsOn);
+        x->setAttribute ("wood", p.woodStyle);
+        x->setAttribute ("knobs", p.knobStyle);
+        x->setAttribute ("light", p.lightView);
+        x->setAttribute ("tune", (double) p.tuneA4);
+        x->setAttribute ("scopeStereo", p.scopeStereo);
+        x->setAttribute ("scopeUnison", p.scopeUnison);
+        x->setAttribute ("scopeModule", p.scopeModule);
+        x->setAttribute ("presetSortCol", p.presetSortCol);
+        x->setAttribute ("presetSortDesc", p.presetSortDesc);
+        x->setAttribute ("presetFilter", p.presetFilter);
+        x->setAttribute ("patchPos", p.patchPositions);
+        x->setAttribute ("winPct", p.windowPct);
+        x->setAttribute ("authorName", p.authorName);   // 1.1.48 : Options > Jeu > Auteur
+        x->setAttribute ("authorSite", p.authorSite);
+        auto* sc = x->createNewChildElement ("SCOPE");
+        p.scopeHost.save (*sc);
+        return x;
+    }
+}
+
+void AxoneProcessor::loadPrefs()
+{
+    auto x = juce::XmlDocument::parse (prefsFile());
+    if (x == nullptr || ! x->hasTagName ("AxonePrefs"))
+    {
+        // premier lancement avec les reglages du poste : oscilloscope aux valeurs par defaut
+        // (remanence 100 ms, trait 50) plutot que celles d'une ancienne session
+        scopeHost.oscPersistAmt = 35;
+        scopeHost.oscLineWidth = 50;
+        return;
+    }
+    darkMode = x->getBoolAttribute ("dark", darkMode);
+    waveStyle = x->getIntAttribute ("waveStyle", waveStyle) == 2 ? 2 : 0;   // Standard ou Neon
+    waveOnly[0] = x->getBoolAttribute ("waveOnly1", waveOnly[0]);
+    waveOnly[1] = x->getBoolAttribute ("waveOnly2", waveOnly[1]);
+    tooltipsOn = x->getBoolAttribute ("tooltips", tooltipsOn);
+    woodStyle = juce::jlimit (0, 2, x->getIntAttribute ("wood", woodStyle));
+    knobStyle = juce::jlimit (0, 3, x->getIntAttribute ("knobs", knobStyle));
+    lightView = x->getBoolAttribute ("light", lightView);
+    tuneA4 = juce::jlimit (400.0f, 480.0f, (float) x->getDoubleAttribute ("tune", tuneA4));
+    scopeStereo = x->getBoolAttribute ("scopeStereo", scopeStereo);
+    scopeUnison = x->getBoolAttribute ("scopeUnison", scopeUnison);
+    scopeModule = juce::jlimit (0, 7, x->getIntAttribute ("scopeModule", scopeModule));
+    presetSortCol = juce::jlimit (0, 4, x->getIntAttribute ("presetSortCol", presetSortCol));
+    presetSortDesc = x->getBoolAttribute ("presetSortDesc", presetSortDesc);
+    presetFilter = x->getStringAttribute ("presetFilter", presetFilter);
+    patchPositions = x->getStringAttribute ("patchPos", patchPositions);
+    authorName = x->getStringAttribute ("authorName", authorName);
+    authorSite = x->getStringAttribute ("authorSite", authorSite);
+    {
+        // anciennes tailles (Auto, 75, 100, 125 %, poignee libre) : 100 %, sauf 125 %
+        const int pct = x->getIntAttribute ("winPct", x->getIntAttribute ("windowSize", 0) == 3 ? 125 : 100);
+        windowPct = 100;
+        for (int v : windowPcts()) if (v == pct) windowPct = v;
+    }
+    if (auto* sc = x->getChildByName ("SCOPE")) scopeHost.load (*sc);
+    if (auto p2 = makePrefs (*this)) lastPrefs = p2->toString();
+}
+
+// ecrit le fichier seulement si un reglage d'affichage a change (appele par l'editeur)
+void AxoneProcessor::savePrefsIfChanged()
+{
+    auto x = makePrefs (*this);
+    const auto s = x->toString();
+    if (s == lastPrefs) return;
+    lastPrefs = s;
+    prefsFile().getParentDirectory().createDirectory();
+    x->writeTo (prefsFile());
+}
+
+bool AxoneProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+{
+    const auto out = layouts.getMainOutputChannelSet();
+    return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
+}
+
+juce::String AxoneProcessor::renderOffline (AxoneProcessor& src, const juce::File& wav, const juce::String& sets, int notes, double seconds)
+{
+    constexpr double sr = 48000.0;
+    constexpr int block = 512;
+    auto p = std::make_unique<AxoneProcessor>();
+    {
+        juce::MemoryBlock mb;
+        src.getStateInformation (mb);
+        p->setStateInformation (mb.getData(), (int) mb.getSize());
+    }
+    {   // audit : AXONE_RENDERPRESET=fichier.axpreset -> ce son-la
+        const auto pf = juce::SystemStats::getEnvironmentVariable ("AXONE_RENDERPRESET", {});
+        if (pf.isNotEmpty()) p->loadPreset (juce::File (pf));
+    }
+    for (auto& kv : juce::StringArray::fromTokens (sets, ";", ""))
+        if (auto* prm = p->apvts.getParameter (kv.upToFirstOccurrenceOf ("=", false, false).trim()))
+            prm->setValueNotifyingHost (prm->convertTo0to1 (kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue()));
+    p->setPlayConfigDetails (0, 2, sr, block);
+    p->prepareToPlay (sr, block);
+    const int total = (int) (seconds * sr), offAt = (int) (seconds * 0.7 * sr);
+    static const int chord[] { 48, 55, 60, 64, 67, 71, 74, 79 };
+    juce::AudioBuffer<float> out (2, total);
+    juce::AudioBuffer<float> buf (2, block);
+    double busy = 0.0;
+    for (int pos = 0; pos < total; pos += block)
+    {
+        const int n = juce::jmin (block, total - pos);
+        buf.setSize (2, n, false, false, true);
+        buf.clear();
+        juce::MidiBuffer midi;
+        for (int k = 0; k < juce::jlimit (1, 8, notes); ++k)
+        {
+            if (pos == 0) midi.addEvent (juce::MidiMessage::noteOn (1, chord[k], 0.8f), k * 3);
+            if (offAt >= pos && offAt < pos + n) midi.addEvent (juce::MidiMessage::noteOff (1, chord[k]), offAt - pos);
+        }
+        const double t0 = juce::Time::getMillisecondCounterHiRes();
+        p->processBlock (buf, midi);
+        busy += juce::Time::getMillisecondCounterHiRes() - t0;
+        for (int ch = 0; ch < 2; ++ch) out.copyFrom (ch, pos, buf, ch, 0, n);
+    }
+    wav.deleteFile();
+    if (auto os = std::unique_ptr<juce::FileOutputStream> (wav.createOutputStream()))
+    {
+        juce::WavAudioFormat fmt;
+        if (auto w = std::unique_ptr<juce::AudioFormatWriter> (fmt.createWriterFor (os.get(), sr, 2, 32, {}, 0)))
+        {
+            os.release();
+            w->writeFromAudioSampleBuffer (out, 0, total);
+        }
+    }
+    p->releaseResources();
+    return juce::String (busy / (seconds * 1000.0) * 100.0, 2) + " % du temps reel (" + juce::String (busy, 1) + " ms pour " + juce::String (seconds, 1) + " s)";
+}
+
+void AxoneProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+{
+    rate.store (sampleRate);
+    scopeHost.setSampleRate (sampleRate);
+    merlin.prepareToPlay (sampleRate, samplesPerBlock);
+    engine.prepare (sampleRate, samplesPerBlock);
+    fx.prepare (sampleRate, samplesPerBlock);
+    clipOsBlock = juce::jmax (64, samplesPerBlock);
+    clipOs = std::make_unique<juce::dsp::Oversampling<float>> (2, 2, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false);
+    clipOs->initProcessing ((size_t) clipOsBlock);
+    for (auto& c : clipper) { c.setOversamplingFactor (4); c.setCeilingDb (-0.5f); c.reset(); }
+}
+
+void AxoneProcessor::softClip (juce::AudioBuffer<float>& buffer)
+{
+    if (scOn == nullptr) scOn = apvts.getRawParameterValue ("sc_on");
+    const bool on = scOn->load() > 0.5f && clipOs != nullptr && buffer.getNumChannels() >= 2;
+    if (! on)
+    {
+        if (clipWasOn) { clipOs->reset(); for (auto& c : clipper) c.reset(); }
+        clipWasOn = false;
+        clipLevel.store (0.0f);
+        return;
+    }
+    clipWasOn = true;
+    juce::dsp::AudioBlock<float> all (buffer.getArrayOfWritePointers(), 2, (size_t) buffer.getNumSamples());
+    float act = 0.0f;
+    for (size_t start = 0; start < all.getNumSamples(); start += (size_t) clipOsBlock)
+    {
+        auto blk = all.getSubBlock (start, juce::jmin ((size_t) clipOsBlock, all.getNumSamples() - start));
+        auto up = clipOs->processSamplesUp (blk);
+        for (size_t ch = 0; ch < 2; ++ch)
+        {
+            auto* d = up.getChannelPointer (ch);
+            for (size_t i = 0; i < up.getNumSamples(); ++i) d[i] = clipper[ch].processSample (d[i]);
+            act = juce::jmax (act, clipper[ch].getClipAmount());
+        }
+        clipOs->processSamplesDown (blk);
+    }
+    clipLevel.store (act);
+}
+
+void AxoneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    juce::ScopedNoDenormals noDenormals;
+
+    for (const auto meta : midi)
+    {
+        const auto m = meta.getMessage();
+        if (m.isController() && ! m.isSustainPedalOn() && ! m.isSustainPedalOff()
+            && m.getControllerNumber() < 120)
+            handleCc (m.getControllerNumber(), m.getControllerValue());
+    }
+
+    engine.tuneA4.store (tuneA4);
+    if (testChord.load() == 1)   // verification seulement (AXONE_CHORD) : un accord tenu
+    {
+        for (int nn : { 48, 55, 60, 64 }) midi.addEvent (juce::MidiMessage::noteOn (1, nn, 0.8f), 0);
+        testChord = 2;
+    }
+    // Lot 3 (audit) : position de l'hote lue une seule fois par bloc (avant : moteur + processeur)
+    juce::Optional<juce::AudioPlayHead::PositionInfo> hostPos;
+    if (auto* ph = getPlayHead()) hostPos = ph->getPosition();
+    engine.render (buffer, midi, hostPos.hasValue() ? &*hostPos : nullptr);
+    if (buffer.getNumChannels() >= 2)   // multi-effet, dans l'ordre des cases
+        fx.process (buffer.getWritePointer (0), buffer.getWritePointer (1), buffer.getNumSamples(), hostBpm.load());
+    softClip (buffer);
+    if (hostPos.hasValue())   // meme moment qu'avant : le multi-effet de ce bloc a lu le tempo du bloc precedent
+    {
+        if (auto b = hostPos->getBpm()) hostBpm.store (*b);
+        if (auto q = hostPos->getPpqPosition()) hostPpq.store (*q);
+        hostPlaying.store (hostPos->getIsPlaying());
+    }
+    for (int ch = 0; ch < juce::jmin (2, buffer.getNumChannels()); ++ch)
+    {
+        const float pk = buffer.getMagnitude (ch, 0, buffer.getNumSamples());
+        if (pk > vuPeak[ch].load()) vuPeak[ch].store (pk);
+    }
+
+    const int n = buffer.getNumSamples();
+    const float* L = buffer.getReadPointer (0);
+    const float* R = buffer.getNumChannels() > 1 ? buffer.getReadPointer (1) : L;
+    auto w = scopeW.load (std::memory_order_relaxed);
+    for (int i = 0; i < n; ++i)
+        scope[(size_t) ((w + (juce::uint32) i) & (kScope - 1))] = 0.5f * (L[i] + R[i]);
+    scopeW.store (w + (juce::uint32) n, std::memory_order_release);
+    if (engine.scopeTap.load() > 0 && (int) engine.tapL.size() >= n)
+    {
+        scopeHost.push (engine.tapL.data(), engine.tapR.data(), n);
+        merlin.process (engine.tapL.data(), engine.tapR.data(), n);
+    }
+    else
+    {
+        scopeHost.push (L, R, n);
+        merlin.process (L, R, n);
+    }
+}
+
+int AxoneProcessor::readScope (float* dst, int n) const
+{
+    n = juce::jmin (n, kScope - 2048);
+    const auto w = scopeW.load (std::memory_order_acquire);
+    for (int i = 0; i < n; ++i)
+        dst[i] = scope[(size_t) ((w - (juce::uint32) n + (juce::uint32) i) & (kScope - 1))];
+    return n;
+}
+
+//==============================================================================
+bool AxoneProcessor::loadTable (int osc, const juce::String& source)
+{
+    osc &= 3;
+    // deja en place : rien a faire (changer de preset ne recalcule pas les tables identiques)
+    if (source.startsWith ("builtin:") && source == tableSrc[osc] && engine.table[osc].load() != nullptr) return true;
+    auto t = Wavetable::shared (source);
+    if (t == nullptr) return false;
+    tableSrc[osc] = source;
+    engine.table[osc].store (t.get(), std::memory_order_release);
+    tableStore.push_back (std::move (t));
+    // libere les tables qui ne servent plus (on garde une marge : l'audio peut
+    // encore lire l'ancienne pendant un bloc)
+    if (tableStore.size() > 12)
+    {
+        const Wavetable* inUse[4] { engine.table[0].load(), engine.table[1].load(), engine.table[2].load(), engine.table[3].load() };
+        for (size_t i = 0; i + 6 < tableStore.size();)
+        {
+            auto* p = tableStore[i].get();
+            if (p != inUse[0] && p != inUse[1] && p != inUse[2] && p != inUse[3]) tableStore.erase (tableStore.begin() + (long) i);
+            else ++i;
+        }
+    }
+    return true;
+}
+
+//==============================================================================
+void AxoneProcessor::setTableLink (int o, bool on, int mask)
+{
+    const juce::String p = "o" + juce::String (o + 1) + "_";
+    auto* linkP = apvts.getParameter (p + "link");
+    auto* maskP = apvts.getParameter (p + "lkmask");
+    if (linkP == nullptr || maskP == nullptr) return;
+    LinkMute lm (*this);   // les valeurs ne bougent pas ; l'ecart du moment est garde (recalcule a la fin)
+    mask &= 0xFF;
+    for (int i = 0; i < Params::kTableParams; ++i)
+    {
+        const bool was = engine.linked (o, i), now = on && ((mask >> i) & 1) != 0;
+        if (was == now) continue;
+        const juce::String id1 = p + Params::tableParam (i), id2 = id1 + "2";
+        const int t1 = Params::modTargetIndex (id1), t2 = Params::modTargetIndex (id2);
+        struct M { int src; float amt; bool bip; };
+        std::vector<M> m1, m2;
+        for (auto& s : engine.slots)
+            if (s.src.load() >= 0)
+            {
+                if (s.target.load() == t1) m1.push_back ({ s.src.load(), s.amt.load(), s.bip.load() });
+                if (s.target.load() == t2) m2.push_back ({ s.src.load(), s.amt.load(), s.bip.load() });
+            }
+        if (now)
+        {
+            // se lie : les modulations jouent sur les deux tables ; un doublon (meme source) part de la table 2
+            for (int si = 0; si < SynthEngine::kSlots; ++si)
+            {
+                auto& s = engine.slots[(size_t) si];
+                if (s.target.load() == t2)
+                    for (auto& a : m1) if (a.src == s.src.load()) { removeMod (si); break; }
+            }
+        }
+        else
+        {
+            // se delie : chaque table garde tout ce qui la modulait (le son ne change pas)
+            for (auto& a : m2) addMod (a.src, t1, a.amt, a.bip ? 1 : 0);
+            for (auto& a : m1) addMod (a.src, t2, a.amt, a.bip ? 1 : 0);
+        }
+    }
+    linkP->setValueNotifyingHost (on ? 1.0f : 0.0f);
+    maskP->setValueNotifyingHost (maskP->convertTo0to1 ((float) mask));
+}
+
+int AxoneProcessor::addMod (int src, int target, float amt, int bipolar)
+{
+    if (src < 0 || target < 0) return -1;
+    int count = 0;
+    for (auto& s : engine.slots)
+        if (s.target.load() == target)
+        {
+            if (s.src.load() == src) return -1;
+            ++count;
+        }
+    if (count >= 3) return -1;   // 3 sources max par molette
+    for (int i = 0; i < SynthEngine::kSlots; ++i)
+    {
+        auto& s = engine.slots[(size_t) i];
+        if (s.src.load() < 0)
+        {
+            s.amt.store (amt);
+            s.bip.store (bipolar < 0 ? (src >= SynthEngine::srcLfo0 && src < SynthEngine::srcMacro0) : bipolar > 0);
+            s.target.store (target);
+            s.src.store (src);
+            ++modVersion;
+            return i;
+        }
+    }
+    return -1;
+}
+
+void AxoneProcessor::removeMod (int slot)
+{
+    if (slot < 0 || slot >= SynthEngine::kSlots) return;
+    auto& s = engine.slots[(size_t) slot];
+    s.src.store (-1);
+    s.target.store (-1);
+    s.amt.store (0.0f);
+    ++modVersion;
+}
+
+void AxoneProcessor::setModAmount (int slot, float amt)
+{
+    if (slot < 0 || slot >= SynthEngine::kSlots) return;
+    engine.slots[(size_t) slot].amt.store (juce::jlimit (-1.0f, 1.0f, amt));
+    ++amtVersion;
+}
+
+void AxoneProcessor::setModBipolar (int slot, bool bip)
+{
+    if (slot < 0 || slot >= SynthEngine::kSlots) return;
+    engine.slots[(size_t) slot].bip.store (bip);
+    ++amtVersion;
+}
+
+void AxoneProcessor::clearModsFor (int target)
+{
+    for (int i = 0; i < SynthEngine::kSlots; ++i)
+        if (engine.slots[(size_t) i].target.load() == target) removeMod (i);
+}
+
+//==============================================================================
+int AxoneProcessor::paramIndex (const juce::String& id) const
+{
+    if (auto* p = apvts.getParameter (id)) return p->getParameterIndex();
+    return -1;
+}
+
+void AxoneProcessor::clearCc (int paramIdx)
+{
+    if (paramIdx < 0 || paramIdx >= numParams) return;
+    ccMap[(size_t) paramIdx].store (-1);
+    ++ccVersion;
+}
+
+void AxoneProcessor::handleCc (int cc, int value)
+{
+    const int learn = learnParam.load();
+    if (learn >= 0 && learn < numParams)
+    {
+        for (int i = 0; i < numParams; ++i)
+            if (ccMap[(size_t) i].load() == cc) ccMap[(size_t) i].store (-1);
+        ccMap[(size_t) learn].store (cc);
+        learnParam.store (-1);
+        ++ccVersion;
+    }
+    const auto& params = getParameters();
+    for (int i = 0; i < numParams; ++i)
+        if (ccMap[(size_t) i].load (std::memory_order_relaxed) == cc)
+            params[i]->setValueNotifyingHost ((float) value / 127.0f);
+}
+
+//==============================================================================
+void AxoneProcessor::getStateInformation (juce::MemoryBlock& dest)
+{
+    auto state = apvts.copyState();
+    juce::ValueTree extra ("EXTRA");
+    extra.setProperty ("version", ProjectInfo::versionString, nullptr);   // LINK : migration des anciens projets
+    extra.setProperty ("table1", tableSrc[0], nullptr);
+    extra.setProperty ("table2", tableSrc[1], nullptr);
+    extra.setProperty ("table1b", tableSrc[2], nullptr);
+    extra.setProperty ("table2b", tableSrc[3], nullptr);
+    extra.setProperty ("waveStyle", waveStyle, nullptr);
+    extra.setProperty ("earOpen", earOpen, nullptr);
+    extra.setProperty ("tooltips", tooltipsOn, nullptr);
+    extra.setProperty ("dark", darkMode, nullptr);
+    extra.setProperty ("light", lightView, nullptr);
+    extra.setProperty ("tune", tuneA4, nullptr);
+    extra.setProperty ("scopeStereo", scopeStereo, nullptr);
+    extra.setProperty ("scopeUnison", scopeUnison, nullptr);
+    extra.setProperty ("scopeModule", scopeModule, nullptr);
+    extra.setProperty ("fxOrder", fxOrderString(), nullptr);
+    extra.setProperty ("fxShown", fxShown.load(), nullptr);
+    extra.setProperty ("presetSortCol", presetSortCol, nullptr);
+    extra.setProperty ("presetSortDesc", presetSortDesc, nullptr);
+    extra.setProperty ("waveOnly1", waveOnly[0], nullptr);
+    extra.setProperty ("waveOnly2", waveOnly[1], nullptr);
+    extra.setProperty ("presetName", presetName, nullptr);
+    extra.setProperty ("presetAuthor", presetAuthor, nullptr);   // 1.1.48
+    extra.setProperty ("presetSite", presetSite, nullptr);
+    extra.setProperty ("presetNote", presetNote, nullptr);
+    extra.setProperty ("scopeTap", engine.scopeTap.load(), nullptr);
+    extra.setProperty ("patchPos", patchPositions, nullptr);
+    extra.setProperty ("presetCategory", presetCategory, nullptr);
+    extra.setProperty ("presetFilter", presetFilter, nullptr);
+    extra.setProperty ("presetFile", presetFile.getFullPathName(), nullptr);
+    juce::ValueTree mods ("MODS");
+    mods.setProperty ("srcv", 2, nullptr);   // 1.1.46 : numeros de source a 4 ENV + 4 LFO
+    for (auto& s : engine.slots)
+        if (s.src.load() >= 0)
+        {
+            juce::ValueTree m ("M");
+            m.setProperty ("src", s.src.load(), nullptr);
+            m.setProperty ("target", Params::modTargets()[s.target.load()], nullptr);
+            m.setProperty ("amt", s.amt.load(), nullptr);
+            m.setProperty ("bip", s.bip.load(), nullptr);
+            mods.appendChild (m, nullptr);
+        }
+    extra.appendChild (mods, nullptr);
+    juce::ValueTree macros ("MACRONAMES");
+    for (int i = 0; i < Params::kNumMacros; ++i) macros.setProperty ("m" + juce::String (i + 1), macroNames[i], nullptr);
+    extra.appendChild (macros, nullptr);
+    juce::ValueTree midiMap ("MIDI");
+    const auto& params = getParameters();
+    for (int i = 0; i < numParams; ++i)
+        if (ccMap[(size_t) i].load() >= 0)
+            if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (params[i]))
+            {
+                juce::ValueTree c ("CC");
+                c.setProperty ("param", rp->getParameterID(), nullptr);
+                c.setProperty ("cc", ccMap[(size_t) i].load(), nullptr);
+                midiMap.appendChild (c, nullptr);
+            }
+    extra.appendChild (midiMap, nullptr);
+
+    juce::ValueTree root ("AxoneState");
+    root.setProperty ("version", ProjectInfo::versionString, nullptr);
+    root.appendChild (state, nullptr);
+    root.appendChild (extra, nullptr);
+    if (auto xml = root.createXml())
+    {
+        auto* sc = xml->createNewChildElement ("SCOPE");
+        scopeHost.save (*sc);
+        copyXmlToBinary (*xml, dest);
+    }
+}
+
+void AxoneProcessor::setStateInformation (const void* data, int size)
+{
+    auto xml = getXmlFromBinary (data, size);
+    if (xml == nullptr) return;
+    if (auto* sc = xml->getChildByName ("SCOPE")) scopeHost.load (*sc);
+    auto root = juce::ValueTree::fromXml (*xml);
+    if (! root.hasType ("AxoneState")) return;
+
+    LinkMute linkMute (*this);   // pas de suivi LINK pendant le rechargement
+    undoManager.clearUndoHistory();   // un autre son : l'historique repart de zero
+    auto state = root.getChildWithName (apvts.state.getType());
+    if (state.isValid()) apvts.replaceState (state);
+
+    auto extra = root.getChildWithName ("EXTRA");
+    if (extra.isValid())
+    {
+        for (int o = 0; o < 2; ++o)
+        {
+            const auto src = extra.getProperty (o == 0 ? "table1" : "table2").toString();
+            if (src.isNotEmpty() && ! loadTable (o, src)) loadTable (o, "builtin:0");
+            const auto srcB = extra.getProperty (o == 0 ? "table1b" : "table2b").toString();
+            if (srcB.isEmpty() || ! loadTable (2 + o, srcB)) loadTable (2 + o, defaultTable (2 + o));
+        }
+        waveStyle = (int) extra.getProperty ("waveStyle", 0) == 2 ? 2 : 0;   // Standard ou Neon
+        earOpen = (bool) extra.getProperty ("earOpen", true);
+        tooltipsOn = (bool) extra.getProperty ("tooltips", true);
+        darkMode = (bool) extra.getProperty ("dark", false);
+        lightView = (bool) extra.getProperty ("light", false);
+        tuneA4 = juce::jlimit (400.0f, 480.0f, (float) extra.getProperty ("tune", 440.0f));
+        scopeStereo = (bool) extra.getProperty ("scopeStereo", true);
+        scopeUnison = (bool) extra.getProperty ("scopeUnison", false);
+        scopeModule = juce::jlimit (0, 7, (int) extra.getProperty ("scopeModule", 0));
+        loadFxChain (extra.getProperty ("fxOrder", "eq,cho,dly,rev").toString(), extra.getProperty ("fxShown"));
+        presetSortCol = juce::jlimit (0, 4, (int) extra.getProperty ("presetSortCol", 1));
+        presetSortDesc = (bool) extra.getProperty ("presetSortDesc", false);
+        waveOnly[0] = (bool) extra.getProperty ("waveOnly1", false);
+        waveOnly[1] = (bool) extra.getProperty ("waveOnly2", false);
+        presetName = extra.getProperty ("presetName", "Init").toString();
+        presetAuthor = extra.getProperty ("presetAuthor").toString();
+        presetSite = extra.getProperty ("presetSite").toString();
+        presetNote = extra.getProperty ("presetNote").toString();
+        engine.scopeTap.store (juce::jlimit (0, 6, (int) extra.getProperty ("scopeTap", 0)));
+        patchPositions = extra.getProperty ("patchPos").toString();
+        presetCategory = extra.getProperty ("presetCategory").toString();
+        presetFilter = extra.getProperty ("presetFilter").toString();
+        presetFile = juce::File (extra.getProperty ("presetFile").toString());
+        migrateLink (extra.getProperty ("version").toString());
+        ++presetVersion;
+        for (int i = 0; i < SynthEngine::kSlots; ++i) removeMod (i);
+        const auto modsTree = extra.getChildWithName ("MODS");
+        const bool oldSources = (int) modsTree.getProperty ("srcv", 1) < 2;   // avant 1.1.46 : 3 ENV + 3 LFO
+        for (auto m : modsTree)
+        {
+            const int t = Params::modTargetIndex (m.getProperty ("target").toString());
+            const int src = (int) m.getProperty ("src");
+            const int slot = addMod (oldSources ? Params::migrateSource (src) : src, t, (float) m.getProperty ("amt"),
+                                     m.hasProperty ("bip") ? ((bool) m.getProperty ("bip") ? 1 : 0) : -1);
+            juce::ignoreUnused (slot);
+        }
+        {
+            const auto mn = extra.getChildWithName ("MACRONAMES");
+            for (int i = 0; i < Params::kNumMacros; ++i) macroNames[i] = mn.isValid() ? mn.getProperty ("m" + juce::String (i + 1)).toString() : juce::String();
+            ++macroNameVersion;
+        }
+        for (int i = 0; i < numParams; ++i) ccMap[(size_t) i].store (-1);
+        for (auto c : extra.getChildWithName ("MIDI"))
+        {
+            const int idx = paramIndex (c.getProperty ("param").toString());
+            if (idx >= 0) ccMap[(size_t) idx].store ((int) c.getProperty ("cc"));
+        }
+        ++ccVersion;
+    }
+    loadPrefs();   // affichage : les reglages du poste l'emportent sur ceux du projet
+}
+
+juce::AudioProcessorEditor* AxoneProcessor::createEditor() { return new AxoneEditor (*this); }
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new AxoneProcessor(); }

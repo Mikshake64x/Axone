@@ -1,0 +1,248 @@
+#pragma once
+#include <JuceHeader.h>
+#include "Params.h"
+#include "Wavetable.h"
+#include "SynthEngine.h"
+#include "ScopeHost.h"
+#include "SoftClipper.h"
+#include "MerlinHost.h"
+#include "FxDsp.h"
+
+//==============================================================================
+// Axone -- synthe a table d'onde (Side Key System). VST3 + Standalone.
+//==============================================================================
+class AxoneProcessor : public juce::AudioProcessor
+{
+public:
+    AxoneProcessor();
+    ~AxoneProcessor() override = default;
+
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    // verification (audit) : une autre instance, invisible, avec le meme son (+ reglages "id=v;..."),
+    // joue un accord de `notes` notes pendant `seconds` s et ecrit un .wav 32 bits flottants.
+    // Renvoie le temps de calcul (part du temps reel). Ne touche pas a cette instance.
+    static juce::String renderOffline (AxoneProcessor& src, const juce::File& wav, const juce::String& sets, int notes, double seconds);
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout&) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    using AudioProcessor::processBlock;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return JucePlugin_Name; }
+    bool acceptsMidi() const override  { return true; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 2.0; }
+
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock&) override;
+    void setStateInformation (const void*, int) override;
+
+    juce::AudioProcessorValueTreeState apvts;
+    SynthEngine engine;
+
+    // ---- tables d'onde (thread UI)
+    // slot : 0 = OSC 1 table 1, 1 = OSC 2 table 1, 2 = OSC 1 table 2, 3 = OSC 2 table 2
+    bool loadTable (int slot, const juce::String& source);
+    juce::String tableSource (int slot) const { return tableSrc[slot & 3]; }
+    const Wavetable* getTable (int slot) const { return engine.table[slot & 3].load(); }
+    static juce::String defaultTable (int slot) { static const char* d[] { "builtin:0", "builtin:1", "builtin:3", "builtin:7" }; return d[slot & 3]; }
+    int oscTab[2] { 0, 0 };   // onglet Table 1 / Table 2 affiche (interface)
+
+    // ---- matrice de modulation (thread UI)
+    int addMod (int src, int target, float amt = 0.3f, int bipolar = -1);   // bipolar -1 : LFO oui, le reste non
+    void setModBipolar (int slot, bool bip);
+    juce::String macroNames[Params::kNumMacros];   // noms des macros (vide : MACRO n)
+    std::atomic<int> macroNameVersion { 0 };   // renvoie le slot, -1 si plein / deja la
+    void removeMod (int slot);
+    void setModAmount (int slot, float amt);
+    void clearModsFor (int target);
+    // LINK table 1 <-> table 2 d'un oscillateur : un reglage qui se delie part de la valeur
+    // (et des modulations) de la table 1 ; un reglage qui se lie oublie ceux de la table 2
+    void setTableLink (int osc, bool on, int mask);
+    // LINK garde l'ecart (1.1.30) : un reglage lie qui bouge sur une table fait bouger
+    // l'autre d'autant (en bout de plage elle s'arrete ; en revenant, l'ecart revient)
+    struct LinkFollower : public juce::AudioProcessorValueTreeState::Listener
+    {
+        explicit LinkFollower (AxoneProcessor& p);
+        ~LinkFollower() override;
+        void parameterChanged (const juce::String& id, float newValue) override;
+        void recompute (int osc);
+        std::atomic<int> mute { 0 };
+    private:
+        struct Key { int o = 0, item = 0, which = 0; juce::RangedAudioParameter* self = nullptr; juce::RangedAudioParameter* other = nullptr; };
+        AxoneProcessor& proc;
+        std::map<juce::String, Key> keys;   // which : 0 table 1, 1 table 2, 2 LINK / masque
+        std::atomic<float> offset[2][Params::kTableParams] {};
+        juce::RangedAudioParameter* p1[2][Params::kTableParams] {};
+        juce::RangedAudioParameter* p2[2][Params::kTableParams] {};
+    };
+    std::unique_ptr<LinkFollower> linkFollower;
+    // chargement (preset, projet) : pas de suivi pendant qu'on remet les valeurs, ecarts recalcules apres
+    struct LinkMute
+    {
+        explicit LinkMute (AxoneProcessor& q) : p (q) { if (p.linkFollower != nullptr) ++p.linkFollower->mute; }
+        ~LinkMute() { if (p.linkFollower != nullptr) { --p.linkFollower->mute; p.linkFollower->recompute (0); p.linkFollower->recompute (1); } }
+        AxoneProcessor& p;
+    };
+    // avant 1.1.30, un reglage lie jouait la valeur de la table 1 : la table 2 la recopie
+    void migrateLink (const juce::String& savedVersion);
+
+    // ---- Annuler / Retablir (1.1.35) : un geste a la souris = une etape (reglages + modulations).
+    // Pris au clic et au relachement : l'automation de l'hote ne remplit pas l'historique.
+    struct Snap
+    {
+        std::vector<float> p;                         // valeurs 0..1 de tous les parametres
+        std::vector<std::array<float, 4>> m;          // modulations : source, cible, niveau, bipolaire
+        bool operator== (const Snap& o) const { return p == o.p && m == o.m; }
+    };
+    Snap takeSnap() const;
+    void applySnap (const Snap& s);
+    std::atomic<int> uiHighlightSrc { -1 };   // pastille d'une macro survolee : ses molettes sont surlignees (interface)
+    void beginGesture();
+    void endGesture();
+    bool isInGesture() const { return inGesture; }
+    juce::UndoManager undoManager { 100000, 80 };
+private:
+    Snap gestureStart;
+    bool inGesture = false;
+public:
+    std::atomic<int> modVersion { 0 };   // ajout / retrait (l'UI reconstruit les carres)
+    std::atomic<int> amtVersion { 0 };   // niveau change (l'UI se redessine seulement)
+
+    // ---- MIDI Learn
+    int paramIndex (const juce::String& id) const;      // indice dans getParameters()
+    int ccFor (int paramIdx) const { return paramIdx >= 0 && paramIdx < numParams ? ccMap[(size_t) paramIdx].load() : -1; }
+    void clearCc (int paramIdx);
+    std::atomic<int> learnParam { -1 };   // parametre en attente d'un CC
+    std::atomic<int> ccVersion { 0 };
+
+    // ---- oscilloscope de sortie
+    static constexpr int kScope = 16384;   // puissance de 2
+    int readScope (float* dst, int n) const;   // n derniers echantillons (L+R)/2
+    double currentRate() const { return rate.load(); }
+
+    float uiScale = 0.0f;   // echelle affichee (calculee par l'editeur, pas enregistree)
+    // tailles fixes (1.1.29) : plus de poignee, seulement Options > Taille.
+    // 100 % = l'ancienne taille Auto sur un ecran 1080p a 125 % (2/3 du dessin, 1253 x 733)
+    static constexpr float kScale100 = 2.0f / 3.0f;
+    // 1.1.49 : jusqu'a 200 % par pas de 5 % (ecrans 2K / 4K) ; 50 a 125 % inchanges
+    static const std::array<int, 31>& windowPcts()
+    {
+        static const std::array<int, 31> p { 200, 195, 190, 185, 180, 175, 170, 165, 160, 155, 150, 145, 140, 135, 130,
+                                             125, 120, 115, 110, 105, 100, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50 };
+        return p;
+    }
+    // Reglages d'affichage propres au poste (theme, oscilloscope, styles, taille...) :
+    // fichier %APPDATA%\SideKeySystem\Axone\settings.xml, relu par chaque instance
+    static juce::File prefsFile();
+    void loadPrefs();
+    void savePrefsIfChanged();
+    juce::String lastPrefs;
+    bool earOpen = true;    // oreille de l'oscilloscope ouverte
+    int waveStyle = 0;      // vue des frames : 0 Standard, 1 Maillage, 2 Neon, 3 Cristal, 4 Cristal clair
+    bool tooltipsOn = true; // infobulles
+    int knobStyle = 0;      // Options > Knobs : 0 Soft, 1 Aluminium, 2 Soft-touch (1.1.38), 3 Chrome (1.1.39)
+    int woodStyle = 1;      // cadre bois (bois de Sunny, comme Sevenpack Alpha) : 0 sans, 1 Classic, 2 New
+    int windowPct = 100;    // Options > Taille : 125, 110, 100, 90, 80, 70, 60 ou 50 %
+    bool darkMode = false;  // theme sombre (bouton en haut)
+    bool lightView = false; // Vue legere : ecrans GPU a 30 i/s
+    bool scopeStereo = true;
+    bool scopeUnison = false;   // oscilloscope : vue UNISSON (une ligne par voix)
+    juce::String patchPositions;   // vue patch : position des modules (id:x,y;...)
+    bool waveOnly[2] { false, false };   // vue "onde seule" par oscillateur
+    float tuneA4 = 440.0f;  // Options > Accordage
+    // VU-metres du master : crete par bloc (lue et remise a zero par l'interface)
+    std::atomic<float> vuPeak[2] { 0.0f, 0.0f };
+    std::atomic<float> clipLevel { 0.0f };   // activite du soft clip (touche du master)
+    // tempo de l'hote (diode qui clignote)
+    std::atomic<double> hostBpm { 120.0 }, hostPpq { 0.0 };
+    std::atomic<bool> hostPlaying { false };
+
+    // ---- preregalges par theme (Presets.cpp)
+    // 1.1.48 : auteur, site et note du son (lus dans le fichier ; l'usine : Side Key System)
+    struct PresetInfo { juce::String name, category; juce::File file; bool factory = false; int stars = 0; juce::Time date;
+                        juce::String author, site, note; };
+    static constexpr const char* kFactoryAuthor = "Side Key System";
+    static constexpr const char* kFactorySite = "sidekeysystem.com";
+    static void readPresetMeta (PresetInfo& p);   // auteur, site, note (memoire par date de fichier)
+    // notes en etoiles (0..5), gardees a part dans Presets\ratings.xml (marche aussi pour l'usine)
+    static int presetRating (const juce::File& f);
+    static void setPresetRating (const juce::File& f, int stars);
+    // classement du navigateur : 0 nom, 1 theme, 2 auteur, 3 etoiles, 4 date
+    int presetSortCol = 1;
+    bool presetSortDesc = false;
+    std::vector<PresetInfo> presetList() const;   // filtre (theme suivi) + classement
+    static const juce::StringArray& presetCategories();   // sections d'usine (Init, Bass, Pluck...)
+    // 1.1.35 : sections d'usine + celles creees par l'utilisateur (dossiers du dossier des sons)
+    static juce::StringArray presetSections();
+    static bool isUserSection (const juce::String& s) { return s.isNotEmpty() && ! presetCategories().contains (s) && presetSections().contains (s); }
+    static bool createSection (const juce::String& name);
+    static void deleteSection (const juce::String& name);   // ses sons restent, sans section (racine du dossier)
+    static constexpr const char* kNoSection = "-";           // filtre : les sons sans section
+    // son de depart (le preset Init d'usine) : nouvelle instance et Options > Son de depart
+    bool loadInitPreset();
+    static juce::File presetRoot();
+    std::vector<PresetInfo> scanPresets() const;
+    juce::ValueTree makePatch (const juce::String& name, const juce::String& category) const;
+    void applyPatch (const juce::ValueTree& patch);
+    bool savePreset (const juce::String& name, const juce::String& category,
+                     const juce::String& note = {}, const juce::String& author = {}, const juce::String& site = {});
+    bool loadPreset (const juce::File& f);
+    void ensureFactoryPresets();
+    juce::String presetName { "Init" }, presetCategory, presetFilter;   // filtre : theme suivi par les fleches (vide = tous)
+    juce::File presetFile;
+    juce::String presetAuthor, presetSite, presetNote;   // 1.1.48 : du son charge (bulle "i" de l'en-tete)
+    juce::String authorName, authorSite;                 // Options > Jeu > Auteur : repris a chaque enregistrement
+    std::atomic<int> presetVersion { 0 };
+    ScopeHost scopeHost;    // oscilloscope GPU (code de Wavecheck)
+    MerlinHost merlin { scopeHost };   // analyse des modules de Merlin Alpha (calcule seulement s'ils sont affiches)
+    std::atomic<int> testChord { 0 };   // verification : accord tenu (variable AXONE_CHORD)
+    int scopeModule = 0;    // 0 oscilloscope, 1 Crystal 2, 2 Stereogramme, 3 Correlateur, 4 Spectrum, 5 Panorama LED, 6 Surface, 7 Vectorscope
+
+private:
+    juce::String tableSrc[4];
+    std::vector<std::shared_ptr<Wavetable>> tableStore;   // gardees en vie (lues par l'audio)
+
+    int numParams = 0;
+    std::unique_ptr<std::atomic<int>[]> ccMap;
+    void handleCc (int cc, int value);
+
+    std::vector<float> scope = std::vector<float> (kScope, 0.0f);
+    std::atomic<juce::uint32> scopeW { 0 };
+    std::atomic<double> rate { 48000.0 };
+
+    // Soft clip du master (repris du THD de 7pack Alpha : lineaire jusqu'a -3 dB
+    // sous le plafond, puis tanh vers -0.5 dBFS), sur-echantillonne x4
+    SoftClipper clipper[2];
+    std::unique_ptr<juce::dsp::Oversampling<float>> clipOs;
+    int clipOsBlock = 0;
+    bool clipWasOn = false;
+    std::atomic<float>* scOn = nullptr;
+    void softClip (juce::AudioBuffer<float>& buffer);
+public:
+    // multi-effet : 4 effets dans l'ordre des cases (Fx::EQ, CHORUS, DELAY, REVERB)
+    Fx::Chain fx;
+    int fxAt (int slot) const { return Fx::Chain::unpack (fx.orderPacked.load(), slot); }
+    void setFxOrder (const int* order) { fx.orderPacked.store (Fx::Chain::pack (order)); ++fxVersion; }
+    juce::String fxOrderString() const;
+    void setFxOrderString (const juce::String& s);
+    // 1.1.47 : le panneau ne montre que les effets ajoutes (les fxShown premieres cases) ;
+    // les autres suivent, eteints. Ajouter : a la fin de la liste, allume ; retirer : eteint.
+    std::atomic<int> fxShown { 0 };
+    bool isFxShown (int id) const;
+    void addFx (int id, bool turnOn = true);
+    void removeFx (int id);
+    void loadFxChain (const juce::String& order, const juce::var& shown);
+    std::atomic<int> fxVersion { 0 };
+private:
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AxoneProcessor)
+};

@@ -1,0 +1,700 @@
+#pragma once
+#include <JuceHeader.h>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <vector>
+
+//==============================================================================
+// Multi-effet d'Axone (1.1.23) : EQ 3 bandes, Chorus, Delay stereo (5 modes),
+// Reverb (7 modeles). Tout en stereo, apres le moteur et avant le soft clip,
+// dans l'ordre choisi (Chain::order). Chaque effet s'allume / s'eteint en
+// fondu de 20 ms (pas de clic). SEND = ce qui entre dans l'effet,
+// MIX = dosage effet / son direct en sortie de la case.
+//==============================================================================
+namespace Fx
+{
+constexpr double kPi = 3.14159265358979323846;
+enum Id { EQ = 0, CHORUS, DELAY, REVERB, DISTORTION, kCount };   // 1.1.47 : + Distorsion
+inline const char* onParamId (int id)
+{
+    static const char* n[] { "eq_on", "ch_on", "dl_on", "rv_on", "ds_on" };
+    return n[id < 0 ? 0 : id >= kCount ? kCount - 1 : id];
+}
+
+//------------------------------------------------------------------------------
+struct Biquad
+{
+    enum Kind { Peak = 0, LowShelf, HighShelf, HighPass, LowPass };
+    double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
+    double z1[2] {}, z2[2] {};
+
+    void reset() noexcept { z1[0] = z1[1] = z2[0] = z2[1] = 0.0; }
+    inline float process (float x, int ch) noexcept
+    {
+        const double y = b0 * x + z1[ch];
+        z1[ch] = b1 * x - a1 * y + z2[ch];
+        z2[ch] = b2 * x - a2 * y;
+        return (float) y;
+    }
+    static void coefs (Kind k, double fs, double f, double gDb, double q, double* c)   // c : b0 b1 b2 a0 a1 a2
+    {
+        f = juce::jlimit (10.0, fs * 0.45, f);
+        q = juce::jmax (0.1, q);
+        const double A = std::pow (10.0, gDb / 40.0), w = 2.0 * kPi * f / fs, cs = std::cos (w), sn = std::sin (w);
+        const double al = sn / (2.0 * q), sA = 2.0 * std::sqrt (A) * al;
+        switch (k)
+        {
+            case LowShelf:  c[0] = A * ((A + 1) - (A - 1) * cs + sA); c[1] = 2 * A * ((A - 1) - (A + 1) * cs); c[2] = A * ((A + 1) - (A - 1) * cs - sA);
+                            c[3] = (A + 1) + (A - 1) * cs + sA; c[4] = -2 * ((A - 1) + (A + 1) * cs); c[5] = (A + 1) + (A - 1) * cs - sA; break;
+            case HighShelf: c[0] = A * ((A + 1) + (A - 1) * cs + sA); c[1] = -2 * A * ((A - 1) + (A + 1) * cs); c[2] = A * ((A + 1) + (A - 1) * cs - sA);
+                            c[3] = (A + 1) - (A - 1) * cs + sA; c[4] = 2 * ((A - 1) - (A + 1) * cs); c[5] = (A + 1) - (A - 1) * cs - sA; break;
+            case HighPass:  c[0] = (1 + cs) / 2; c[1] = -(1 + cs); c[2] = (1 + cs) / 2; c[3] = 1 + al; c[4] = -2 * cs; c[5] = 1 - al; break;
+            case LowPass:   c[0] = (1 - cs) / 2; c[1] = 1 - cs; c[2] = (1 - cs) / 2; c[3] = 1 + al; c[4] = -2 * cs; c[5] = 1 - al; break;
+            default:        c[0] = 1 + al * A; c[1] = -2 * cs; c[2] = 1 - al * A; c[3] = 1 + al / A; c[4] = -2 * cs; c[5] = 1 - al / A; break;
+        }
+    }
+    void set (Kind k, double fs, double f, double gDb, double q)
+    {
+        double c[6];
+        coefs (k, fs, f, gDb, q, c);
+        b0 = c[0] / c[3]; b1 = c[1] / c[3]; b2 = c[2] / c[3]; a1 = c[4] / c[3]; a2 = c[5] / c[3];
+    }
+    // reponse en dB a la frequence hz (pour le graphe de l'EQ)
+    static double magDb (Kind k, double fs, double f, double gDb, double q, double hz)
+    {
+        double c[6];
+        coefs (k, fs, f, gDb, q, c);
+        const double w = 2.0 * kPi * hz / fs, c1 = std::cos (w), s1 = std::sin (w), c2 = std::cos (2 * w), s2 = std::sin (2 * w);
+        const double nr = c[0] + c[1] * c1 + c[2] * c2, ni = -(c[1] * s1 + c[2] * s2);
+        const double dr = c[3] + c[4] * c1 + c[5] * c2, di = -(c[4] * s1 + c[5] * s2);
+        return 10.0 * std::log10 ((nr * nr + ni * ni) / juce::jmax (1.0e-30, dr * dr + di * di));
+    }
+};
+
+//------------------------------------------------------------------------------
+// Ligne a retard : on LIT avant d'ECRIRE ; read (d) = l'entree d'il y a d echantillons (d >= 1)
+struct DelayLine
+{
+    std::vector<float> buf;
+    int mask = 0, w = 0;
+    void prepare (int maxSamples)
+    {
+        int n = 16;
+        while (n < maxSamples + 8) n <<= 1;
+        buf.assign ((size_t) n, 0.0f);
+        mask = n - 1; w = 0;
+    }
+    void reset() { std::fill (buf.begin(), buf.end(), 0.0f); w = 0; }
+    inline float read (float d) const noexcept
+    {
+        d = juce::jlimit (1.0f, (float) (mask - 4), d);
+        const int i = (int) d;
+        const float fr = d - (float) i;
+        const float a = buf[(size_t) ((w - i) & mask)], b = buf[(size_t) ((w - i - 1) & mask)];
+        return a + (b - a) * fr;
+    }
+    inline float readInt (int d) const noexcept { return buf[(size_t) ((w - d) & mask)]; }
+    inline void push (float x) noexcept { buf[(size_t) w] = x; w = (w + 1) & mask; }
+};
+
+//------------------------------------------------------------------------------
+class Eq
+{
+public:
+    struct P { int t1 = 0; float f1 = 110, g1 = 0, q1 = 0.71f, f2 = 1000, g2 = 0, q2 = 1.2f; int t3 = 0; float f3 = 6500, g3 = 0, q3 = 0.71f, outDb = 0; };
+    static Biquad::Kind kind1 (int t) { return t == 0 ? Biquad::LowShelf : t == 1 ? Biquad::Peak : Biquad::HighPass; }
+    static Biquad::Kind kind3 (int t) { return t == 0 ? Biquad::HighShelf : t == 1 ? Biquad::Peak : Biquad::LowPass; }
+
+    void prepare (double sr) { fs = sr; reset(); }
+    void reset() { for (auto& b : bq) b.reset(); last = {}; last.f1 = -1; outGain = 1.0f; }
+    void process (float* L, float* R, int n, const P& p)
+    {
+        if (p.t1 != last.t1 || p.f1 != last.f1 || p.g1 != last.g1 || p.q1 != last.q1) bq[0].set (kind1 (p.t1), fs, p.f1, p.g1, p.q1);
+        if (p.f2 != last.f2 || p.g2 != last.g2 || p.q2 != last.q2 || last.f1 < 0) bq[1].set (Biquad::Peak, fs, p.f2, p.g2, p.q2);
+        if (p.t3 != last.t3 || p.f3 != last.f3 || p.g3 != last.g3 || p.q3 != last.q3 || last.f1 < 0) bq[2].set (kind3 (p.t3), fs, p.f3, p.g3, p.q3);
+        last = p;
+        const float target = juce::Decibels::decibelsToGain (p.outDb);
+        for (int i = 0; i < n; ++i)
+        {
+            outGain += (target - outGain) * 0.002f;
+            float l = L[i], r = R[i];
+            for (auto& b : bq) { l = b.process (l, 0); r = b.process (r, 1); }
+            L[i] = l * outGain; R[i] = r * outGain;
+        }
+    }
+private:
+    double fs = 48000.0;
+    Biquad bq[3];
+    P last;
+    float outGain = 1.0f;
+};
+
+//------------------------------------------------------------------------------
+class Chorus
+{
+public:
+    struct P { int voices = 3; float rate = 0.6f, depth = 0.45f, delayMs = 9, spread = 0.8f, fb = 0.1f, send = 1, mix = 0.4f, lowHz = 150; };
+    void prepare (double sr) { fs = sr; line.prepare ((int) (sr * 0.08)); reset(); }
+    void reset() { line.reset(); split.reset(); ph = 0.0; }
+    void process (float* L, float* R, int n, const P& p)
+    {
+        split.set (Biquad::LowPass, fs, p.lowHz, 0, 0.707);
+        const int nv = juce::jlimit (2, 4, p.voices);
+        const float dep = p.depth * juce::jmin (p.delayMs, 8.0f) * 0.9f;
+        const float norm = 1.2f / std::sqrt ((float) nv);
+        float gl[4], gr[4];
+        for (int v = 0; v < nv; ++v)
+        {
+            const float pan = (((float) v / (float) (nv - 1)) * 2.0f - 1.0f) * p.spread;
+            gl[v] = std::sqrt (0.5f * (1.0f - pan)) * norm;
+            gr[v] = std::sqrt (0.5f * (1.0f + pan)) * norm;
+        }
+        const double inc = p.rate / fs;
+        const float msToS = (float) fs * 0.001f;
+        for (int i = 0; i < n; ++i)
+        {
+            const float lowL = split.process (L[i], 0), lowR = split.process (R[i], 1);
+            const float hiL = L[i] - lowL, hiR = R[i] - lowR;   // graves gardes nets (separation complementaire)
+            const float in = 0.5f * (hiL + hiR) * p.send;
+            float wl = 0.0f, wr = 0.0f, sum = 0.0f;
+            for (int v = 0; v < nv; ++v)
+            {
+                const double pv = ph + (double) v / (double) nv;
+                const float s = (float) std::sin (2.0 * kPi * pv);
+                const float y = line.read ((p.delayMs + dep * s) * msToS);
+                wl += y * gl[v]; wr += y * gr[v]; sum += y;
+            }
+            line.push (in + p.fb * sum / (float) nv);
+            ph += inc; if (ph >= 1.0) ph -= 1.0;
+            L[i] = lowL + hiL * (1.0f - p.mix) + wl * p.mix;
+            R[i] = lowR + hiR * (1.0f - p.mix) + wr * p.mix;
+        }
+    }
+private:
+    double fs = 48000.0, ph = 0.0;
+    DelayLine line;
+    Biquad split;
+};
+
+//------------------------------------------------------------------------------
+// Niveau de la sortie d'un effet, par tranches de 5 ms (pour l'affichage de la
+// queue en direct) : ecrit par le fil audio, lu par le fil OpenGL.
+struct TailMeter
+{
+    static constexpr int kN = 600;   // 3 s
+    std::array<std::atomic<float>, kN> l {}, r {};
+    std::atomic<int> w { 0 };
+    void prepare (double sr)
+    {
+        chunk = juce::jmax (16, (int) (sr * 0.005));
+        for (int i = 0; i < kN; ++i) { l[(size_t) i].store (0.0f); r[(size_t) i].store (0.0f); }
+        accL = accR = 0.0f; cnt = 0;
+    }
+    inline void add (float a, float b) noexcept
+    {
+        accL = juce::jmax (accL, std::abs (a));
+        accR = juce::jmax (accR, std::abs (b));
+        if (++cnt >= chunk) flush();
+    }
+    void addSilence (int n) noexcept
+    {
+        while (n > 0) { const int take = juce::jmin (n, chunk - cnt); cnt += take; n -= take; if (cnt >= chunk) flush(); }
+    }
+private:
+    void flush() noexcept
+    {
+        const int i = w.load (std::memory_order_relaxed);
+        l[(size_t) i].store (accL, std::memory_order_relaxed);
+        r[(size_t) i].store (accR, std::memory_order_relaxed);
+        w.store ((i + 1) % kN, std::memory_order_release);
+        accL = accR = 0.0f; cnt = 0;
+    }
+    float accL = 0.0f, accR = 0.0f;
+    int cnt = 0, chunk = 240;
+};
+
+//------------------------------------------------------------------------------
+class Delay
+{
+public:
+    enum Mode { Stereo = 0, PingPong, Cross, Mono, Haas };
+    struct P { int mode = 1; float tL = 375, tR = 500, fb = 0.45f, send = 1, mix = 0.3f, width = 1, lowHz = 150, highHz = 6000, haasMs = 14; };
+    void prepare (double sr)
+    {
+        fs = sr;
+        for (auto& d : dl) d.prepare ((int) (sr * 2.6));
+        tail.prepare (sr);
+        reset();
+    }
+    TailMeter tail;
+    void reset() { for (auto& d : dl) d.reset(); hp.reset(); lp.reset(); curL = curR = -1.0f; }
+    void process (float* L, float* R, int n, const P& p)
+    {
+        hp.set (Biquad::HighPass, fs, p.lowHz, 0, 0.707);
+        lp.set (Biquad::LowPass, fs, p.highHz, 0, 0.707);
+        const float maxS = (float) fs * 2.5f;
+        const float tgtL = juce::jlimit (1.0f, maxS, p.tL * (float) fs * 0.001f);
+        const float tgtR = juce::jlimit (1.0f, maxS, (p.mode == Haas ? p.haasMs : p.tR) * (float) fs * 0.001f);
+        if (curL < 0.0f) { curL = tgtL; curR = tgtR; }
+        const float k = 1.0f - std::exp (-1.0f / (0.06f * (float) fs));   // le temps glisse (pas de craquement)
+        auto loop = [this] (float y, int ch) noexcept { return lp.process (hp.process (y, ch), ch); };
+        for (int i = 0; i < n; ++i)
+        {
+            curL += (tgtL - curL) * k; curR += (tgtR - curR) * k;
+            const float inL = L[i] * p.send, inR = R[i] * p.send;
+            float yL = 0.0f, yR = 0.0f;
+            switch (p.mode)
+            {
+                case Stereo:
+                    yL = dl[0].read (curL); yR = dl[1].read (curR);
+                    dl[0].push (inL + p.fb * loop (yL, 0)); dl[1].push (inR + p.fb * loop (yR, 1));
+                    break;
+                case PingPong:
+                {
+                    const float m = 0.5f * (inL + inR);
+                    yL = dl[0].read (curL); yR = dl[1].read (curL);
+                    dl[0].push (m + p.fb * loop (yR, 1)); dl[1].push (p.fb * loop (yL, 0));
+                    break;
+                }
+                case Cross:
+                    yL = dl[0].read (curL); yR = dl[1].read (curR);
+                    dl[0].push (inL + p.fb * loop (yR, 1)); dl[1].push (inR + p.fb * loop (yL, 0));
+                    break;
+                case Mono:
+                {
+                    const float m = 0.5f * (inL + inR);
+                    yL = yR = dl[0].read (curL);
+                    dl[0].push (m + p.fb * loop (yL, 0));
+                    break;
+                }
+                default:   // Haas : la droite est juste retardee de quelques ms
+                    yL = inL; yR = dl[1].read (curR);
+                    dl[1].push (inR);
+                    break;
+            }
+            if (p.mode != Haas)
+            {
+                const float mid = 0.5f * (yL + yR), side = 0.5f * (yL - yR) * p.width;
+                yL = mid + side; yR = mid - side;
+            }
+            tail.add (yL * p.mix, yR * p.mix);
+            L[i] = L[i] * (1.0f - p.mix) + yL * p.mix;
+            R[i] = R[i] * (1.0f - p.mix) + yR * p.mix;
+        }
+    }
+private:
+    double fs = 48000.0;
+    DelayLine dl[2];
+    Biquad hp, lp;
+    float curL = -1.0f, curR = -1.0f;
+};
+
+//------------------------------------------------------------------------------
+// Reverb : premieres reflexions (lignes a prises, motif propre a chaque modele),
+// diffusion (4 passe-tout), puis reseau de 8 lignes a retour (matrice de Householder)
+// avec amorti (passe-bas dans chaque ligne). TAILLE etire les reflexions et les lignes.
+class Reverb
+{
+public:
+    struct Model { int erCount; float erSpanMs, erGain; bool slap, flutter; float diffusion, tail, lenScale; };
+    static const Model& model (int m)
+    {
+        static const Model M[] {
+            { 9,  22.0f, 0.80f, false, false, 0.62f, 0.80f, 0.60f },   // Room
+            { 7,  60.0f, 0.55f, false, false, 0.70f, 1.00f, 1.30f },   // Hall
+            { 0,  10.0f, 0.00f, false, false, 0.78f, 1.10f, 0.85f },   // Plate
+            { 12, 35.0f, 0.70f, false, false, 0.72f, 0.90f, 0.80f },   // Chamber
+            { 10, 45.0f, 1.00f, false, false, 0.50f, 0.12f, 0.70f },   // Early Ref.
+            { 14, 50.0f, 1.00f, false, true,  0.45f, 0.90f, 1.00f },   // Reflective
+            { 5,  80.0f, 0.75f, true,  false, 0.65f, 0.85f, 1.10f } }; // Stage
+        return M[juce::jlimit (0, 6, m)];
+    }
+    struct P { int model = 1; float send = 1, mix = 0.3f, size = 0.8f, decay = 2.4f, preMs = 24, damp = 0.35f, width = 1, lowHz = 120, highHz = 7000; };
+
+    void prepare (double sr)
+    {
+        fs = sr;
+        pre.prepare ((int) (sr * 0.25));
+        er.prepare ((int) (sr * 0.35));
+        for (auto& l : lines) l.prepare ((int) (sr * 0.25));
+        for (auto& a : ap) a.prepare ((int) (sr * 0.04));
+        tail.prepare (sr);
+        reset();
+    }
+    TailMeter tail;
+    void reset()
+    {
+        pre.reset(); er.reset();
+        for (auto& l : lines) l.reset();
+        for (auto& a : ap) a.reset();
+        for (auto& s : lpState) s = 0.0f;
+        inHp.reset(); inLp.reset();
+        lastModel = -1;
+    }
+
+    void process (float* L, float* R, int n, const P& p)
+    {
+        const auto& md = model (p.model);
+        inHp.set (Biquad::HighPass, fs, p.lowHz, 0, 0.707);
+        inLp.set (Biquad::LowPass, fs, p.highHz, 0, 0.707);
+        if (p.model != lastModel || p.size != lastSize) buildTaps (p);
+        static const float base[kN] { 23.3f, 28.9f, 33.7f, 39.1f, 43.9f, 49.3f, 54.1f, 61.7f };
+        static const float apMs[4] { 4.77f, 3.59f, 12.73f, 9.31f };
+        float len[kN], g[kN];
+        const float scale = (0.35f + 1.3f * p.size) * md.lenScale;
+        for (int k = 0; k < kN; ++k)
+        {
+            len[k] = juce::jmin ((float) fs * 0.24f, base[k] * scale * (float) fs * 0.001f);
+            g[k] = std::pow (10.0f, -3.0f * len[k] / (juce::jmax (0.05f, p.decay) * (float) fs));
+        }
+        float apD[4];
+        for (int k = 0; k < 4; ++k) apD[k] = apMs[k] * (0.5f + 0.5f * p.size) * (float) fs * 0.001f;
+        const float a = juce::jlimit (0.0f, 0.9f, p.damp * 0.88f);
+        const float preS = juce::jmax (1.0f, p.preMs * (float) fs * 0.001f);
+        const float gd = md.diffusion;
+        for (int i = 0; i < n; ++i)
+        {
+            float x = 0.5f * (L[i] + R[i]) * p.send;
+            x = inLp.process (inHp.process (x, 0), 0);
+            const float pd = pre.read (preS);
+            pre.push (x);
+            // premieres reflexions
+            float eL = 0.0f, eR = 0.0f;
+            for (int t = 0; t < nTaps; ++t) { const float s = er.readInt (tapS[t]); eL += s * tapL[t]; eR += s * tapR[t]; }
+            er.push (pd);
+            // diffusion
+            float d = pd;
+            for (int k = 0; k < 4; ++k)
+            {
+                const float v = ap[k].read (apD[k]);
+                const float u = d + gd * v;
+                ap[k].push (u);
+                d = v - gd * u;
+            }
+            // reseau a retour
+            float y[kN], s = 0.0f;
+            for (int k = 0; k < kN; ++k)
+            {
+                const float r = lines[k].read (len[k]);
+                lpState[k] += (1.0f - a) * (r - lpState[k]);
+                y[k] = lpState[k] * g[k];
+                s += y[k];
+            }
+            s *= 2.0f / (float) kN;
+            float oL = 0.0f, oR = 0.0f;
+            for (int k = 0; k < kN; ++k)
+            {
+                lines[k].push (y[k] - s + d * ((k & 1) ? 0.5f : -0.5f));
+                oL += (k & 2) ? y[k] : -y[k];
+                oR += (k & 4) ? y[k] : -y[k];
+            }
+            float wl = eL * md.erGain + oL * 0.32f * md.tail;
+            float wr = eR * md.erGain + oR * 0.32f * md.tail;
+            const float mid = 0.5f * (wl + wr), side = 0.5f * (wl - wr) * p.width;
+            wl = mid + side; wr = mid - side;
+            tail.add (wl * p.mix, wr * p.mix);
+            L[i] = L[i] * (1.0f - p.mix) + wl * p.mix;
+            R[i] = R[i] * (1.0f - p.mix) + wr * p.mix;
+        }
+    }
+
+private:
+    static constexpr int kN = 8, kMaxTaps = 16;
+    void buildTaps (const P& p)
+    {
+        const auto& md = model (p.model);
+        lastModel = p.model; lastSize = p.size;
+        auto hash = [] (int i) { const double s = std::sin (i * 12.9898 + 78.233) * 43758.5453; return (float) (s - std::floor (s)); };
+        const float span = md.erSpanMs * (0.4f + 1.2f * p.size) * (float) fs * 0.001f;
+        nTaps = juce::jmin (kMaxTaps, md.erCount);
+        for (int i = 0; i < nTaps; ++i)
+        {
+            float t = md.flutter ? ((float) i + 1.0f) / (float) nTaps : ((float) i + 0.5f + 0.6f * (hash (i) - 0.5f)) / (float) nTaps;
+            float gain = (1.0f - 0.6f * (float) i / (float) nTaps) * (0.7f + 0.3f * hash (i + 9));
+            if (md.slap && i == 0) { t = 0.7f; gain = 1.2f; }
+            if (md.flutter) gain = 0.85f - 0.25f * (float) (i % 3) / 2.0f;
+            const float pan = hash (i + 17) * 2.0f - 1.0f;
+            tapS[i] = juce::jlimit (1, er.mask - 4, (int) (t * span) + 1);
+            tapL[i] = gain * std::sqrt (0.5f * (1.0f - pan)) * 0.6f;
+            tapR[i] = gain * std::sqrt (0.5f * (1.0f + pan)) * 0.6f;
+        }
+    }
+    double fs = 48000.0;
+    DelayLine pre, er, lines[kN], ap[4];
+    float lpState[kN] {};
+    Biquad inHp, inLp;
+    int tapS[kMaxTaps] {}, nTaps = 0, lastModel = -1;
+    float tapL[kMaxTaps] {}, tapR[kMaxTaps] {}, lastSize = -1.0f;
+};
+
+//------------------------------------------------------------------------------
+// valeurs de note du delay synchronise (en temps : 1 = une noire)
+inline const std::array<std::pair<const char*, float>, 12>& noteValues()
+{
+    static const std::array<std::pair<const char*, float>, 12> v { {
+        { "1/32", 0.125f }, { "1/16T", 1.0f / 6.0f }, { "1/16", 0.25f }, { "1/16.", 0.375f }, { "1/8T", 1.0f / 3.0f }, { "1/8", 0.5f },
+        { "1/8.", 0.75f }, { "1/4T", 2.0f / 3.0f }, { "1/4", 1.0f }, { "1/4.", 1.5f }, { "1/2", 2.0f }, { "1/1", 4.0f } } };
+    return v;
+}
+
+//------------------------------------------------------------------------------
+// Distorsion (1.1.47). Les 5 courbes reprennent les equations de la distorsion du
+// memoire de Tr3m (Digital-Audio-Effects, saturations Tube / Diode / Soft / Hard /
+// Asymetric), reecrites ici : memes gains fixes, memes constantes, meme ordre
+// (gain -> courbe -> passe-bas Butterworth 2e ordre -> niveau). Ajouts d'Axone :
+// surechantillonnage x2 / x4 (pas de repliement des aigus), MIX son direct / distordu,
+// lissage des reglages et un garde-fou a +12 dB (Tube et Diode ne plafonnent pas).
+struct Distortion
+{
+    struct P { int type; float driveDb, tone, levelDb, mix; int os; };
+
+    // la courbe seule, entree x (deja dans l'effet), gain lineaire g = DRIVE
+    static float shape (int type, float x, float g) noexcept
+    {
+        switch (type)
+        {
+            case 0:   // Tube : point de fonctionnement -0,2, distorsion 10
+            {
+                const float wp = -0.2f, d = 10.0f, u = x * g - wp;
+                const float a = std::abs (u) < 1.0e-6f ? 1.0f / d : u / (1.0f - std::exp (-d * u));
+                return a + wp / (1.0f - std::exp (d * wp));
+            }
+            case 1:   // Diode (Shockley) : +50 dB, Is (exp (0,1 x / ec * Vt) - 1), +23 dB
+            {
+                const float e = juce::jmin (20.0f, 0.1f * (x * 316.22777f * g) / 1.68f * 0.0253f);
+                return 14.125375f * 0.105f * (std::exp (e) - 1.0f);
+            }
+            case 2:   // Douce : signe (x) (1 - exp (-|g x|)), le gain dans la formule
+                return x == 0.0f ? 0.0f : (x > 0.0f ? 1.0f : -1.0f) * (1.0f - std::exp (-std::abs (g * x)));
+            case 3:   // Dure : ecretage a 0,6
+                return juce::jlimit (-0.6f, 0.6f, x * g);
+            default:  // Asymetrique : +40 dB, atan (1,5 x) / atan (1,5) en positif, 0,5 x en negatif, -30 dB
+            {
+                const float in = x * 100.0f * g;
+                const float y = in >= 0.0f ? std::atan (1.5f * in) / std::atan (1.5f) : 0.5f * in;
+                return y * 0.031622777f;
+            }
+        }
+    }
+    static float safe (float y) noexcept { return juce::jlimit (-4.0f, 4.0f, y); }   // garde-fou +12 dB
+
+    void prepare (double sampleRate, int block)
+    {
+        sr = sampleRate > 0.0 ? sampleRate : 48000.0;
+        maxBlock = juce::jmax (8192, block * 2);
+        for (int i = 0; i < 2; ++i)
+        {
+            os[i] = std::make_unique<juce::dsp::Oversampling<float>> (2, (size_t) (i + 1), juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, false, true);
+            os[i]->initProcessing ((size_t) maxBlock);
+        }
+        dryL.assign ((size_t) maxBlock + 256, 0.0f);
+        dryR.assign ((size_t) maxBlock + 256, 0.0f);
+        delL.assign (256, 0.0f); delR.assign (256, 0.0f);
+        reset();
+    }
+    void reset()
+    {
+        for (auto& o : os) if (o != nullptr) o->reset();
+        lp.reset();
+        std::fill (delL.begin(), delL.end(), 0.0f); std::fill (delR.begin(), delR.end(), 0.0f);
+        dpos = 0; first = true; lastOs = -1; lastTone = -1.0f;
+    }
+
+    void process (float* L, float* R, int n, const P& p)
+    {
+        if (n <= 0 || os[0] == nullptr) return;
+        for (int done = 0; done < n; )
+        {
+            const int m = juce::jmin (n - done, maxBlock);
+            processChunk (L + done, R + done, m, p);
+            done += m;
+        }
+    }
+
+private:
+    void processChunk (float* L, float* R, int n, const P& p)
+    {
+        const int osIdx = juce::jlimit (0, 2, p.os);
+        if (osIdx != lastOs) { for (auto& o : os) o->reset(); lastOs = osIdx; std::fill (delL.begin(), delL.end(), 0.0f); std::fill (delR.begin(), delR.end(), 0.0f); }
+        const float tone = juce::jlimit (20.0f, (float) (sr * 0.45), p.tone);
+        if (tone != lastTone) { lp.set (Biquad::LowPass, sr, tone, 0.0, 0.70710678); lastTone = tone; }
+        const float g = juce::Decibels::decibelsToGain (p.driveDb, -200.0f);
+        const float lvl = juce::Decibels::decibelsToGain (p.levelDb, -200.0f);
+        const float mix = juce::jlimit (0.0f, 1.0f, p.mix);
+        if (first) { gS = g; lvlS = lvl; mixS = mix; first = false; }
+        std::copy (L, L + n, dryL.begin());
+        std::copy (R, R + n, dryR.begin());
+
+        // la courbe (au rythme surechantillonne si demande), reglage DRIVE lisse sur le bloc
+        float* ch[2] { L, R };
+        juce::dsp::AudioBlock<float> blk (ch, 2, (size_t) n);
+        const float g0 = gS, dg = (g - gS) / (float) n;
+        if (osIdx == 0)
+        {
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < n; ++i) ch[c][i] = safe (shape (p.type, ch[c][i], g0 + dg * (float) i));
+        }
+        else
+        {
+            auto& o = *os[(size_t) (osIdx - 1)];
+            auto up = o.processSamplesUp (blk);
+            const int un = (int) up.getNumSamples(), f = un / juce::jmax (1, n);
+            for (size_t c = 0; c < 2; ++c)
+            {
+                auto* d = up.getChannelPointer (c);
+                for (int i = 0; i < un; ++i) d[i] = safe (shape (p.type, d[i], g0 + dg * (float) (i / juce::jmax (1, f))));
+            }
+            o.processSamplesDown (blk);
+        }
+        gS = g;
+
+        // le son direct attend la latence du surechantillonnage (pas de filtrage en peigne au MIX)
+        const int lat = osIdx == 0 ? 0 : juce::jlimit (0, 255, juce::roundToInt (os[(size_t) (osIdx - 1)]->getLatencyInSamples()));
+        for (int i = 0; i < n; ++i)
+        {
+            float dl = dryL[(size_t) i], dr = dryR[(size_t) i];
+            if (lat > 0)
+            {
+                delL[(size_t) dpos] = dl; delR[(size_t) dpos] = dr;
+                const int rd = (dpos - lat + 256) & 255;
+                dl = delL[(size_t) rd]; dr = delR[(size_t) rd];
+                dpos = (dpos + 1) & 255;
+            }
+            const float t = (float) (i + 1) / (float) n;
+            const float lv = lvlS + (lvl - lvlS) * t, mx = mixS + (mix - mixS) * t;
+            const float wl = lp.process (L[i], 0) * lv, wr = lp.process (R[i], 1) * lv;
+            L[i] = dl + (wl - dl) * mx;
+            R[i] = dr + (wr - dr) * mx;
+        }
+        lvlS = lvl; mixS = mix;
+    }
+
+    double sr = 48000.0;
+    int maxBlock = 8192, lastOs = -1, dpos = 0;
+    float lastTone = -1.0f, gS = 1.0f, lvlS = 1.0f, mixS = 1.0f;
+    bool first = true;
+    std::unique_ptr<juce::dsp::Oversampling<float>> os[2];
+    Biquad lp;
+    std::vector<float> dryL, dryR, delL, delR;
+};
+
+//------------------------------------------------------------------------------
+// La chaine : lit les parametres, applique les effets dans l'ordre choisi.
+class Chain
+{
+public:
+    std::atomic<int> orderPacked { 0 | (1 << 4) | (2 << 8) | (3 << 12) | (4 << 16) };   // effet de la case 1..5
+    static int unpack (int packed, int slot) { return (packed >> (slot * 4)) & 15; }
+    static int pack (const int* o) { int v = 0; for (int i = 0; i < kCount; ++i) v |= (o[i] & 15) << (i * 4); return v; }
+
+    void bind (juce::AudioProcessorValueTreeState& s)
+    {
+        auto r = [&s] (const char* id) { return s.getRawParameterValue (id); };
+        for (int i = 0; i < kCount; ++i) on[i] = r (onParamId (i));
+        dsType = r ("ds_type"); dsDrive = r ("ds_drive"); dsTone = r ("ds_tone"); dsLevel = r ("ds_level"); dsMix = r ("ds_mix"); dsOs = r ("ds_os");
+        eqT1 = r ("eq_t1"); eqF1 = r ("eq_f1"); eqG1 = r ("eq_g1"); eqQ1 = r ("eq_q1");
+        eqF2 = r ("eq_f2"); eqG2 = r ("eq_g2"); eqQ2 = r ("eq_q2");
+        eqT3 = r ("eq_t3"); eqF3 = r ("eq_f3"); eqG3 = r ("eq_g3"); eqQ3 = r ("eq_q3"); eqOut = r ("eq_out");
+        chV = r ("ch_voices"); chRate = r ("ch_rate"); chDepth = r ("ch_depth"); chDelay = r ("ch_delay"); chSpread = r ("ch_spread");
+        chFb = r ("ch_fb"); chSend = r ("ch_send"); chMix = r ("ch_mix"); chLow = r ("ch_low");
+        dlMode = r ("dl_mode"); dlSync = r ("dl_sync"); dlLink = r ("dl_link"); dlNl = r ("dl_nl"); dlNr = r ("dl_nr");
+        dlTl = r ("dl_tl"); dlTr = r ("dl_tr"); dlFb = r ("dl_fb"); dlSend = r ("dl_send"); dlMix = r ("dl_mix");
+        dlWidth = r ("dl_width"); dlLow = r ("dl_low"); dlHigh = r ("dl_high"); dlHaas = r ("dl_haas");
+        rvModel = r ("rv_model"); rvSend = r ("rv_send"); rvMix = r ("rv_mix"); rvSize = r ("rv_size"); rvDecay = r ("rv_decay");
+        rvPre = r ("rv_pre"); rvDamp = r ("rv_damp"); rvWidth = r ("rv_width"); rvLow = r ("rv_low"); rvHigh = r ("rv_high");
+    }
+
+    void prepare (double sr, int block)
+    {
+        eq.prepare (sr); cho.prepare (sr); dly.prepare (sr); rev.prepare (sr); dist.prepare (sr, block);
+        // Lot 3 (audit) : marge pour un hote qui envoie plus que prevu -> pas d'allocation dans process()
+        tmpL.assign ((size_t) juce::jmax (8192, block * 2), 0.0f);
+        tmpR.assign ((size_t) juce::jmax (8192, block * 2), 0.0f);
+        rampStep = 1.0f / (0.02f * (float) sr);
+        for (auto& w : amt) w = 0.0f;
+    }
+
+    void process (float* L, float* R, int n, double bpm)
+    {
+        if ((int) tmpL.size() < n) { tmpL.resize ((size_t) n); tmpR.resize ((size_t) n); }   // secours seulement
+        const int packed = orderPacked.load (std::memory_order_relaxed);
+        for (int slot = 0; slot < kCount; ++slot)
+        {
+            const int id = unpack (packed, slot);
+            if (id < 0 || id >= kCount) continue;
+            const float target = on[id] != nullptr && on[id]->load() > 0.5f ? 1.0f : 0.0f;
+            if (target == 0.0f && amt[id] <= 0.0f)                    // eteint : le son passe tel quel
+            {
+                if (id == DELAY) dly.tail.addSilence (n); else if (id == REVERB) rev.tail.addSilence (n);
+                continue;
+            }
+            if (amt[id] <= 0.0f)                                        // rallume : on repart d'un effet vide
+            {
+                if (id == EQ) eq.reset(); else if (id == CHORUS) cho.reset(); else if (id == DELAY) dly.reset(); else if (id == DISTORTION) dist.reset(); else rev.reset();
+            }
+            const bool full = target == 1.0f && amt[id] >= 1.0f;
+            float* pl = full ? L : tmpL.data();
+            float* pr = full ? R : tmpR.data();
+            if (! full) { std::copy (L, L + n, pl); std::copy (R, R + n, pr); }
+            run (id, pl, pr, n, bpm);
+            if (! full)
+                for (int i = 0; i < n; ++i)   // fondu marche / arret
+                {
+                    amt[id] = target > amt[id] ? juce::jmin (1.0f, amt[id] + rampStep) : juce::jmax (0.0f, amt[id] - rampStep);
+                    L[i] += (pl[i] - L[i]) * amt[id];
+                    R[i] += (pr[i] - R[i]) * amt[id];
+                }
+        }
+    }
+
+private:
+    void run (int id, float* L, float* R, int n, double bpm)
+    {
+        auto v = [] (std::atomic<float>* a, float d = 0.0f) { return a != nullptr ? a->load() : d; };
+        if (id == EQ)
+        {
+            Eq::P p { (int) v (eqT1), v (eqF1), v (eqG1), v (eqQ1), v (eqF2), v (eqG2), v (eqQ2), (int) v (eqT3), v (eqF3), v (eqG3), v (eqQ3), v (eqOut) };
+            eq.process (L, R, n, p);
+        }
+        else if (id == CHORUS)
+        {
+            Chorus::P p { 2 + (int) v (chV), v (chRate), v (chDepth), v (chDelay), v (chSpread), v (chFb), v (chSend), v (chMix), v (chLow) };
+            cho.process (L, R, n, p);
+        }
+        else if (id == DELAY)
+        {
+            const bool sync = v (dlSync) > 0.5f, link = v (dlLink) > 0.5f;
+            const double beatMs = 60000.0 / juce::jlimit (20.0, 400.0, bpm > 0.0 ? bpm : 120.0);
+            const auto& nv = noteValues();
+            const float tl = sync ? (float) (nv[(size_t) juce::jlimit (0, 11, (int) v (dlNl))].second * beatMs) : v (dlTl);
+            const float tr = link ? tl : (sync ? (float) (nv[(size_t) juce::jlimit (0, 11, (int) v (dlNr))].second * beatMs) : v (dlTr));
+            Delay::P p { (int) v (dlMode), tl, tr, v (dlFb), v (dlSend), v (dlMix), v (dlWidth), v (dlLow), v (dlHigh), v (dlHaas) };
+            dly.process (L, R, n, p);
+        }
+        else if (id == DISTORTION)
+        {
+            Distortion::P p { (int) v (dsType, 1.0f), v (dsDrive), v (dsTone, 20000.0f), v (dsLevel), v (dsMix, 1.0f), (int) v (dsOs, 1.0f) };
+            dist.process (L, R, n, p);
+        }
+        else
+        {
+            Reverb::P p { (int) v (rvModel), v (rvSend), v (rvMix), v (rvSize), v (rvDecay), v (rvPre), v (rvDamp), v (rvWidth), v (rvLow), v (rvHigh) };
+            rev.process (L, R, n, p);
+        }
+    }
+
+    Eq eq; Chorus cho; Delay dly; Reverb rev; Distortion dist;
+public:
+    const TailMeter& tail (int id) const { return id == DELAY ? dly.tail : rev.tail; }
+private:
+    std::vector<float> tmpL, tmpR;
+    float amt[kCount] {}, rampStep = 0.001f;
+    std::atomic<float>* on[kCount] {};
+    std::atomic<float>* eqT1 {}, * eqF1 {}, * eqG1 {}, * eqQ1 {}, * eqF2 {}, * eqG2 {}, * eqQ2 {}, * eqT3 {}, * eqF3 {}, * eqG3 {}, * eqQ3 {}, * eqOut {};
+    std::atomic<float>* chV {}, * chRate {}, * chDepth {}, * chDelay {}, * chSpread {}, * chFb {}, * chSend {}, * chMix {}, * chLow {};
+    std::atomic<float>* dlMode {}, * dlSync {}, * dlLink {}, * dlNl {}, * dlNr {}, * dlTl {}, * dlTr {}, * dlFb {}, * dlSend {}, * dlMix {}, * dlWidth {}, * dlLow {}, * dlHigh {}, * dlHaas {};
+    std::atomic<float>* dsType {}, * dsDrive {}, * dsTone {}, * dsLevel {}, * dsMix {}, * dsOs {};
+    std::atomic<float>* rvModel {}, * rvSend {}, * rvMix {}, * rvSize {}, * rvDecay {}, * rvPre {}, * rvDamp {}, * rvWidth {}, * rvLow {}, * rvHigh {};
+};
+} // namespace Fx
