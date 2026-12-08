@@ -20,9 +20,13 @@ public:
     // multi-effet : la chaine EQ / CHO / DLY / REV entre MULTI-EFFET et OUT ;
     // glisser un module = changer l'ordre, rond = marche / arret, clic = sa fenetre
     std::function<void (int)> onOpenFx;
+    std::function<void()> onClose;   // 1.1.58 : croix en haut a droite
+    juce::Component& crossButton() { return closeX; }   // verification (AXONE_CLICKS)
     explicit PatchView (AxoneProcessor& p) : proc (p)
     {
         setOpaque (true);
+        closeX.onClick = [this] { if (onClose) onClose(); };
+        addAndMakeVisible (closeX);
         const juce::StringArray srcs { "osc1", "osc2", "sub", "noise" };
         nodes = {
             { "osc1",  "OSC 1",        Soft::accent,              { 40, 40 },   {}, "OSC 1" },
@@ -45,6 +49,8 @@ public:
         loadPositions();
         setTooltip (U8 ("Tire une sortie (rond de droite) vers une prise d'entr\xc3\xa9" "e \xc2\xb7 tire un c\xc3\xa2" "ble hors de sa prise pour le d\xc3\xa9" "brancher \xc2\xb7 pastille : tirer haut / bas pour le niveau \xc2\xb7 clic droit : retirer"));
     }
+
+    void resized() override { closeX.setBounds (getWidth() - 14 - 38, 12, 38, 38); }
 
     void refreshIfChanged()
     {
@@ -75,10 +81,13 @@ public:
         g.drawText ("OUT", outR, juce::Justification::centred);
         drawFxChain (g, outR);
 
-        // oscilloscope (pointilles)
+        // oscilloscope (pointilles). 1.1.58 : la sortie (apres le multi-effet) part de OUT ;
+        // le bout cote oscilloscope s'attrape et se lache sur une autre case
         {
-            const auto& src = node (tapNode (proc.engine.scopeTap.load()));
-            drawCable (g, outPort (src), scopeIn(), juce::Colour (0xff5fd3e6), 1.0f, true);
+            const juce::Colour sc (0xff5fd3e6);
+            if (scopeDrag) drawCable (g, dragPos, scopeIn(), sc, 1.0f, true);
+            else if (proc.engine.scopeTap.load() == 0) drawScopeFromOut (g, outR, sc);
+            else drawCable (g, outPort (node (tapNode (proc.engine.scopeTap.load()))), scopeIn(), sc, 1.0f, true);
         }
         // cables d'envoi
         for (auto& c : cables)
@@ -124,6 +133,13 @@ public:
     void mouseDown (const juce::MouseEvent& e) override
     {
         chipDown = -1; chipDrag = false;
+        if (scopeIn().getDistanceFrom (e.position) < 16.0f && ! e.mods.isPopupMenu())   // 1.1.58 : on attrape le cable de l'oscilloscope
+        {
+            scopeDrag = true;
+            dragPos = e.position;
+            repaint();
+            return;
+        }
         for (int s = 0; s < fxCount(); ++s)
             if (fxChip (s).contains (e.position)) { chipDown = s; return; }
         message.clear();
@@ -179,6 +195,7 @@ public:
             setValue (dragCable->param, juce::jmax (0.01f, v));
             repaint();
         }
+        else if (scopeDrag) { dragPos = e.position; repaint(); }
         else if (dragFrom.isNotEmpty()) { dragPos = e.position; hover = hoverAt (e.position); repaint(); }
         else if (moving != nullptr)
         {
@@ -192,6 +209,19 @@ public:
 
     void mouseUp (const juce::MouseEvent& e) override
     {
+        if (scopeDrag)   // 1.1.58 : le cable de l'oscilloscope lache sur une case (OUT, multi-effet : la sortie)
+        {
+            scopeDrag = false;
+            const auto pos = e.position;
+            int tap = -1;
+            if (outPill().expanded (12.0f).contains (pos)) tap = 0;
+            for (int sl = 0; sl < fxCount(); ++sl) if (fxChip (sl).expanded (8.0f).contains (pos)) tap = 0;
+            for (auto& n : nodes)
+                if (n.id != "scope" && (rect (n).expanded (12.0f).contains (pos) || outPort (n).getDistanceFrom (pos) < 18.0f)) tap = tapOf (n.id);
+            if (tap >= 0) proc.engine.scopeTap.store (tap);
+            repaint();
+            return;
+        }
         if (chipDown >= 0)
         {
             const int from = chipDown;
@@ -407,6 +437,19 @@ private:
         return {};
     }
 
+    void drawScopeFromOut (juce::Graphics& g, juce::Rectangle<float> outR, juce::Colour col) const
+    {
+        const juce::Point<float> a (outR.getCentreX(), outR.getBottom()), b = scopeIn();
+        juce::Path p;
+        p.startNewSubPath (a);
+        p.cubicTo (a.x, a.y + juce::jmax (60.0f, (b.y - a.y) * 0.8f), b.x - 80.0f, b.y, b.x, b.y);
+        const float dash[] { 6.0f, 5.0f };
+        juce::Path d;
+        juce::PathStrokeType (2.0f).createDashedStroke (d, p, dash, 2);
+        g.setColour (col);
+        g.fillPath (d);
+    }
+
     void drawCable (juce::Graphics& g, juce::Point<float> a, juce::Point<float> b, juce::Colour col, float v, bool dashed, float minDx = 60.0f) const
     {
         const float dx = juce::jmax (minDx, std::abs (b.x - a.x) * 0.5f);
@@ -440,7 +483,7 @@ private:
         if (n.id == "f1") return txt ("f_type") + U8 (" \xc2\xb7 ") + txt ("f_cut");
         if (n.id == "f2") return txt ("f2_type") + U8 (" \xc2\xb7 ") + txt ("f2_cut");
         if (n.id == "fx") return U8 ("vers la cha\xc3\xaene d'effets \xe2\x86\x92 OUT");
-        static const char* taps[] { "la sortie", "OSC 1", "OSC 2", "le sub", "le bruit", "le filtre 1", "le filtre 2" };
+        static const char* taps[] { "la sortie (OUT)", "OSC 1", "OSC 2", "le sub", "le bruit", "le filtre 1", "le filtre 2" };
         return U8 ("affiche ") + U8 (taps[juce::jlimit (0, 6, proc.engine.scopeTap.load())]);
     }
 
@@ -581,6 +624,8 @@ private:
     AxoneProcessor& proc;
     std::vector<Node> nodes;
     std::vector<Cable> cables;
+    FxUi::CloseCross closeX;
+    bool scopeDrag = false;   // 1.1.58 : cable de l'oscilloscope tenu a la souris
     juce::String key, message, dragFrom, hover, lastTarget;
     juce::Point<float> dragPos, moveOffset;
     Cable* dragCable = nullptr;

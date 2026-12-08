@@ -17,7 +17,7 @@ public:
     static constexpr int kMaxUni = 16;
     static constexpr int kSlots = 96;
     static constexpr int kChunk = 32;
-    static constexpr int kMaxTargets = 128;
+    static constexpr int kMaxTargets = 256;   // 1.1.58 : + reglages du multi-effet
     // sources : 0..2 ENV, 3..5 LFO, 6..13 macros
     static constexpr int srcEnv0 = 0, srcLfo0 = Params::kNumEnvs, srcMacro0 = Params::kNumEnvs + Params::kNumLfos;
 
@@ -61,6 +61,9 @@ public:
     float previewTable (int o, int item, int tab) const noexcept;   // sans note : macros et LFO
     std::atomic<float> lfoOut[Params::kNumLfos] {}, lfoDisp[Params::kNumLfos] {};
     std::atomic<int> activeVoices { 0 };
+    // 1.1.58 : modulations globales a la fin du bloc (macros, LFO, enveloppes de la derniere voix),
+    // lues par le multi-effet (meme fil audio, juste apres render)
+    float blockMods[kMaxTargets] {};
     std::atomic<float> wheelDisp { 0.0f };   // molette de pitch du clavier, en demi-tons (affichage)
     std::atomic<float> tuneA4 { 440.0f };   // Options > Accordage
     // prise de l'oscilloscope (vue patch) : 0 sortie, 1 osc 1, 2 osc 2, 3 sub, 4 noise, 5 filtre 1, 6 filtre 2

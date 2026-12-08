@@ -176,6 +176,8 @@ public:
     // notes en etoiles (0..5), gardees a part dans Presets\ratings.xml (marche aussi pour l'usine)
     static int presetRating (const juce::File& f);
     static void setPresetRating (const juce::File& f, int stars);
+    // 1.1.58 : auteur et site d'un son de l'utilisateur, reecrits dans son fichier (vide = retire)
+    static bool setPresetAuthor (const juce::File& f, const juce::String& author, const juce::String& site);
     // classement du navigateur : 0 nom, 1 theme, 2 auteur, 3 etoiles, 4 date
     int presetSortCol = 1;
     bool presetSortDesc = false;

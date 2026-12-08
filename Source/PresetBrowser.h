@@ -173,6 +173,7 @@ public:
         viewport.setScrollBarThickness (8);
         list.owner = this;
         info.owner = this;
+        info.setup();
         addAndMakeVisible (info);
         for (auto* b : { &delBtn, &folderBtn, &closeBtn, &importBtn, &saveBtn }) addAndMakeVisible (b);
         // 1.1.31 : enregistrer le son en cours, importer des .axpreset (copies dans le dossier des sons)
@@ -232,7 +233,7 @@ public:
             if (items[(size_t) i].file == proc.presetFile) selected = i;
         list.setSize (juce::jmax (10, viewport.getWidth() - viewport.getScrollBarThickness()), juce::jmax (10, (int) items.size() * kRow + 8));
         delBtn.setEnabled (selected >= 0 && ! items[(size_t) selected].factory);
-        info.repaint();
+        info.update();
         header.repaint();
         list.repaint();
         repaint();
@@ -467,7 +468,7 @@ private:
             owner->proc.loadPreset (item.file);
             owner->delBtn.setEnabled (! item.factory);
             if (owner->onLoaded) owner->onLoaded();
-            owner->info.repaint();
+            owner->info.update();
             repaint();
         }
         void mouseDoubleClick (const juce::MouseEvent&) override { if (! ratedClick && owner->onClose) owner->onClose(); }
@@ -481,11 +482,89 @@ private:
         PresetBrowser* owner = nullptr;
         juce::Rectangle<float> siteHit;
         juce::String siteUrl;
+        // 1.1.58 : auteur et site modifiables pour les sons de l'utilisateur (pas l'usine)
+        juce::TextButton editBtn;
+        juce::TextEditor authorEd, siteEd;
+        bool editing = false;
+        juce::File editFile;
+
+        const AxoneProcessor::PresetInfo* current() const
+        {
+            return owner->selected >= 0 && owner->selected < (int) owner->items.size() ? &owner->items[(size_t) owner->selected] : nullptr;
+        }
+        void setup()
+        {
+            editBtn.setButtonText ("Modifier");
+            editBtn.onClick = [this] { if (editing) commit(); else startEdit(); };
+            addChildComponent (editBtn);
+            for (auto* e : { &authorEd, &siteEd })
+            {
+                addChildComponent (*e);
+                e->setFont (Soft::font (14.0f));
+                e->setColour (juce::TextEditor::backgroundColourId, Soft::bg.darker (0.04f));
+                e->setColour (juce::TextEditor::outlineColourId, Soft::track);
+                e->setColour (juce::TextEditor::focusedOutlineColourId, Soft::accent);
+                e->setColour (juce::TextEditor::textColourId, Soft::ink);
+                e->onReturnKey = [this] { commit(); };
+                e->onEscapeKey = [this] { endEdit(); };
+            }
+            authorEd.setTextToShowWhenEmpty ("ton nom", Soft::muted);
+            siteEd.setTextToShowWhenEmpty ("ton site", Soft::muted);
+        }
+        // selection changee : bouton visible pour un son de l'utilisateur, edition abandonnee
+        void update()
+        {
+            if (editing) endEdit();
+            const auto* p = current();
+            editBtn.setVisible (p != nullptr && ! p->factory);
+            repaint();
+        }
+        void startEdit()
+        {
+            const auto* p = current();
+            if (p == nullptr || p->factory) return;
+            editFile = p->file;
+            authorEd.setText (p->author, false);
+            siteEd.setText (p->site, false);
+            for (auto* e : { &authorEd, &siteEd }) { e->applyColourToAllText (Soft::ink); e->setVisible (true); }
+            editing = true;
+            editBtn.setButtonText ("OK");
+            authorEd.grabKeyboardFocus();
+            repaint();
+        }
+        void commit()
+        {
+            if (! editing) return;
+            const auto a = authorEd.getText().trim(), st = siteEd.getText().trim();
+            if (AxoneProcessor::setPresetAuthor (editFile, a, st))
+            {
+                for (auto& it : owner->items) if (it.file == editFile) { it.author = a; it.site = st; }
+                if (owner->proc.presetFile == editFile) { owner->proc.presetAuthor = a; owner->proc.presetSite = st; }
+            }
+            endEdit();
+            owner->list.repaint();
+        }
+        void endEdit()
+        {
+            editing = false;
+            for (auto* e : { &authorEd, &siteEd }) e->setVisible (false);
+            editBtn.setButtonText ("Modifier");
+            repaint();
+        }
+        void resized() override
+        {
+            auto r = getLocalBounds().toFloat().reduced (16.0f, 10.0f);
+            auto left = r.removeFromLeft (juce::jmin (320.0f, r.getWidth() * 0.4f));
+            const auto label = left.removeFromTop (16.0f);
+            editBtn.setBounds (juce::Rectangle<float> (label.getRight() - 78.0f, label.getY() - 3.0f, 78.0f, 22.0f).toNearestInt());
+            left.removeFromTop (28.0f);
+            authorEd.setBounds (left.removeFromTop (22.0f).withTrimmedLeft (34.0f).reduced (0.0f, 1.0f).toNearestInt());
+            siteEd.setBounds (left.removeFromTop (22.0f).reduced (0.0f, 1.0f).toNearestInt());
+        }
         void paint (juce::Graphics& g) override
         {
             siteHit = {};
-            const AxoneProcessor::PresetInfo* p = nullptr;
-            if (owner->selected >= 0 && owner->selected < (int) owner->items.size()) p = &owner->items[(size_t) owner->selected];
+            const AxoneProcessor::PresetInfo* p = current();
             auto r = getLocalBounds().toFloat();
             Soft::raised (g, r.reduced (7.0f), 14.0f, 3);
             r = r.reduced (16.0f, 10.0f);
@@ -517,9 +596,10 @@ private:
                 const float pw = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), par);
                 g.setColour (Soft::ink);
                 g.setFont (Soft::font (14.0f, true));
-                g.drawFittedText (p->author.isNotEmpty() ? p->author : U8 ("\xe2\x80\x94"), row.withTrimmedLeft (pw).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
+                if (! editing)
+                    g.drawFittedText (p->author.isNotEmpty() ? p->author : U8 ("\xe2\x80\x94"), row.withTrimmedLeft (pw).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
             }
-            if (p->site.isNotEmpty())
+            if (p->site.isNotEmpty() && ! editing)
             {
                 auto row = left.removeFromTop (22.0f);
                 g.setColour (Soft::accent);
@@ -575,7 +655,7 @@ private:
         else if (y + kRow > vy + vh) viewport.setViewPosition (0, y + kRow - vh + 4);
         if (onLoaded) onLoaded();
         list.repaint();
-        info.repaint();
+        info.update();
     }
 
     static juce::String fold (const juce::String& s)

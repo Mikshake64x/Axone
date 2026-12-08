@@ -13,6 +13,7 @@ AxoneProcessor::AxoneProcessor()
     for (int s = 0; s < 4; ++s) loadTable (s, defaultTable (s));
     ensureFactoryPresets();
     fx.bind (apvts);
+    fx.mods = engine.blockMods;   // 1.1.58 : macros, LFO et enveloppes sur les effets
     loadPrefs();
     loadInitPreset();   // 1.1.35 : une nouvelle instance part du son Init (l'hote remet ensuite son etat s'il en a un)
     linkFollower = std::make_unique<LinkFollower> (*this);
@@ -751,6 +752,7 @@ void AxoneProcessor::getStateInformation (juce::MemoryBlock& dest)
     extra.setProperty ("presetFile", presetFile.getFullPathName(), nullptr);
     juce::ValueTree mods ("MODS");
     mods.setProperty ("srcv", 2, nullptr);   // 1.1.46 : numeros de source a 4 ENV + 4 LFO
+    mods.setProperty ("pitchv", 2, nullptr); // 1.1.58 : modulations de PITCH a l'echelle +-36
     for (auto& s : engine.slots)
         if (s.src.load() >= 0)
         {
@@ -841,11 +843,14 @@ void AxoneProcessor::setStateInformation (const void* data, int size)
         for (int i = 0; i < SynthEngine::kSlots; ++i) removeMod (i);
         const auto modsTree = extra.getChildWithName ("MODS");
         const bool oldSources = (int) modsTree.getProperty ("srcv", 1) < 2;   // avant 1.1.46 : 3 ENV + 3 LFO
+        const bool oldPitch = (int) modsTree.getProperty ("pitchv", 1) < 2;   // avant 1.1.58 : PITCH +-24
+        static const int tPitch = Params::modTargetIndex ("pitch");
         for (auto m : modsTree)
         {
             const int t = Params::modTargetIndex (m.getProperty ("target").toString());
             const int src = (int) m.getProperty ("src");
-            const int slot = addMod (oldSources ? Params::migrateSource (src) : src, t, (float) m.getProperty ("amt"),
+            const float amt = (float) m.getProperty ("amt") * (oldPitch && t == tPitch ? 48.0f / 72.0f : 1.0f);   // meme hauteur qu'avant
+            const int slot = addMod (oldSources ? Params::migrateSource (src) : src, t, amt,
                                      m.hasProperty ("bip") ? ((bool) m.getProperty ("bip") ? 1 : 0) : -1);
             juce::ignoreUnused (slot);
         }

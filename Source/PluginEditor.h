@@ -201,6 +201,11 @@ private:
     void openFx (int id);
     void closeFx();
     bool fxOpen() const { return fxWin != nullptr && fxWin->isVisible(); }
+    // 1.1.58 : ecrans OpenGL des tables ecartes hors de la fenetre (patch, effet, presets) au lieu d'etre
+    // caches : leur fenetre native garde sa derniere image, plus de cadre blanc quand ils reviennent
+    static constexpr int kPark = 30000;
+    bool tablesParked = false;
+    void parkTables (bool park);
     void applyRoute (int item);
     void syncRoute();
     bool patchOpen() const { return patch != nullptr && patch->isVisible(); }

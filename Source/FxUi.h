@@ -14,6 +14,26 @@
 //==============================================================================
 namespace FxUi
 {
+// 1.1.58 : croix de fermeture (en relief, enfoncee au clic), a la place du bouton "Fermer"
+class CloseCross : public juce::Button
+{
+public:
+    CloseCross() : juce::Button ("Fermer") { setTitle (juce::String::fromUTF8 ("Fermer")); setWantsKeyboardFocus (false); }
+    void paintButton (juce::Graphics& g, bool over, bool down) override
+    {
+        const auto b = getLocalBounds().toFloat().reduced (3.0f);
+        if (down) Soft::inset (g, b, 10.0f, 3);
+        else Soft::raised (g, b, 10.0f, 4);
+        const auto c = b.getCentre();
+        const float r = juce::jmin (b.getWidth(), b.getHeight()) * 0.2f;
+        g.setColour (over ? Soft::accent : Soft::ink);
+        juce::Path x;
+        x.startNewSubPath (c.x - r, c.y - r); x.lineTo (c.x + r, c.y + r);
+        x.startNewSubPath (c.x + r, c.y - r); x.lineTo (c.x - r, c.y + r);
+        g.strokePath (x, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+};
+
 inline juce::Colour colour (int id)
 {
     static const juce::uint32 light[] { 0xff0e8c83, 0xffa23bc9, 0xffc27a00, 0xff1c7ed6, 0xffd23a40, 0xff2b8a4e };
@@ -1021,7 +1041,6 @@ class Window : public juce::Component, private juce::Timer
 public:
     explicit Window (AxoneProcessor& p) : proc (p)
     {
-        closeBtn.setButtonText (U8 ("Fermer"));
         closeBtn.onClick = [this] { if (onClose) onClose(); };
         addAndMakeVisible (closeBtn);
         addAndMakeVisible (onBtn);
@@ -1029,6 +1048,7 @@ public:
     }
     std::function<void()> onClose;
     int fxId = -1;
+    juce::Component& crossButton() { return closeBtn; }   // verification (AXONE_CLICKS)
 
     void open (int id)
     {
@@ -1095,7 +1115,7 @@ public:
     void resized() override
     {
         const int W = getWidth();
-        closeBtn.setBounds (W - 28 - 110, 22, 110, 36);
+        closeBtn.setBounds (W - 28 - 38, 21, 38, 38);   // 1.1.58 : croix
         onBtn.setBounds (closeBtn.getX() - 12 - 110, 22, 110, 36);
         cards.clear(); titles.clear();
         descRect = {}; helpRect = {};
@@ -1394,7 +1414,8 @@ private:
     }
 
     AxoneProcessor& proc;
-    juce::TextButton closeBtn, onBtn { "ON" };
+    CloseCross closeBtn;
+    juce::TextButton onBtn { "ON" };
     std::unique_ptr<juce::ButtonParameterAttachment> onAtt;
     juce::OwnedArray<juce::Component> parts;
     std::vector<std::unique_ptr<juce::ButtonParameterAttachment>> batts;

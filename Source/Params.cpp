@@ -195,7 +195,7 @@ namespace Params
         }
         // pitch general (comme Massive) : transpose tout, en demi-tons continus
         {   // 1.1.35 : aimante sur chaque demi-ton entier
-            juce::NormalisableRange<float> pr (-24.0f, 24.0f,
+            juce::NormalisableRange<float> pr (-36.0f, 36.0f,   // 1.1.58 : +-36 (avant +-24 ; la valeur enregistree est en demi-tons)
                 [] (float lo, float hi, float v) { return lo + v * (hi - lo); },
                 [] (float lo, float hi, float v) { return (v - lo) / (hi - lo); },
                 [] (float lo, float hi, float v) { v = juce::jlimit (lo, hi, v); const float r = std::round (v); return std::abs (v - r) < 0.12f ? r : v; });
@@ -391,6 +391,14 @@ namespace Params
                 for (auto* k : { "rate", "depth", "phase", "smooth" }) a.add ("l" + juce::String (l) + "_" + k);
                 a.add ("l" + juce::String (l) + "_div");
             }
+            // 1.1.58 : reglages tournants du multi-effet (macros, LFO, enveloppe de la derniere note)
+            for (auto* k : { "eq_f1", "eq_g1", "eq_q1", "eq_f2", "eq_g2", "eq_q2", "eq_f3", "eq_g3", "eq_q3", "eq_out",
+                             "ch_rate", "ch_depth", "ch_delay", "ch_spread", "ch_fb", "ch_send", "ch_mix", "ch_low",
+                             "dl_tl", "dl_tr", "dl_fb", "dl_send", "dl_mix", "dl_width", "dl_low", "dl_high", "dl_haas",
+                             "rv_send", "rv_mix", "rv_size", "rv_decay", "rv_pre", "rv_damp", "rv_width", "rv_low", "rv_high",
+                             "ds_drive", "ds_tone", "ds_level", "ds_mix",
+                             "cp_input", "cp_attack", "cp_release", "cp_knee", "cp_expand", "cp_output", "cp_mix", "cp_hpf", "cp_bellf", "cp_bellg" })
+                a.add (k);
             return a;
         }();
         return t;
@@ -491,7 +499,28 @@ namespace Params
             { "f_vowel", "Filtre Voyelle" }, { "master", "Master" }, { "pitch", "Pitch" }
         };
         auto it = names.find (id);
-        return it != names.end() ? U8 (it->second) : id;
+        if (it != names.end()) return U8 (it->second);
+        // 1.1.58 : reglages du multi-effet (cibles de modulation)
+        static const std::map<juce::String, std::pair<const char*, std::map<juce::String, const char*>>> fx {
+            { "eq", { "EQ", { { "f1", "Grave Fr\xc3\xa9q." }, { "g1", "Grave Gain" }, { "q1", "Grave Q" }, { "f2", "M\xc3\xa9" "dium Fr\xc3\xa9q." }, { "g2", "M\xc3\xa9" "dium Gain" },
+                              { "q2", "M\xc3\xa9" "dium Q" }, { "f3", "Aigu Fr\xc3\xa9q." }, { "g3", "Aigu Gain" }, { "q3", "Aigu Q" }, { "out", "Sortie" } } } },
+            { "ch", { "Chorus", { { "rate", "Rate" }, { "depth", "Depth" }, { "delay", "Delay" }, { "spread", "\xc3\x89" "cart" }, { "fb", "Feedback" },
+                                  { "send", "Send" }, { "mix", "Mix" }, { "low", "Low cut" } } } },
+            { "dl", { "Delay", { { "tl", "Temps G" }, { "tr", "Temps D" }, { "fb", "Feedback" }, { "send", "Send" }, { "mix", "Mix" }, { "width", "Largeur" },
+                                 { "low", "Low cut" }, { "high", "High cut" }, { "haas", "Haas" } } } },
+            { "rv", { "Reverb", { { "send", "Send" }, { "mix", "Mix" }, { "size", "Taille" }, { "decay", "Decay" }, { "pre", "Pre-delay" }, { "damp", "Amorti" },
+                                  { "width", "Largeur" }, { "low", "Low cut" }, { "high", "High cut" } } } },
+            { "ds", { "Disto", { { "drive", "Drive" }, { "tone", "Ton" }, { "level", "Niveau" }, { "mix", "Mix" } } } },
+            { "cp", { "Comp", { { "input", "Input" }, { "attack", "Attack" }, { "release", "Release" }, { "knee", "Knee" }, { "expand", "Expansion" },
+                                { "output", "Output" }, { "mix", "Mix" }, { "hpf", "D\xc3\xa9tecteur HP" }, { "bellf", "D\xc3\xa9tecteur Bell" }, { "bellg", "D\xc3\xa9tecteur Gain" } } } } };
+        const auto pre = id.upToFirstOccurrenceOf ("_", false, false), key = id.fromFirstOccurrenceOf ("_", false, false);
+        auto f = fx.find (pre);
+        if (f != fx.end())
+        {
+            auto k = f->second.second.find (key);
+            if (k != f->second.second.end()) return juce::String (f->second.first) + " " + U8 (k->second);
+        }
+        return id;
     }
 
     const juce::StringArray& lfoDivNames()

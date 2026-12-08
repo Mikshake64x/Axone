@@ -5,6 +5,7 @@
 #include <cmath>
 #include <vector>
 #include "FeedbackCompressor.h"   // 1.1.54 : moteur du Suppressor
+#include "Params.h"               // 1.1.58 : cibles de modulation
 
 //==============================================================================
 // Multi-effet d'Axone (1.1.23) : EQ 3 bandes, Chorus, Delay stereo (5 modes),
@@ -803,10 +804,14 @@ public:
     static int unpack (int packed, int slot) { return (packed >> (slot * 4)) & 15; }
     static int pack (const int* o) { int v = 0; for (int i = 0; i < kCount; ++i) v |= (o[i] & 15) << (i * 4); return v; }
 
+    // 1.1.58 : un reglage = sa valeur brute + son parametre + son index de cible de modulation
+    struct MP { std::atomic<float>* raw = nullptr; juce::RangedAudioParameter* p = nullptr; int t = -1; };
+    const float* mods = nullptr;   // modulations globales du bloc (SynthEngine::blockMods), lues sur le fil audio
+
     void bind (juce::AudioProcessorValueTreeState& s)
     {
-        auto r = [&s] (const char* id) { return s.getRawParameterValue (id); };
-        for (int i = 0; i < kCount; ++i) on[i] = r (onParamId (i));
+        auto r = [&s] (const char* id) { return MP { s.getRawParameterValue (id), s.getParameter (id), Params::modTargetIndex (id) }; };
+        for (int i = 0; i < kCount; ++i) on[i] = r (onParamId (i)).raw;
         dsType = r ("ds_type"); dsDrive = r ("ds_drive"); dsTone = r ("ds_tone"); dsLevel = r ("ds_level"); dsMix = r ("ds_mix"); dsOs = r ("ds_os");
         eqT1 = r ("eq_t1"); eqF1 = r ("eq_f1"); eqG1 = r ("eq_g1"); eqQ1 = r ("eq_q1");
         eqF2 = r ("eq_f2"); eqG2 = r ("eq_g2"); eqQ2 = r ("eq_q2");
@@ -869,7 +874,14 @@ public:
 private:
     void run (int id, float* L, float* R, int n, double bpm)
     {
-        auto v = [] (std::atomic<float>* a, float d = 0.0f) { return a != nullptr ? a->load() : d; };
+        // valeur du reglage avec ses modulations ; sans modulation : la valeur brute, exactement comme avant
+        auto v = [this] (const MP& m, float d = 0.0f)
+        {
+            if (m.raw == nullptr) return d;
+            if (mods != nullptr && m.t >= 0 && m.p != nullptr && mods[m.t] != 0.0f)
+                return m.p->convertFrom0to1 (juce::jlimit (0.0f, 1.0f, m.p->getValue() + mods[m.t]));
+            return m.raw->load();
+        };
         if (id == EQ)
         {
             Eq::P p { (int) v (eqT1), v (eqF1), v (eqG1), v (eqQ1), v (eqF2), v (eqG2), v (eqQ2), (int) v (eqT3), v (eqF3), v (eqG3), v (eqQ3), v (eqOut) };
@@ -917,12 +929,12 @@ private:
     std::vector<float> tmpL, tmpR;
     float amt[kCount] {}, rampStep = 0.001f;
     std::atomic<float>* on[kCount] {};
-    std::atomic<float>* eqT1 {}, * eqF1 {}, * eqG1 {}, * eqQ1 {}, * eqF2 {}, * eqG2 {}, * eqQ2 {}, * eqT3 {}, * eqF3 {}, * eqG3 {}, * eqQ3 {}, * eqOut {};
-    std::atomic<float>* chV {}, * chRate {}, * chDepth {}, * chDelay {}, * chSpread {}, * chFb {}, * chSend {}, * chMix {}, * chLow {};
-    std::atomic<float>* dlMode {}, * dlSync {}, * dlLink {}, * dlNl {}, * dlNr {}, * dlTl {}, * dlTr {}, * dlFb {}, * dlSend {}, * dlMix {}, * dlWidth {}, * dlLow {}, * dlHigh {}, * dlHaas {};
-    std::atomic<float>* dsType {}, * dsDrive {}, * dsTone {}, * dsLevel {}, * dsMix {}, * dsOs {};
-    std::atomic<float>* rvModel {}, * rvSend {}, * rvMix {}, * rvSize {}, * rvDecay {}, * rvPre {}, * rvDamp {}, * rvWidth {}, * rvLow {}, * rvHigh {};
-    std::atomic<float>* cpRatio {}, * cpChar {}, * cpInput {}, * cpAttack {}, * cpRelease {}, * cpKnee {}, * cpExpand {}, * cpOutput {}, * cpMix {};
-    std::atomic<float>* cpHp {}, * cpHpf {}, * cpBell {}, * cpBellf {}, * cpBellg {}, * cpLink {};
+    MP eqT1 {}, eqF1 {}, eqG1 {}, eqQ1 {}, eqF2 {}, eqG2 {}, eqQ2 {}, eqT3 {}, eqF3 {}, eqG3 {}, eqQ3 {}, eqOut {};
+    MP chV {}, chRate {}, chDepth {}, chDelay {}, chSpread {}, chFb {}, chSend {}, chMix {}, chLow {};
+    MP dlMode {}, dlSync {}, dlLink {}, dlNl {}, dlNr {}, dlTl {}, dlTr {}, dlFb {}, dlSend {}, dlMix {}, dlWidth {}, dlLow {}, dlHigh {}, dlHaas {};
+    MP dsType {}, dsDrive {}, dsTone {}, dsLevel {}, dsMix {}, dsOs {};
+    MP rvModel {}, rvSend {}, rvMix {}, rvSize {}, rvDecay {}, rvPre {}, rvDamp {}, rvWidth {}, rvLow {}, rvHigh {};
+    MP cpRatio {}, cpChar {}, cpInput {}, cpAttack {}, cpRelease {}, cpKnee {}, cpExpand {}, cpOutput {}, cpMix {};
+    MP cpHp {}, cpHpf {}, cpBell {}, cpBellf {}, cpBellg {}, cpLink {};
 };
 } // namespace Fx

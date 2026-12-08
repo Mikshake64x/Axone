@@ -52,6 +52,7 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
     addAndMakeVisible (patchBtn);
     patch = std::make_unique<PatchView> (proc);
     patch->onOpenFx = [this] (int id) { openFx (id); };
+    patch->onClose = [this] { fadePatch (false); };   // 1.1.58 : croix de la vue patch
     addChildComponent (*patch);
     if (juce::SystemStats::getEnvironmentVariable ("AXONE_SHOW_PATCH", {}).isNotEmpty())
         juce::Timer::callAfterDelay (3000, [safe = juce::Component::SafePointer<AxonePanel> (this)] { if (safe != nullptr) safe->fadePatch (true); });   // apres l'ouverture : on voit le fondu
@@ -221,7 +222,7 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
                 p->loadPreset (juce::File (f));
                 out << juce::File (f).getFileNameWithoutExtension() << " :";
                 for (auto& sl : p->engine.slots)
-                    if (sl.src.load() >= 0) out << "  " << Soft::sourceCode (sl.src.load()) << " -> " << Params::modTargets()[sl.target.load()];
+                    if (sl.src.load() >= 0) out << "  " << Soft::sourceCode (sl.src.load()) << " -> " << Params::modTargets()[sl.target.load()] << " " << juce::String (sl.amt.load(), 4);   // 1.1.58 : + niveau
                 out << "\n";
             }
             juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("axone_mods.txt").replaceWithText (out);
@@ -972,14 +973,23 @@ void AxonePanel::fillTableBox (int o)
     // dossiers : Usine (tables calculees), Premium (integrees au plugin), Mes tables (imports)
     // et un dossier par sous-dossier cree dans le dossier des tables
     {
+        // 1.1.58 : chaque dossier par ordre alphabetique (les numeros des tables, enregistres dans les sons, ne changent pas)
+        auto sorted = [] (const juce::StringArray& n, int from, int to)
+        {
+            std::vector<int> v;
+            for (int i = from; i < to; ++i) v.push_back (i);
+            std::sort (v.begin(), v.end(), [&n] (int x, int y) { return n[x].compareNatural (n[y]) < 0; });
+            return v;
+        };
         juce::PopupMenu usine, analog;
         const auto names = Wavetable::builtinNames();
-        for (int i = 0; i < names.size(); ++i) (i < 10 ? usine : analog).addItem (i + 1, names[i]);   // 1.1.57 : formes analogiques a part
+        for (int i : sorted (names, 0, juce::jmin (10, names.size()))) usine.addItem (i + 1, names[i]);
+        for (int i : sorted (names, 10, names.size())) analog.addItem (i + 1, names[i]);   // 1.1.57 : formes analogiques a part
         root->addSubMenu ("Usine", usine);
         root->addSubMenu ("Analogiques", analog);
         juce::PopupMenu prem;
         const auto pn = Wavetable::premiumNames();
-        for (int i = 0; i < pn.size(); ++i) prem.addItem (200 + i, pn[i]);
+        for (int i : sorted (pn, 0, pn.size())) prem.addItem (200 + i, pn[i]);
         root->addSubMenu ("Premium", prem);
     }
     u.userFiles.clear();
@@ -1139,7 +1149,7 @@ void AxonePanel::resized()
         u.link.setBounds (in.getRight() - 96, in.getY() - 3, 99, 34);
         u.viewBtn.setBounds (u.link.getX() - 6 - 58, in.getY() - 3, 58, 34);
         u.table.setBounds (u.tab2.getRight() + 6, in.getY() + 1, u.viewBtn.getX() - 6 - (u.tab2.getRight() + 6), 26);
-        placeFixed (u.view.get(), { in.getX(), in.getY() + 40, in.getWidth(), 140 });   // OpenGL : une seule fois, a sa place finale
+        placeFixed (u.view.get(), juce::Rectangle<int> (in.getX(), in.getY() + 40, in.getWidth(), 140).translated (tablesParked ? -kPark : 0, 0));   // OpenGL : une seule fois, a sa place finale
         u.morph->setBounds (in.getX(), in.getY() + 186, in.getWidth(), u.morph->preferredHeight());
         const float step = (float) in.getWidth() / 8.0f;
         for (int k = 0; k < 8; ++k)
@@ -1727,7 +1737,7 @@ void AxonePanel::closeOptions()
 {
     options.setVisible (false);
     applyScopeMode();
-    for (auto& u : osc) u.view->setSuspended (patchOpen() || fxOpen());
+    for (auto& u : osc) u.view->setSuspended (tablesParked);   // 1.1.58
     optionsBtn.setToggleState (false, juce::dontSendNotification);
 }
 
@@ -1805,6 +1815,12 @@ void AxonePanel::runClickTest (juce::StringArray steps, juce::String log)
         if (auto os = f.createOutputStream()) png.writeImageToStream (img, *os);
     }
     if (kind == "browser") openBrowser();
+    // 1.1.58 : fenetres d'effet et patch, fermes par un vrai clic sur leur croix
+    if (kind == "fx") openFx (juce::jlimit (0, Fx::kCount - 1, arg.getIntValue()));
+    if (kind == "closefx" && fxOpen()) testMouse (fxWin->crossButton(), fxWin->crossButton().getLocalBounds().getCentre().toFloat(), 1);
+    if (kind == "patch") fadePatch (true);
+    if (kind == "closepatch" && patchOpen()) testMouse (patch->crossButton(), patch->crossButton().getLocalBounds().getCentre().toFloat(), 1);
+    if (kind == "closebrowser" && browser != nullptr && browser->isVisible()) closeBrowser();
     if (kind == "opts") { openOptions(); options.showPage (arg.getIntValue()); }
     if (kind == "info" && infoBtn != nullptr) testMouse (*infoBtn, infoBtn->getLocalBounds().getCentre().toFloat(), 1);
     if (kind == "type") { if (auto* f = juce::Component::getCurrentlyFocusedComponent()) if (auto* ed = dynamic_cast<juce::TextEditor*> (f)) { ed->setText (arg); if (ed->onReturnKey) ed->onReturnKey(); } }
@@ -1886,7 +1902,7 @@ void AxonePanel::showSaveDialog (juce::Component* anchor)
 void AxonePanel::openBrowser()
 {
     if (options.isVisible()) closeOptions();
-    for (auto& u : osc) u.view->setSuspended (true);
+    parkTables (true);   // 1.1.58 : avant, seulement suspendus : ils passaient devant la page des presets
     browser->setVisible (true);
     updateSrcGl();
     browser->toFront (true);
@@ -1899,7 +1915,7 @@ void AxonePanel::closeBrowser()
 {
     browser->setVisible (false);
     updateSrcGl();
-    for (auto& u : osc) u.view->setSuspended (patchOpen() || fxOpen());
+    parkTables (patchOpen() || fxOpen());
     if (patchOpen()) patch->toFront (false);
     nameBtn.setToggleState (false, juce::dontSendNotification);
 }
@@ -2009,12 +2025,23 @@ void AxonePanel::openFx (int id)
     if (patchOpen()) setPatchMode (false);
     if (options.isVisible()) closeOptions();
     if (browser != nullptr && browser->isVisible()) closeBrowser();
-    for (auto& u : osc) { u.view->setSuspended (true); u.view->setVisible (false); }
+    parkTables (true);
     fxWin->open (id);
     fxWin->setVisible (true);
     fxWin->toFront (false);
     fxSlots->openFx = id;
     fxSlots->repaint();
+}
+
+void AxonePanel::parkTables (bool park)
+{
+    for (auto& u : osc)
+    {
+        u.view->setSuspended (park);
+        if (! u.view->isVisible()) u.view->setVisible (true);
+        if (park != tablesParked) u.view->setTopLeftPosition (u.view->getX() + (park ? -kPark : kPark), u.view->getY());
+    }
+    tablesParked = park;
 }
 
 void AxonePanel::closeFx()
@@ -2025,8 +2052,8 @@ void AxonePanel::closeFx()
     fxWin->setVisible (false);
     fxSlots->openFx = -1;
     fxSlots->repaint();
-    if (! patchOpen())
-        for (auto& u : osc) { u.view->setVisible (true); u.view->setSuspended (false); }
+    if (! patchOpen() && ! (browser != nullptr && browser->isVisible()))
+        parkTables (false);
 }
 
 // PATCH en fondu : image du synthe et image du PATCH melangees (comme clair / sombre) ;
@@ -2041,7 +2068,7 @@ void AxonePanel::fadePatch (bool on)
     if (! isShowing() || getWidth() <= 0) { setPatchMode (on); return; }
     juce::Image before = createComponentSnapshot (getLocalBounds(), true, sc);
     setPatchMode (on);
-    for (auto& u : osc) { u.view->setSuspended (false); u.view->setVisible (true); }   // restent la pendant le fondu
+    parkTables (false);   // restent la pendant le fondu
     juce::Image after = createComponentSnapshot (getLocalBounds(), true, sc);
     // voile de chaque ecran : le morceau de l'image du PATCH a sa place (cables et modules en fondu)
     const juce::Image& patchImg = on ? after : before;
@@ -2067,11 +2094,8 @@ void AxonePanel::fadePatch (bool on)
     themeFade->onDone = [safe, on]
     {
         if (safe == nullptr) return;
-        for (auto& u : safe->osc)
-        {
-            u.view->setVeil (0.0f, {});
-            if (on || safe->fxOpen()) { u.view->setSuspended (true); u.view->setVisible (false); }
-        }
+        for (auto& u : safe->osc) u.view->setVeil (0.0f, {});
+        if (on || safe->fxOpen()) safe->parkTables (true);
         juce::MessageManager::callAsync ([safe] { if (safe != nullptr) safe->themeFade.reset(); });
     };
     themeFade->start (300.0);
@@ -2082,7 +2106,7 @@ void AxonePanel::setPatchMode (bool on)
     if (on && fxOpen()) closeFx();
     if (on && options.isVisible()) closeOptions();
     if (on && browser->isVisible()) closeBrowser();
-    for (auto& u : osc) { u.view->setSuspended (on); u.view->setVisible (! on); }
+    parkTables (on || fxOpen() || (browser != nullptr && browser->isVisible()));
     patch->setVisible (on);
     if (on) { patch->toFront (false); patch->refreshIfChanged(); patch->repaint(); }
     patchBtn.setToggleState (on, juce::dontSendNotification);

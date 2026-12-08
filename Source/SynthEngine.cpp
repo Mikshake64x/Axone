@@ -178,9 +178,9 @@ void SynthEngine::sumMods (float* mods, const Voice* v) const noexcept
         mods[t] += s.amt.load (std::memory_order_relaxed) * x;
     }
     // 1.1.36 : tout ce qui module le PITCH (macros, ENV, LFO) avance par demi-tons entiers
-    // (0..1 couvre -24..+24 demi-tons : 48 crans)
+    // (0..1 couvre -36..+36 demi-tons depuis la 1.1.58 : 72 crans ; avant -24..+24, 48 crans)
     if (tg.pitch >= 0 && tg.pitch < numTargets && mods[tg.pitch] != 0.0f)
-        mods[tg.pitch] = std::round (mods[tg.pitch] * 48.0f) / 48.0f;
+        mods[tg.pitch] = std::round (mods[tg.pitch] * 72.0f) / 72.0f;
 }
 
 //==============================================================================
@@ -483,6 +483,7 @@ void SynthEngine::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer&
     int act = 0;
     for (auto& v : voices) if (v.active()) ++act;
     activeVoices.store (act);
+    sumMods (blockMods, nullptr);   // 1.1.58 : pour le multi-effet
 }
 
 void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playing, double bpm, float* tL, float* tR)
