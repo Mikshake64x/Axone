@@ -54,6 +54,16 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
     patch->onOpenFx = [this] (int id) { openFx (id); };
     patch->onClose = [this] { fadePatch (false); };   // 1.1.58 : croix de la vue patch
     addChildComponent (*patch);
+    // 1.1.60 : Studio de tables (bouton a gauche de PATCH, meme fondu)
+    studioBtn.setClickingTogglesState (false);
+    studioBtn.onClick = [this] { fadeStudio (! studioOpen()); };
+    addAndMakeVisible (studioBtn);
+    studio = std::make_unique<TableStudio> (proc);
+    studio->onClose = [this] { fadeStudio (false); };
+    studio->onTablesChanged = [this] { fillTableBox (0); fillTableBox (1); };
+    addChildComponent (*studio);
+    if (juce::SystemStats::getEnvironmentVariable ("AXONE_STUDIO", {}).isNotEmpty())   // verification : le studio s'ouvre 3 s apres
+        juce::Timer::callAfterDelay (3000, [safe = juce::Component::SafePointer<AxonePanel> (this)] { if (safe != nullptr) safe->fadeStudio (true); });
     if (juce::SystemStats::getEnvironmentVariable ("AXONE_SHOW_PATCH", {}).isNotEmpty())
         juce::Timer::callAfterDelay (3000, [safe = juce::Component::SafePointer<AxonePanel> (this)] { if (safe != nullptr) safe->fadePatch (true); });   // apres l'ouverture : on voit le fondu
     {
@@ -1121,10 +1131,12 @@ void AxonePanel::resized()
     int hx = optionsBtn.getX() - 8;
     if (standalone) { audioBtn.setBounds (hx - 136, 20, 136, 40); hx = audioBtn.getX() - 8; }
     patchBtn.setBounds (hx - 104, 20, 104, 40);
-    sizeBox.setBounds (patchBtn.getX() - 8 - 96, 25, 96, 30);
+    studioBtn.setBounds (patchBtn.getX() - 8 - 112, 20, 112, 40);
+    sizeBox.setBounds (studioBtn.getX() - 8 - 96, 25, 96, 30);
     themeBtn.setBounds (206, 24, 60, 34);
     tempo->setBounds (1114, 26, 104, 28);
     if (patch != nullptr) patch->setBounds (pad, 82, 1180, kH - 82 - pad);   // toute la zone de gauche
+    if (studio != nullptr) studio->setBounds (pad, 82, 1180, kH - 82 - pad);
     options.setBounds (kW - AxoneOptions::kDrawerWidth, 0, AxoneOptions::kDrawerWidth, kH);
     catBtn.setBounds (448, 20, 116, 40);   // Tous, puis < nom >
     prevBtn.setBounds (568, 20, 42, 40);
@@ -1915,8 +1927,9 @@ void AxonePanel::closeBrowser()
 {
     browser->setVisible (false);
     updateSrcGl();
-    parkTables (patchOpen() || fxOpen());
+    parkTables (coverOpen());
     if (patchOpen()) patch->toFront (false);
+    if (studioOpen()) studio->toFront (false);
     nameBtn.setToggleState (false, juce::dontSendNotification);
 }
 
@@ -2023,6 +2036,7 @@ void AxonePanel::openFx (int id)
 {
     if (themeFade != nullptr) themeFade->finish();
     if (patchOpen()) setPatchMode (false);
+    if (studioOpen()) setStudioMode (false);
     if (options.isVisible()) closeOptions();
     if (browser != nullptr && browser->isVisible()) closeBrowser();
     parkTables (true);
@@ -2063,8 +2077,7 @@ void AxonePanel::closeFx()
     fxWin->setVisible (false);
     fxSlots->openFx = -1;
     fxSlots->repaint();
-    if (! patchOpen() && ! (browser != nullptr && browser->isVisible()))
-        parkTables (false);
+    parkTables (coverOpen());
 }
 
 // PATCH en fondu : image du synthe et image du PATCH melangees (comme clair / sombre) ;
@@ -2099,11 +2112,55 @@ void AxonePanel::setPatchMode (bool on)
     if (on && fxOpen()) closeFx();
     if (on && options.isVisible()) closeOptions();
     if (on && browser->isVisible()) closeBrowser();
-    parkTables (on || fxOpen() || (browser != nullptr && browser->isVisible()));
+    if (on && studioOpen()) setStudioMode (false);
     patch->setVisible (on);
+    parkTables (coverOpen());
     if (on) { patch->toFront (false); patch->refreshIfChanged(); patch->repaint(); }
     patchBtn.setToggleState (on, juce::dontSendNotification);
     updateSrcGl();
+}
+
+// 1.1.60 : Studio de tables, meme fondu que le PATCH (image d'avant qui s'efface sur l'interface vivante)
+void AxonePanel::fadeStudio (bool on)
+{
+    if (themeFade != nullptr) themeFade->finish();
+    if (on == studioOpen()) return;
+    float sc = juce::Component::getApproximateScaleFactorForComponent (this);
+    if (auto* peer = getPeer()) sc *= (float) peer->getPlatformScaleFactor();
+    sc = juce::jmax (0.25f, sc);
+    if (! isShowing() || getWidth() <= 0) { setStudioMode (on); return; }
+    juce::Image before = fadeSnapshot (sc);
+    setStudioMode (on);
+    themeFade = std::make_unique<ThemeFade>();
+    themeFade->from = before;
+    addAndMakeVisible (*themeFade);
+    themeFade->setBounds (getLocalBounds());
+    studioBtn.toFront (false);
+    juce::Component::SafePointer<AxonePanel> safe (this);
+    themeFade->onDone = [safe]
+    {
+        if (safe == nullptr) return;
+        juce::MessageManager::callAsync ([safe] { if (safe != nullptr) safe->themeFade.reset(); });
+    };
+    themeFade->start (300.0);
+}
+
+void AxonePanel::setStudioMode (bool on)
+{
+    if (on && patchOpen()) setPatchMode (false);
+    if (on && fxOpen()) closeFx();
+    if (on && options.isVisible()) closeOptions();
+    if (on && browser != nullptr && browser->isVisible()) closeBrowser();
+    studio->setVisible (on);
+    if (on) studio->toFront (false);
+    parkTables (coverOpen());
+    studioBtn.setToggleState (on, juce::dontSendNotification);
+    updateSrcGl();
+}
+
+bool AxonePanel::coverOpen() const
+{
+    return patchOpen() || fxOpen() || studioOpen() || (browser != nullptr && browser->isVisible());
 }
 
 // Menu ROUTAGE du panneau filtres = raccourci vers les cables F1 > F2 / F1 > sortie

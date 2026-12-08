@@ -507,6 +507,7 @@ void AxoneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     if (buffer.getNumChannels() >= 2)   // multi-effet, dans l'ordre des cases
         fx.process (buffer.getWritePointer (0), buffer.getWritePointer (1), buffer.getNumSamples(), hostBpm.load());
     if (prof != nullptr) tp2 = juce::Time::getMillisecondCounterHiRes();
+    renderStudio (buffer);   // 1.1.60 : ecoute du Studio de tables (rien tant qu'on n'appuie pas sur Play)
     softClip (buffer);
     if (prof != nullptr) tp3 = juce::Time::getMillisecondCounterHiRes();
     if (hostPos.hasValue())   // meme moment qu'avant : le multi-effet de ce bloc a lu le tempo du bloc precedent
@@ -556,6 +557,52 @@ int AxoneProcessor::readScope (float* dst, int n) const
     for (int i = 0; i < n; ++i)
         dst[i] = scope[(size_t) ((w - (juce::uint32) n + (juce::uint32) i) & (kScope - 1))];
     return n;
+}
+
+//==============================================================================
+// Studio de tables : l'image affichee, a bande limitee (mipmaps de Wavetable), jouee en note tenue
+void AxoneProcessor::setStudioPreview (std::unique_ptr<Wavetable> t)
+{
+    if (t == nullptr) return;
+    studioTable.store (t.get(), std::memory_order_release);
+    studioStore.push_back (std::move (t));
+    // l'audio lit au plus l'actuelle et la precedente (fondu de 256 echantillons) ; une par tic d'interface
+    if (studioStore.size() > 6) studioStore.erase (studioStore.begin(), studioStore.end() - 6);
+}
+
+void AxoneProcessor::renderStudio (juce::AudioBuffer<float>& buffer)
+{
+    const bool play = studioPlay.load (std::memory_order_relaxed);
+    if (! play && stGain <= 0.0f) return;
+    const auto* t = studioTable.load (std::memory_order_acquire);
+    if (t != stCur) { stPrev = stCur; stCur = t; stXf = stPrev != nullptr ? 0.0f : 1.0f; }
+    if (stCur == nullptr) return;
+    const double inc = (double) studioFreq.load (std::memory_order_relaxed) / juce::jmax (8000.0, rate.load());
+    const int lvl = Wavetable::levelFor (inc);
+    const float k = 1.0f - std::exp (-1.0f / (0.015f * (float) juce::jmax (8000.0, rate.load())));   // ~15 ms
+    auto read = [this, lvl] (const Wavetable* w)
+    {
+        const float* d = w->get (0, lvl);
+        const double p = stPh * Wavetable::N;
+        const int i = juce::jlimit (0, Wavetable::N - 1, (int) p);
+        const float fr = (float) (p - (double) i);
+        return d[i] + fr * (d[i + 1] - d[i]);
+    };
+    float* L = buffer.getWritePointer (0);
+    float* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
+    const float target = play ? 1.0f : 0.0f;
+    for (int n = 0; n < buffer.getNumSamples(); ++n)
+    {
+        stGain += (target - stGain) * k;
+        float v = read (stCur);
+        if (stXf < 1.0f && stPrev != nullptr) { v = v * stXf + read (stPrev) * (1.0f - stXf); stXf = juce::jmin (1.0f, stXf + 1.0f / 256.0f); }
+        stPh += inc;
+        if (stPh >= 1.0) stPh -= 1.0;
+        const float o = v * stGain * 0.3f;
+        L[n] += o;
+        if (R != nullptr) R[n] += o;
+    }
+    if (! play && stGain < 1.0e-4f) { stGain = 0.0f; stPh = 0.0; }
 }
 
 //==============================================================================

@@ -17,6 +17,7 @@
 #include "FxUi.h"
 #include "LinkUi.h"
 #include "LoadSplash.h"
+#include "TableStudio.h"
 
 // kW : fenetre entiere ; kInner : le synthe (en-tete, panneaux), decale de kOx a droite
 // pour laisser la colonne des macros a gauche (1.1.13)
@@ -134,6 +135,10 @@ private:
     void applyThemeNow (bool dark);       // dessin logiciel seulement (appele par le fondu)
     void startThemeFade (bool dark);
     void fadePatch (bool on);             // PATCH ouvert / ferme en fondu (comme clair / sombre)
+    void fadeStudio (bool on);            // 1.1.60 : Studio de tables, meme fondu que le PATCH
+    void setStudioMode (bool on);
+    bool studioOpen() const { return studio != nullptr && studio->isVisible(); }
+    bool coverOpen() const;               // une vue couvre la zone de gauche (patch, effet, presets, studio)
     std::unique_ptr<ThemeFade> themeFade;
     Soft::InsetFrame scopeFrame, uniFrame, merlinFrame;   // creux du LFO sur l'oscilloscope, l'unisson et les modules
     void layoutFrames();
@@ -367,6 +372,8 @@ private:
 
     juce::TextButton patchBtn { "PATCH" };
     std::unique_ptr<PatchView> patch;
+    juce::TextButton studioBtn { "STUDIO" };   // 1.1.60 : Studio de tables
+    std::unique_ptr<TableStudio> studio;
     AxoneOptions options;   // tiroir Options, par-dessus tout
     std::unique_ptr<PresetBrowser> browser;
 

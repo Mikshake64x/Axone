@@ -7,6 +7,7 @@
 #include "SoftClipper.h"
 #include "MerlinHost.h"
 #include "FxDsp.h"
+#include "StudioGen.h"
 
 //==============================================================================
 // Axone -- synthe a table d'onde (Side Key System). VST3 + Standalone.
@@ -255,7 +256,22 @@ public:
     void removeFx (int id);
     void loadFxChain (const juce::String& order, const juce::var& shown);
     std::atomic<int> fxVersion { 0 };
+
+    // ---- Studio de tables (1.1.60) : la table en cours (gardee tant que le plugin est ouvert)
+    // et l'ecoute de l'image affichee (une note tenue, a cote du synthe)
+    Studio::Model studioModel = Studio::Model::makeDefault();
+    int studioFrame = 20, studioNote = 1;
+    std::atomic<bool> studioPlay { false };
+    std::atomic<float> studioFreq { 130.81f };
+    void setStudioPreview (std::unique_ptr<Wavetable> t);   // fil de messages : nouvelle image a ecouter
 private:
+    std::atomic<const Wavetable*> studioTable { nullptr };
+    std::vector<std::unique_ptr<Wavetable>> studioStore;   // gardees en vie (l'audio peut lire les 2 dernieres)
+    const Wavetable* stCur = nullptr;
+    const Wavetable* stPrev = nullptr;
+    double stPh = 0.0;
+    float stGain = 0.0f, stXf = 1.0f;
+    void renderStudio (juce::AudioBuffer<float>& buffer);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AxoneProcessor)
 };
