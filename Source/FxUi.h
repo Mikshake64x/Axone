@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "FastShadow.h"
 #include "PluginProcessor.h"
 #include "SoftLook.h"
 #include "Widgets.h"
@@ -302,8 +303,8 @@ private:
         g.fillPath (dashed);
         const auto c = juce::Rectangle<float> (40.0f, 40.0f).withCentre ({ r.getCentreX(), r.getCentreY() - 12.0f });
         juce::Path cp; cp.addEllipse (c);
-        juce::DropShadow (Soft::shadow, 6, { 2, 2 }).drawForPath (g, cp);
-        juce::DropShadow (Soft::light, 6, { -2, -2 }).drawForPath (g, cp);
+        FastShadow::draw (g, juce::DropShadow (Soft::shadow, 6, { 2, 2 }), cp);
+        FastShadow::draw (g, juce::DropShadow (Soft::light, 6, { -2, -2 }), cp);
         g.setColour (Soft::bg);
         g.fillPath (cp);
         g.setColour (Soft::accent);
@@ -321,8 +322,8 @@ private:
         const bool on = pv (proc, onId (id)) > 0.5f;
         const auto col = colour (id);
         juce::Path p; p.addRoundedRectangle (r, 14.0f);
-        juce::DropShadow (Soft::shadow, lifted ? 14 : 8, { lifted ? 5 : 3, lifted ? 5 : 3 }).drawForPath (g, p);
-        juce::DropShadow (Soft::light, 8, { -3, -3 }).drawForPath (g, p);
+        FastShadow::draw (g, juce::DropShadow (Soft::shadow, lifted ? 14 : 8, { lifted ? 5 : 3, lifted ? 5 : 3 }), p);
+        FastShadow::draw (g, juce::DropShadow (Soft::light, 8, { -3, -3 }), p);
         g.setColour (Soft::bg);
         g.fillPath (p);
         if (id == openFx) { g.setColour (col); g.strokePath (p, juce::PathStrokeType (2.0f)); }
@@ -336,8 +337,8 @@ private:
         // rond marche / arret
         const auto led = ledRect (r);
         juce::Path lp; lp.addEllipse (led);
-        juce::DropShadow (Soft::shadow, 5, { 2, 2 }).drawForPath (g, lp);
-        juce::DropShadow (Soft::light, 5, { -2, -2 }).drawForPath (g, lp);
+        FastShadow::draw (g, juce::DropShadow (Soft::shadow, 5, { 2, 2 }), lp);
+        FastShadow::draw (g, juce::DropShadow (Soft::light, 5, { -2, -2 }), lp);
         g.setColour (Soft::bg); g.fillPath (lp);
         g.setColour (on ? col : Soft::track);
         g.fillEllipse (led.withSizeKeepingCentre (9.0f, 9.0f));
@@ -405,8 +406,8 @@ public:
             else
             {
                 juce::Path p; p.addRoundedRectangle (c, 11.0f);
-                juce::DropShadow (Soft::shadow, 6, { 2, 2 }).drawForPath (g, p);
-                juce::DropShadow (Soft::light, 6, { -2, -2 }).drawForPath (g, p);
+                FastShadow::draw (g, juce::DropShadow (Soft::shadow, 6, { 2, 2 }), p);
+                FastShadow::draw (g, juce::DropShadow (Soft::light, 6, { -2, -2 }), p);
                 g.setColour (Soft::bg); g.fillPath (p);
             }
             const bool two = subs.size() > i && subs[i].isNotEmpty();

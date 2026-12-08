@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "FastShadow.h"
 #include "PluginProcessor.h"
 #include "SoftLook.h"
 #include "FxUi.h"
@@ -353,8 +354,8 @@ private:
         const bool on = FxUi::pv (proc, FxUi::onId (id)) > 0.5f;
         const auto col = FxUi::colour (id);
         juce::Path p; p.addRoundedRectangle (c, 12.0f);
-        juce::DropShadow (Soft::shadow, 8, { 3, 3 }).drawForPath (g, p);
-        juce::DropShadow (Soft::light, 8, { -3, -3 }).drawForPath (g, p);
+        FastShadow::draw (g, juce::DropShadow (Soft::shadow, 8, { 3, 3 }), p);
+        FastShadow::draw (g, juce::DropShadow (Soft::light, 8, { -3, -3 }), p);
         g.setColour (Soft::bg); g.fillPath (p);
         g.setColour (on ? col : Soft::track); g.strokePath (p, juce::PathStrokeType (1.6f));
         g.setColour (on ? col : Soft::track); g.fillEllipse (fxLed (c).reduced (2.0f));

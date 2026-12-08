@@ -1,3 +1,4 @@
+#include "FastShadow.h"
 #include "Widgets.h"
 #include "AnalogFilters.h"
 #include "PluginProcessor.h"
@@ -1391,8 +1392,8 @@ void ModTab::paint (juce::Graphics& g)
     else
     {
         juce::Path p; p.addRoundedRectangle (r, 14.0f);
-        juce::DropShadow (Soft::shadow, 10, { 4, 4 }).drawForPath (g, p);
-        juce::DropShadow (Soft::light, 10, { -4, -4 }).drawForPath (g, p);
+        FastShadow::draw (g, juce::DropShadow (Soft::shadow, 10, { 4, 4 }), p);
+        FastShadow::draw (g, juce::DropShadow (Soft::light, 10, { -4, -4 }), p);
         g.setColour (Soft::bg);
         g.fillPath (p);
     }
@@ -1469,8 +1470,8 @@ void ShapeButton::paintButton (juce::Graphics& g, bool over, bool down)
     else
     {
         juce::Path p; p.addRoundedRectangle (r, 10.0f);
-        juce::DropShadow (Soft::shadow, 6, { 3, 3 }).drawForPath (g, p);
-        juce::DropShadow (Soft::light, 6, { -3, -3 }).drawForPath (g, p);
+        FastShadow::draw (g, juce::DropShadow (Soft::shadow, 6, { 3, 3 }), p);
+        FastShadow::draw (g, juce::DropShadow (Soft::light, 6, { -3, -3 }), p);
         g.setColour (over ? Soft::bg.brighter (0.03f) : Soft::bg);
         g.fillPath (p);
     }
@@ -1661,8 +1662,8 @@ void MacroGrip::paint (juce::Graphics& g)
     auto sq = juce::Rectangle<float> (22.0f, 22.0f).withCentre ({ (float) getWidth() * 0.5f, 13.0f });
     juce::Path p;
     p.addRoundedRectangle (sq, 7.0f);
-    juce::DropShadow (Soft::shadow, 5, { 2, 2 }).drawForPath (g, p);
-    juce::DropShadow (Soft::light, 5, { -2, -2 }).drawForPath (g, p);
+    FastShadow::draw (g, juce::DropShadow (Soft::shadow, 5, { 2, 2 }), p);
+    FastShadow::draw (g, juce::DropShadow (Soft::light, 5, { -2, -2 }), p);
     g.setColour (Soft::bg);
     g.fillPath (p);
     g.setColour (col);

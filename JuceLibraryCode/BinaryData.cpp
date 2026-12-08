@@ -41954,18 +41954,22 @@ const char* getNamedResource (const char* resourceNameUTF8, int& numBytes)
         case 0x7783db27:  numBytes = 262234; return OctoSaw_wav;
         case 0x62988daf:  numBytes = 262234; return Quadsync_wav;
         case 0xe6a25688:  numBytes = 262234; return Triplepulse_wav;
-        case 0x7ac01a9f:  numBytes = 7152; return Arp__Neuron_Arp_Modified_axpreset;
+        case 0x7ac01a9f:  numBytes = 8385; return Arp__Neuron_Arp_Modified_axpreset;
         case 0x5f071c04:  numBytes = 6993; return Bass__Cassette_Saw_Bass_Modified_axpreset;
         case 0xca3f26c4:  numBytes = 6819; return Bass__Dusty_Round_Modified_axpreset;
         case 0xb0d39717:  numBytes = 7046; return Bass__Hollow_Neuro_Modified_axpreset;
         case 0x52118022:  numBytes = 7157; return Bass__Pulse_Runner_Modified_axpreset;
-        case 0xf23b297e:  numBytes = 6851; return Bass__Wobble_Cell_Modified_axpreset;
-        case 0x99c238f5:  numBytes = 6720; return Init__Init_axpreset;
+        case 0xf23b297e:  numBytes = 8084; return Bass__Wobble_Cell_Modified_axpreset;
+        case 0x99c238f5:  numBytes = 7926; return Init__Init_axpreset;
         case 0x83cb6599:  numBytes = 4339; return Bass__Bass_gritty_axpreset;
         case 0xdf465268:  numBytes = 4190; return Bass__Bass_snack_axpreset;
         case 0x6c4e03b1:  numBytes = 6970; return Bass__Cassette_Saw_Bass_V2_axpreset;
-        case 0x5acff64d:  numBytes = 6797; return Bass__Pulse_Runner_Modified_V2_axpreset;
+        case 0x5acff64d:  numBytes = 7987; return Bass__Pulse_Runner_Modified_V2_axpreset;
         case 0xf9edc868:  numBytes = 4473; return Bass__Shark_Shake_axpreset;
+        case 0x14832a43:  numBytes = 7700; return Synth__PhilGoodOne_axpreset;
+        case 0x1c23d031:  numBytes = 8659; return Bass__303_Raise_axpreset;
+        case 0xf004059b:  numBytes = 8071; return Synth__Hypersawxy_axpreset;
+        case 0xade97332:  numBytes = 8770; return Bass__Liquid_bass_axpreset;
         default: break;
     }
 
@@ -42004,7 +42008,11 @@ const char* namedResourceList[] =
     "Bass__Bass_snack_axpreset",
     "Bass__Cassette_Saw_Bass_V2_axpreset",
     "Bass__Pulse_Runner_Modified_V2_axpreset",
-    "Bass__Shark_Shake_axpreset"
+    "Bass__Shark_Shake_axpreset",
+    "Synth__PhilGoodOne_axpreset",
+    "Bass__303_Raise_axpreset",
+    "Synth__Hypersawxy_axpreset",
+    "Bass__Liquid_bass_axpreset"
 };
 
 const char* originalFilenames[] =
@@ -42038,7 +42046,11 @@ const char* originalFilenames[] =
     "Bass__Bass snack.axpreset",
     "Bass__Cassette Saw Bass V2.axpreset",
     "Bass__Pulse Runner Modified V2.axpreset",
-    "Bass__Shark Shake.axpreset"
+    "Bass__Shark Shake.axpreset",
+    "Synth__PhilGoodOne.axpreset",
+    "Bass__303 Raise.axpreset",
+    "Synth__Hypersawxy.axpreset",
+    "Bass__Liquid bass.axpreset"
 };
 
 const char* getNamedResourceOriginalFilename (const char* resourceNameUTF8);

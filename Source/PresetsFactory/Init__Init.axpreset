@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<AxonePatch name="Init" category="Init" version="1.1.29" table1="builtin:0"
+<AxonePatch name="Init" category="Init" version="1.1.57" table1="builtin:0"
             table2="builtin:0" table1b="premium:M83.wav" table2b="builtin:7"
-            fxOrder="eq,cho,dly,rev">
+            fxOrder="eq,cho,dly,rev,dist,comp" fxShown="0">
   <PARAMS>
     <P id="o1_on" v="1.0"/>
     <P id="o1_pos" v="0.6599998474121094"/>
@@ -10,7 +10,7 @@
     <P id="o1_morph" v="0.0"/>
     <P id="o1_bend" v="0.0"/>
     <P id="o1_phase" v="0.0"/>
-    <P id="o1_level" v="1.0"/>
+    <P id="o1_level" v="0.75"/>
     <P id="o1_oct" v="0.0"/>
     <P id="o1_semi" v="0.0"/>
     <P id="o1_fine" v="0.0"/>
@@ -182,6 +182,7 @@
     <P id="rv_width" v="1.0"/>
     <P id="rv_low" v="120.0000076293945"/>
     <P id="rv_high" v="7000.0"/>
+    <P id="vibrato" v="0.0"/>
     <P id="o1_link" v="0.0"/>
     <P id="o1_lkmask" v="254.0"/>
     <P id="o1_bend2" v="0.0"/>
@@ -199,8 +200,44 @@
     <P id="o2_semi2" v="0.0"/>
     <P id="o2_fine2" v="0.0"/>
     <P id="o2_pan2" v="0.0"/>
-    <P id="o2_level2" v="0.75"/>
+    <P id="o2_level2" v="1.0"/>
+    <P id="e4_a" v="4.999999523162842"/>
+    <P id="e4_d" v="599.9999389648438"/>
+    <P id="e4_s" v="0.0"/>
+    <P id="e4_r" v="400.0"/>
+    <P id="l4_rate" v="0.9999998807907104"/>
+    <P id="l4_sync" v="0.0"/>
+    <P id="l4_div" v="3.0"/>
+    <P id="l4_shape" v="0.0"/>
+    <P id="l4_depth" v="1.0"/>
+    <P id="l4_phase" v="0.0"/>
+    <P id="l4_smooth" v="0.0"/>
+    <P id="l4_retrig" v="0.0"/>
+    <P id="l4_on" v="1.0"/>
+    <P id="ds_on" v="0.0"/>
+    <P id="ds_type" v="1.0"/>
+    <P id="ds_drive" v="0.0"/>
+    <P id="ds_tone" v="20000.0"/>
+    <P id="ds_level" v="0.0"/>
+    <P id="ds_mix" v="1.0"/>
+    <P id="ds_os" v="1.0"/>
+    <P id="cp_on" v="0.0"/>
+    <P id="cp_ratio" v="3.0"/>
+    <P id="cp_char" v="0.0"/>
+    <P id="cp_input" v="0.0"/>
+    <P id="cp_attack" v="5.600000381469727"/>
+    <P id="cp_release" v="260.0"/>
+    <P id="cp_knee" v="9.0"/>
+    <P id="cp_expand" v="0.0"/>
+    <P id="cp_output" v="0.0"/>
+    <P id="cp_mix" v="1.0"/>
+    <P id="cp_hp" v="0.0"/>
+    <P id="cp_hpf" v="100.0"/>
+    <P id="cp_bell" v="0.0"/>
+    <P id="cp_bellf" v="650.0"/>
+    <P id="cp_bellg" v="6.0"/>
+    <P id="cp_link" v="1.0"/>
   </PARAMS>
-  <MODS/>
+  <MODS srcv="2"/>
   <MACRONAMES m1="" m2="" m3="" m4="" m5="" m6="" m7="" m8="" m9="" m10=""/>
 </AxonePatch>

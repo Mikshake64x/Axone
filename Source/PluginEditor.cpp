@@ -1,3 +1,4 @@
+#include "FastShadow.h"
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
@@ -1319,8 +1320,8 @@ void AxonePanel::drawMain (juce::Graphics& g)
     {   // logo + titre
         auto logo = juce::Rectangle<float> (22.0f, 20.0f, 42.0f, 42.0f);
         juce::Path p; p.addEllipse (logo);
-        juce::DropShadow (Soft::shadow, 12, { 5, 5 }).drawForPath (g, p);
-        juce::DropShadow (Soft::light, 12, { -5, -5 }).drawForPath (g, p);
+        FastShadow::draw (g, juce::DropShadow (Soft::shadow, 12, { 5, 5 }), p);
+        FastShadow::draw (g, juce::DropShadow (Soft::light, 12, { -5, -5 }), p);
         g.setColour (Soft::bg); g.fillPath (p);
         const auto c = logo.getCentre();
         g.setColour (Soft::accent);
@@ -2273,7 +2274,7 @@ void AxoneEditor::paint (juce::Graphics& g)
         // machine posee sur le bois : meme ombre que Sevenpack Alpha (noir 55 %, rayon 18, 6 vers le bas)
         const float k = panelArea.getWidth() / (float) kW;
         juce::Path p; p.addRoundedRectangle (panelArea, 12.0f * k);
-        juce::DropShadow (juce::Colours::black.withAlpha (0.55f), juce::jmax (2, juce::roundToInt (18.0f * k)), { 0, juce::roundToInt (6.0f * k) }).drawForPath (wg, p);
+        FastShadow::draw (wg, juce::DropShadow (juce::Colours::black.withAlpha (0.55f), juce::jmax (2, juce::roundToInt (18.0f * k)), { 0, juce::roundToInt (6.0f * k) }), p);
     }
     g.drawImage (woodCache, getLocalBounds().toFloat());
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "FastShadow.h"
 #include "SoftLook.h"
 #include "GpuModule.h"
 
@@ -130,8 +131,8 @@ public:
         // logo en relief (celui de l'en-tete, en plus grand)
         auto logo = juce::Rectangle<float> (84.0f, 84.0f).withCentre ({ c.x, c.y - 52.0f });
         juce::Path p; p.addEllipse (logo);
-        juce::DropShadow (Soft::shadow, 18, { 7, 7 }).drawForPath (g, p);
-        juce::DropShadow (Soft::light, 18, { -7, -7 }).drawForPath (g, p);
+        FastShadow::draw (g, juce::DropShadow (Soft::shadow, 18, { 7, 7 }), p);
+        FastShadow::draw (g, juce::DropShadow (Soft::light, 18, { -7, -7 }), p);
         g.setColour (Soft::bg); g.fillPath (p);
         const auto lc = logo.getCentre();
         g.setColour (Soft::accent);

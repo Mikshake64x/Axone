@@ -1,3 +1,4 @@
+#include "FastShadow.h"
 #include "GpuOscilloscope.h"
 #include "WaveUi.h"   // Col::, Neu::, Ui::, ReleaseFader
 
@@ -1119,8 +1120,8 @@ void GpuOscilloscopeDisplay::paint(juce::Graphics& g)
             ring.setUsingNonZeroWinding(false);
             juce::Graphics::ScopedSaveState ss(g);
             g.reduceClipRegion(inner);
-            juce::DropShadow(minimalShadow, 12, { 5, 5 }).drawForPath(g, ring);
-            juce::DropShadow(minimalLight.withMultipliedAlpha(0.7f), 12, { -5, -5 }).drawForPath(g, ring);
+            FastShadow::draw (g, juce::DropShadow (minimalShadow, 12, { 5, 5 }), ring);
+            FastShadow::draw (g, juce::DropShadow (minimalLight.withMultipliedAlpha(0.7f), 12, { -5, -5 }), ring);
         }
         paintGlFailure(g);
         return;

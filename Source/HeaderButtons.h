@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "FastShadow.h"
 #include "SoftLook.h"
 
 //==============================================================================
@@ -168,7 +169,7 @@ public:
         {
             const auto dot = juce::Rectangle<float> (ds, ds).withCentre ({ c.x, c.y + (float) i * step + (down ? 1.0f : 0.0f) });
             juce::Path p; p.addEllipse (dot);
-            juce::DropShadow (acc.withAlpha (over ? 0.8f : 0.5f), 4, {}).drawForPath (g, p);
+            FastShadow::draw (g, juce::DropShadow (acc.withAlpha (over ? 0.8f : 0.5f), 4, {}), p);
             g.setColour (acc);
             g.fillEllipse (dot);
         }

@@ -619,9 +619,16 @@ void AxoneProcessor::ensureFactoryPresets()
         const juce::String fn (BinaryData::originalFilenames[i]);
         if (! fn.endsWith (".axpreset") || ! fn.contains ("__")) continue;
         auto file = root.getChildFile (fn.upToFirstOccurrenceOf ("__", false, false)).getChildFile (fn.fromFirstOccurrenceOf ("__", false, false));
-        if (file.existsAsFile()) continue;
         int size = 0;
         const char* data = BinaryData::getNamedResource (BinaryData::namedResourceList[i], size);
+        // 1.1.61 : un son d'usine refait dans une nouvelle version remplace l'ancienne copie
+        // (le dossier Usine n'appartient qu'aux sons d'usine ; les sons de l'utilisateur sont ailleurs)
+        if (file.existsAsFile())
+        {
+            juce::MemoryBlock cur;
+            if (file.loadFileAsData (cur) && cur.getSize() == (size_t) size && std::memcmp (cur.getData(), data, (size_t) size) == 0)
+                continue;
+        }
         file.getParentDirectory().createDirectory();
         file.replaceWithData (data, (size_t) size);
     }

@@ -1,3 +1,4 @@
+#include "FastShadow.h"
 #include "WaveUi.h"
 
 #if JUCE_WINDOWS
@@ -43,8 +44,8 @@ void Neu::drawRaised(juce::Graphics& g, juce::Rectangle<float> r, float radius, 
     juce::Path p; p.addRoundedRectangle(r, radius);
     const int blur=juce::jmax(2, juce::roundToInt(depth*2.4f));
     const int off =juce::jmax(1, juce::roundToInt(depth));
-    juce::DropShadow(shadowDark,  blur, { off,  off}).drawForPath(g, p);
-    juce::DropShadow(shadowLight, blur, {-off, -off}).drawForPath(g, p);
+    FastShadow::draw (g, juce::DropShadow (shadowDark,  blur, { off,  off}), p);
+    FastShadow::draw (g, juce::DropShadow (shadowLight, blur, {-off, -off}), p);
     juce::ColourGradient face(surface.brighter(0.05f), r.getX(), r.getY(),
                               surface.darker(0.07f), r.getRight(), r.getBottom(), false);
     g.setGradientFill(face); g.fillPath(p);
@@ -199,8 +200,8 @@ void Neu3A::raised(juce::Graphics& g, juce::Rectangle<float> r, float radius, bo
 {
     juce::Path p; p.addRoundedRectangle(r, radius);
     const int blur=juce::jmax(2, juce::roundToInt(d*2.4f)), off=juce::jmax(1, juce::roundToInt(d));
-    juce::DropShadow(light ? juce::Colour(0xE6A3B1C6) : juce::Colour(0x9E000000), blur, { off, off }).drawForPath(g, p);
-    juce::DropShadow(light ? juce::Colour(0xF2FFFFFF) : juce::Colour(0x14FFFFFF), blur, { -off, -off }).drawForPath(g, p);
+    FastShadow::draw (g, juce::DropShadow (light ? juce::Colour(0xE6A3B1C6) : juce::Colour(0x9E000000), blur, { off, off }), p);
+    FastShadow::draw (g, juce::DropShadow (light ? juce::Colour(0xF2FFFFFF) : juce::Colour(0x14FFFFFF), blur, { -off, -off }), p);
     const auto pl=plate(light);
     if(face!=nullptr) g.setGradientFill(*face);
     else g.setGradientFill(juce::ColourGradient(pl.brighter(light ? 0.03f : 0.07f), r.getX(), r.getY(),
@@ -220,8 +221,8 @@ void Neu3A::sunk(juce::Graphics& g, juce::Rectangle<float> r, float radius, bool
     juce::Path ring; ring.addRectangle(r.expanded(d*6.f)); ring.addRoundedRectangle(r.expanded(d*0.6f), radius+d*0.6f);
     ring.setUsingNonZeroWinding(false);
     const int blur=juce::jmax(2, juce::roundToInt(d*2.6f)), off=juce::jmax(1, juce::roundToInt(d));
-    juce::DropShadow(light ? juce::Colour(0xBF5A6C87) : juce::Colour(0xD9000000), blur, { off, off }).drawForPath(g, ring);
-    juce::DropShadow(light ? juce::Colour(0xD9FFFFFF) : juce::Colour(0x1AFFFFFF), blur, { -juce::jmax(1, off*7/10), -juce::jmax(1, off*7/10) }).drawForPath(g, ring);
+    FastShadow::draw (g, juce::DropShadow (light ? juce::Colour(0xBF5A6C87) : juce::Colour(0xD9000000), blur, { off, off }), ring);
+    FastShadow::draw (g, juce::DropShadow (light ? juce::Colour(0xD9FFFFFF) : juce::Colour(0x1AFFFFFF), blur, { -juce::jmax(1, off*7/10), -juce::jmax(1, off*7/10) }), ring);
 }
 
 void NeuButton::paintButton(juce::Graphics& g, bool over, bool down)

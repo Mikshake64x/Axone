@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "FastShadow.h"
 #include "PluginProcessor.h"
 #include "SoftLook.h"
 
@@ -243,7 +244,7 @@ public:
     {
         auto r = getLocalBounds().toFloat().reduced (12.0f);
         juce::Path p; p.addRoundedRectangle (r, 24.0f);
-        juce::DropShadow (juce::Colours::black.withAlpha (Soft::dark ? 0.6f : 0.28f), 30, { 0, 10 }).drawForPath (g, p);
+        FastShadow::draw (g, juce::DropShadow (juce::Colours::black.withAlpha (Soft::dark ? 0.6f : 0.28f), 30, { 0, 10 }), p);
         g.setColour (Soft::bg);
         g.fillPath (p);
         g.setColour (Soft::ink);
@@ -1066,8 +1067,8 @@ public:
         if (getToggleState() || down) { Soft::inset (g, r, d * 0.5f, 2); }
         else
         {
-            juce::DropShadow (Soft::shadow, 5, { 2, 2 }).drawForPath (g, c);
-            juce::DropShadow (Soft::light, 5, { -2, -2 }).drawForPath (g, c);
+            FastShadow::draw (g, juce::DropShadow (Soft::shadow, 5, { 2, 2 }), c);
+            FastShadow::draw (g, juce::DropShadow (Soft::light, 5, { -2, -2 }), c);
             g.setColour (Soft::bg);
             g.fillPath (c);
         }

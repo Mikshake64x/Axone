@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "FastShadow.h"
 #include "PluginProcessor.h"
 #include "SoftLook.h"
 #include "Widgets.h"
@@ -300,7 +301,7 @@ private:
             g.addTransform (juce::AffineTransform::scale (scale));
             auto r = juce::Rectangle<float> ((float) getWidth() / scale, (float) getHeight() / scale).reduced (8.0f);
             juce::Path p; p.addRoundedRectangle (r, 12.0f);
-            juce::DropShadow (juce::Colours::black.withAlpha (Soft::dark ? 0.5f : 0.22f), 10, { 0, 3 }).drawForPath (g, p);
+            FastShadow::draw (g, juce::DropShadow (juce::Colours::black.withAlpha (Soft::dark ? 0.5f : 0.22f), 10, { 0, 3 }), p);
             g.setColour (Soft::bg); g.fillPath (p);
             g.setColour (Soft::track); g.strokePath (p, juce::PathStrokeType (1.0f));
             auto in = r.reduced (14.0f, 10.0f);

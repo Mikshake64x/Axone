@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "FastShadow.h"
 #include "Params.h"
 
 // Style "Soft Lab" : neumorphisme clair ou sombre (bouton en haut).
@@ -80,8 +81,8 @@ namespace Soft
     {
         juce::Path p;
         p.addRoundedRectangle (r, rad);
-        juce::DropShadow (shadow, d * 2, { d, d }).drawForPath (g, p);
-        juce::DropShadow (light, d * 2, { -d, -d }).drawForPath (g, p);
+        FastShadow::draw (g, juce::DropShadow (shadow, d * 2, { d, d }), p);
+        FastShadow::draw (g, juce::DropShadow (light, d * 2, { -d, -d }), p);
         g.setColour (bg);
         g.fillPath (p);
     }
@@ -98,8 +99,8 @@ namespace Soft
         ring.addRectangle (r.expanded (40.0f));
         ring.addRoundedRectangle (r, rad);
         ring.setUsingNonZeroWinding (false);
-        juce::DropShadow (shadow, d * 2, { d, d }).drawForPath (g, ring);
-        juce::DropShadow (light, d * 2, { -d, -d }).drawForPath (g, ring);
+        FastShadow::draw (g, juce::DropShadow (shadow, d * 2, { d, d }), ring);
+        FastShadow::draw (g, juce::DropShadow (light, d * 2, { -d, -d }), ring);
     }
 
     // case de choix (Unipolaire / Bipolaire, Liees, themes...) : la choisie est ENFONCEE
@@ -108,8 +109,8 @@ namespace Soft
     {
         if (on) { inset (g, r, 11.0f, 3); return; }
         juce::Path p; p.addRoundedRectangle (r, 11.0f);
-        juce::DropShadow (shadow, 6, { 2, 2 }).drawForPath (g, p);
-        juce::DropShadow (light, 6, { -2, -2 }).drawForPath (g, p);
+        FastShadow::draw (g, juce::DropShadow (shadow, 6, { 2, 2 }), p);
+        FastShadow::draw (g, juce::DropShadow (light, 6, { -2, -2 }), p);
         g.setColour (over ? bg.brighter (0.03f) : bg);
         g.fillPath (p);
     }
@@ -236,8 +237,8 @@ namespace Soft
         auto circle = [&] (float r) { return juce::Rectangle<float> (r * 2.0f, r * 2.0f).withCentre (c); };
         juce::Path disc; disc.addEllipse (circle (R));
         // ombre portee : large et douce, plus une ombre de contact
-        juce::DropShadow (juce::Colours::black.withAlpha (dark ? 0.55f : 0.40f), juce::jmax (2, juce::roundToInt (R * 0.45f)), { 0, juce::roundToInt (R * 0.24f) }).drawForPath (g, disc);
-        juce::DropShadow (juce::Colours::black.withAlpha (0.35f), juce::jmax (1, juce::roundToInt (R * 0.10f)), { 0, juce::roundToInt (R * 0.07f) }).drawForPath (g, disc);
+        FastShadow::draw (g, juce::DropShadow (juce::Colours::black.withAlpha (dark ? 0.55f : 0.40f), juce::jmax (2, juce::roundToInt (R * 0.45f)), { 0, juce::roundToInt (R * 0.24f) }), disc);
+        FastShadow::draw (g, juce::DropShadow (juce::Colours::black.withAlpha (0.35f), juce::jmax (1, juce::roundToInt (R * 0.10f)), { 0, juce::roundToInt (R * 0.07f) }), disc);
         if (style == 1)
         {
             // jupe noire moletee
@@ -256,7 +257,7 @@ namespace Soft
             g.drawEllipse (circle (R - 0.5f), 1.0f);
             // capuchon alu : ombre sur la jupe, reflets en eventail, stries circulaires, biseau
             juce::Path cap; cap.addEllipse (circle (R * 0.70f));
-            juce::DropShadow (juce::Colours::black.withAlpha (0.55f), juce::jmax (1, juce::roundToInt (R * 0.10f)), { 0, juce::roundToInt (R * 0.06f) }).drawForPath (g, cap);
+            FastShadow::draw (g, juce::DropShadow (juce::Colours::black.withAlpha (0.55f), juce::jmax (1, juce::roundToInt (R * 0.10f)), { 0, juce::roundToInt (R * 0.06f) }), cap);
             {
                 juce::Graphics::ScopedSaveState ss (g);
                 g.reduceClipRegion (cap);
@@ -286,7 +287,7 @@ namespace Soft
             g.setColour (juce::Colours::black.withAlpha (0.30f));
             g.drawEllipse (circle (R - 0.4f), 0.9f);
             juce::Path bev; bev.addEllipse (circle (R * 0.82f));
-            juce::DropShadow (juce::Colours::black.withAlpha (0.35f), juce::jmax (1, juce::roundToInt (R * 0.08f)), { 0, juce::roundToInt (R * 0.05f) }).drawForPath (g, bev);
+            FastShadow::draw (g, juce::DropShadow (juce::Colours::black.withAlpha (0.35f), juce::jmax (1, juce::roundToInt (R * 0.08f)), { 0, juce::roundToInt (R * 0.05f) }), bev);
             juce::ColourGradient bg2 (juce::Colour (0xfffbfcfd), c.x, c.y - R * 0.55f, juce::Colour (0xff8d939b), c.x, c.y + R * 0.82f, false);
             bg2.addColour (0.45, juce::Colour (0xffc9cdd3));
             g.setGradientFill (bg2);
@@ -330,7 +331,7 @@ namespace Soft
                 juce::Graphics::ScopedSaveState ss (g);
                 g.reduceClipRegion (dish);
                 juce::Path ring; ring.addEllipse (circle (R * 1.2f)); ring.addEllipse (circle (R * 0.64f)); ring.setUsingNonZeroWinding (false);
-                juce::DropShadow (juce::Colours::black.withAlpha (0.6f), juce::jmax (1, juce::roundToInt (R * 0.12f)), { 0, juce::roundToInt (R * 0.06f) }).drawForPath (g, ring);
+                FastShadow::draw (g, juce::DropShadow (juce::Colours::black.withAlpha (0.6f), juce::jmax (1, juce::roundToInt (R * 0.12f)), { 0, juce::roundToInt (R * 0.06f) }), ring);
             }
             g.setColour (juce::Colours::white.withAlpha (0.10f));
             g.drawEllipse (circle (R * 0.64f).translated (0.0f, 0.6f), 0.9f);
@@ -488,8 +489,8 @@ namespace Soft
             juce::Path ring; ring.addRectangle (r.expanded (40.0f)); ring.addRoundedRectangle (r, rad);
             ring.setUsingNonZeroWinding (false);
             ig.reduceClipRegion (inner);
-            juce::DropShadow (s, d * 2, { d, d }).drawForPath (ig, ring);
-            juce::DropShadow (l, d * 2, { -d, -d }).drawForPath (ig, ring);
+            FastShadow::draw (ig, juce::DropShadow (s, d * 2, { d, d }), ring);
+            FastShadow::draw (ig, juce::DropShadow (l, d * 2, { -d, -d }), ring);
             return im;
         }
         juce::Colour panel { bg }, shadow { Soft::shadow }, light { Soft::light }, oldPanel { bg };
@@ -550,8 +551,8 @@ public:
             const float d = juce::jmin (24.0f, (float) h - 4.0f);
             auto th = juce::Rectangle<float> (d, d).withCentre ({ sliderPos, r.getCentreY() });
             juce::Path p; p.addEllipse (th);
-            juce::DropShadow (Soft::shadow, 6, { 2, 2 }).drawForPath (g, p);
-            juce::DropShadow (Soft::light, 6, { -2, -2 }).drawForPath (g, p);
+            FastShadow::draw (g, juce::DropShadow (Soft::shadow, 6, { 2, 2 }), p);
+            FastShadow::draw (g, juce::DropShadow (Soft::light, 6, { -2, -2 }), p);
             g.setColour (Soft::bg.brighter (Soft::dark ? 0.08f : 0.25f));
             g.fillEllipse (th);
             g.setColour (Soft::coral);
@@ -575,8 +576,8 @@ public:
         else
         {
             juce::Path p; p.addRoundedRectangle (r, rad);
-            juce::DropShadow (Soft::shadow, 7, { 3, 3 }).drawForPath (g, p);
-            juce::DropShadow (Soft::light, 7, { -3, -3 }).drawForPath (g, p);
+            FastShadow::draw (g, juce::DropShadow (Soft::shadow, 7, { 3, 3 }), p);
+            FastShadow::draw (g, juce::DropShadow (Soft::light, 7, { -3, -3 }), p);
             g.setColour (over ? Soft::bg.brighter (0.03f) : Soft::bg);
             g.fillPath (p);
         }
@@ -604,7 +605,7 @@ public:
     void drawCallOutBoxBackground (juce::CallOutBox& box, juce::Graphics& g, const juce::Path& path, juce::Image&) override
     {
         juce::ignoreUnused (box);
-        juce::DropShadow (juce::Colours::black.withAlpha (Soft::dark ? 0.55f : 0.25f), 18, { 0, 6 }).drawForPath (g, path);
+        FastShadow::draw (g, juce::DropShadow (juce::Colours::black.withAlpha (Soft::dark ? 0.55f : 0.25f), 18, { 0, 6 }), path);
         g.setColour (Soft::bg);
         g.fillPath (path);
         g.setColour (Soft::track);
@@ -619,7 +620,7 @@ public:
     {
         auto r = juce::Rectangle<float> (0.0f, 0.0f, (float) w, (float) h).reduced (3.0f);
         juce::Path p; p.addRoundedRectangle (r, 14.0f);
-        juce::DropShadow (juce::Colours::black.withAlpha (Soft::dark ? 0.55f : 0.22f), 8, { 0, 2 }).drawForPath (g, p);
+        FastShadow::draw (g, juce::DropShadow (juce::Colours::black.withAlpha (Soft::dark ? 0.55f : 0.22f), 8, { 0, 2 }), p);
         g.setColour (Soft::bg);
         g.fillPath (p);
         g.setColour (Soft::track);
@@ -652,8 +653,8 @@ public:
         if (isHighlighted && isActive)
         {
             juce::Path p; p.addRoundedRectangle (r, 10.0f);
-            juce::DropShadow (Soft::shadow, 5, { 2, 2 }).drawForPath (g, p);
-            juce::DropShadow (Soft::light, 5, { -2, -2 }).drawForPath (g, p);
+            FastShadow::draw (g, juce::DropShadow (Soft::shadow, 5, { 2, 2 }), p);
+            FastShadow::draw (g, juce::DropShadow (Soft::light, 5, { -2, -2 }), p);
             g.setColour (Soft::bg.brighter (Soft::dark ? 0.06f : 0.2f));
             g.fillPath (p);
         }

@@ -1,3 +1,4 @@
+#include "FastShadow.h"
 #include "MerlinUi.h"
 #include <cmath>
 
@@ -386,8 +387,8 @@ void drawRaised(juce::Graphics& g, juce::Rectangle<float> r, float radius, float
     juce::Path p; p.addRoundedRectangle(r, radius);
     const int blur=juce::jmax(2, juce::roundToInt(depth*2.4f));
     const int off =juce::jmax(1, juce::roundToInt(depth));
-    juce::DropShadow(shadowDark,  blur, { off,  off}).drawForPath(g, p);
-    juce::DropShadow(shadowLight, blur, {-off, -off}).drawForPath(g, p);
+    FastShadow::draw (g, juce::DropShadow (shadowDark,  blur, { off,  off}), p);
+    FastShadow::draw (g, juce::DropShadow (shadowLight, blur, {-off, -off}), p);
     // face : à peine plus claire côté lumière (haut-gauche)
     juce::ColourGradient face(surface.brighter(light ? 0.015f : 0.05f), r.getX(), r.getY(),
                               surface.darker  (light ? 0.025f : 0.07f), r.getRight(), r.getBottom(), false);
@@ -409,8 +410,8 @@ void drawInset(juce::Graphics& g, juce::Rectangle<float> r, float radius, float 
     const int off =juce::jmax(1, juce::roundToInt(depth));
     g.saveState();
     g.reduceClipRegion(p);
-    juce::DropShadow(shadowDark,  blur, { off,  off}).drawForPath(g, ring);
-    juce::DropShadow(shadowLight, blur, {-off, -off}).drawForPath(g, ring);
+    FastShadow::draw (g, juce::DropShadow (shadowDark,  blur, { off,  off}), ring);
+    FastShadow::draw (g, juce::DropShadow (shadowLight, blur, {-off, -off}), ring);
     g.restoreState();
 }
 
@@ -466,8 +467,8 @@ static juce::Image paperRecessImage(float w, float h, float k)
         juce::Path ring; ring.addRectangle(r.expanded(24.f)); ring.addRoundedRectangle(r, screenRadius);
         ring.setUsingNonZeroWinding(false);
         gi.reduceClipRegion(glass);
-        juce::DropShadow(juce::Colour(0xFF283C5A).withAlpha(0.20f), 9, { 3,  3}).drawForPath(gi, ring);
-        juce::DropShadow(juce::Colours::white.withAlpha(0.85f),     7, {-2, -2}).drawForPath(gi, ring);
+        FastShadow::draw (gi, juce::DropShadow (juce::Colour(0xFF283C5A).withAlpha(0.20f), 9, { 3,  3}), ring);
+        FastShadow::draw (gi, juce::DropShadow (juce::Colours::white.withAlpha(0.85f),     7, {-2, -2}), ring);
     }
     if(cache.size()>=12) cache.erase(cache.begin());   // tailles d'écran d'avant (redimensionnements)
     cache.push_back({ iw, ih, k100, img });
@@ -768,8 +769,8 @@ void NeuAnimButton::paintButton(juce::Graphics& g, bool over, bool down)
     if(raised>0.01f){
         const float depth=1.6f+hover*0.9f;
         const int blur=juce::roundToInt(depth*2.4f), off=juce::jmax(1, juce::roundToInt(depth));
-        juce::DropShadow(Neu::shadowDark .withMultipliedAlpha(raised), blur, { off,  off}).drawForPath(g, shape);
-        juce::DropShadow(Neu::shadowLight.withMultipliedAlpha(raised), blur, {-off, -off}).drawForPath(g, shape);
+        FastShadow::draw (g, juce::DropShadow (Neu::shadowDark .withMultipliedAlpha(raised), blur, { off,  off}), shape);
+        FastShadow::draw (g, juce::DropShadow (Neu::shadowLight.withMultipliedAlpha(raised), blur, {-off, -off}), shape);
     }
     g.setColour(Col::cb(Neu::surface.interpolatedWith(Neu::well, sunk*0.75f)));
     g.fillPath(shape);
@@ -779,8 +780,8 @@ void NeuAnimButton::paintButton(juce::Graphics& g, bool over, bool down)
         juce::Path ring; ring.addRectangle(r.expanded(10.f)); ring.addRoundedRectangle(r, rad);
         ring.setUsingNonZeroWinding(false);
         g.saveState(); g.reduceClipRegion(shape);
-        juce::DropShadow(Neu::shadowDark .withMultipliedAlpha(sunk), 4, { 2,  2}).drawForPath(g, ring);
-        juce::DropShadow(Neu::shadowLight.withMultipliedAlpha(sunk), 4, {-2, -2}).drawForPath(g, ring);
+        FastShadow::draw (g, juce::DropShadow (Neu::shadowDark .withMultipliedAlpha(sunk), 4, { 2,  2}), ring);
+        FastShadow::draw (g, juce::DropShadow (Neu::shadowLight.withMultipliedAlpha(sunk), 4, {-2, -2}), ring);
         g.restoreState();
     }
 

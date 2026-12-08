@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "FastShadow.h"
 #include "Lang.h"
 #include "AppMode.h"
 
@@ -304,7 +305,7 @@ namespace OptionsUi
 
             juce::Path thumb;
             thumb.addEllipse (juce::Rectangle<float> (20.0f, 20.0f).withCentre ({ sliderPos, cy }));
-            juce::DropShadow (juce::Colours::black.withAlpha (0.28f), 4, { 0, 1 }).drawForPath (g, thumb);
+            FastShadow::draw (g, juce::DropShadow (juce::Colours::black.withAlpha (0.28f), 4, { 0, 1 }), thumb);
             g.setColour (juce::Colours::white);
             g.fillPath (thumb);
             g.setColour (juce::Colours::black.withAlpha (0.08f));
@@ -390,7 +391,7 @@ namespace OptionsUi
                 {
                     juce::Path p;
                     p.addRoundedRectangle (s, 6.0f);
-                    juce::DropShadow (juce::Colours::black.withAlpha (th.dark ? 0.4f : 0.18f), 3, { 0, 1 }).drawForPath (g, p);
+                    FastShadow::draw (g, juce::DropShadow (juce::Colours::black.withAlpha (th.dark ? 0.4f : 0.18f), 3, { 0, 1 }), p);
                     g.setColour (tint.isTransparent() ? th.segOn : tint);
                     g.fillPath (p);
                 }
@@ -503,7 +504,7 @@ namespace OptionsUi
             const float cx = track.getX() + 2.0f + k * 0.5f + pos * (track.getWidth() - 4.0f - k);
             juce::Path knob;
             knob.addEllipse (juce::Rectangle<float> (k, k).withCentre ({ cx, track.getCentreY() }));
-            juce::DropShadow (juce::Colours::black.withAlpha (0.3f), 3, { 0, 1 }).drawForPath (g, knob);
+            FastShadow::draw (g, juce::DropShadow (juce::Colours::black.withAlpha (0.3f), 3, { 0, 1 }), knob);
             g.setColour (juce::Colours::white);
             g.fillPath (knob);
         }

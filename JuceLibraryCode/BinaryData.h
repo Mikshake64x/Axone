@@ -63,7 +63,7 @@ namespace BinaryData
     const int            Triplepulse_wavSize = 262234;
 
     extern const char*   Arp__Neuron_Arp_Modified_axpreset;
-    const int            Arp__Neuron_Arp_Modified_axpresetSize = 7152;
+    const int            Arp__Neuron_Arp_Modified_axpresetSize = 8385;
 
     extern const char*   Bass__Cassette_Saw_Bass_Modified_axpreset;
     const int            Bass__Cassette_Saw_Bass_Modified_axpresetSize = 6993;
@@ -78,10 +78,10 @@ namespace BinaryData
     const int            Bass__Pulse_Runner_Modified_axpresetSize = 7157;
 
     extern const char*   Bass__Wobble_Cell_Modified_axpreset;
-    const int            Bass__Wobble_Cell_Modified_axpresetSize = 6851;
+    const int            Bass__Wobble_Cell_Modified_axpresetSize = 8084;
 
     extern const char*   Init__Init_axpreset;
-    const int            Init__Init_axpresetSize = 6720;
+    const int            Init__Init_axpresetSize = 7926;
 
     extern const char*   Bass__Bass_gritty_axpreset;
     const int            Bass__Bass_gritty_axpresetSize = 4339;
@@ -93,13 +93,25 @@ namespace BinaryData
     const int            Bass__Cassette_Saw_Bass_V2_axpresetSize = 6970;
 
     extern const char*   Bass__Pulse_Runner_Modified_V2_axpreset;
-    const int            Bass__Pulse_Runner_Modified_V2_axpresetSize = 6797;
+    const int            Bass__Pulse_Runner_Modified_V2_axpresetSize = 7987;
 
     extern const char*   Bass__Shark_Shake_axpreset;
     const int            Bass__Shark_Shake_axpresetSize = 4473;
 
+    extern const char*   Synth__PhilGoodOne_axpreset;
+    const int            Synth__PhilGoodOne_axpresetSize = 7700;
+
+    extern const char*   Bass__303_Raise_axpreset;
+    const int            Bass__303_Raise_axpresetSize = 8659;
+
+    extern const char*   Synth__Hypersawxy_axpreset;
+    const int            Synth__Hypersawxy_axpresetSize = 8071;
+
+    extern const char*   Bass__Liquid_bass_axpreset;
+    const int            Bass__Liquid_bass_axpresetSize = 8770;
+
     // Number of elements in the namedResourceList and originalFileNames arrays.
-    const int namedResourceListSize = 30;
+    const int namedResourceListSize = 34;
 
     // Points to the start of a list of resource names.
     extern const char* namedResourceList[];

@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "FastShadow.h"
 #include <set>
 #include <optional>
 #include "PluginProcessor.h"
@@ -43,8 +44,8 @@ public:
 
     void visibilityChanged() override
     {
-        if (isVisible()) { dirtyBack = dirtyCur = true; startTimerHz (30); }
-        else { stopTimer(); proc.studioPlay = false; sweep = false; pick = -1; }
+        if (isVisible()) { dirtyBack = dirtyCur = true; startTimerHz (30); startDragSim(); }
+        else { stopTimer(); dragSim.stopTimer(); proc.studioPlay = false; sweep = false; pick = -1; }
     }
 
     void resized() override { rebuild(); }
@@ -52,9 +53,149 @@ public:
     //==========================================================================
     void paint (juce::Graphics& g) override
     {
+        const auto t0 = juce::Time::getHighResolutionTicks();
+        paintStudio (g);
+        if (profiling)
+        {
+            paintMs += juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0) * 1000.0;
+            ++paints;
+            const double now = juce::Time::getMillisecondCounterHiRes();
+            if (now - profStart > 2000.0)
+            {
+                auto avg = [] (double ms, int n) { return juce::String (n > 0 ? ms / n : 0.0, 2); };
+                juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("axone_studio.txt")
+                    .appendText (juce::String (paints) + " paints, " + avg (paintMs, paints) + " ms en moyenne, "
+                                 + juce::String (paintMs / (now - profStart) * 100.0, 1) + " % du temps | fond fixe "
+                                 + juce::String (frameCaches) + "x " + avg (frameMs, frameCaches) + " ms, calques "
+                                 + juce::String (layerCaches) + "x " + avg (layerMs, layerCaches) + " ms | minuterie "
+                                 + juce::String (ticks) + "x " + avg (tickMs, ticks) + " ms\n");
+                paints = frameCaches = layerCaches = ticks = 0;
+                paintMs = frameMs = layerMs = tickMs = 0.0;
+                profStart = now;
+            }
+        }
+    }
+
+    //==========================================================================
+    // 1.1.61 : FLUIDITE. Les reliefs (ombres floues) coutent cher : le flou de JUCE repasse sur
+    // l'image autant de fois que son rayon (le fond de la fenetre seul : ~250 ms). Ils sont donc
+    // peints dans deux images en cache :
+    //  - frameImg : ce qui ne depend que de la taille, de l'echelle et du theme (fenetre,
+    //    panneaux, puits des ecrans, titres) ;
+    //  - bgImg = frameImg + ce qui change avec la structure (segments, cartes des calques,
+    //    boutons de choix), refaite par rebuild() (clic, changement de calque, separateur).
+    // Chaque image peinte ne dessine plus que le contenu vivant par-dessus : courbes, valeurs,
+    // poignees, molettes, curseur.
+    void paintStudio (juce::Graphics& g)
+    {
+        const float sc = juce::jmax (0.25f, g.getInternalContext().getPhysicalPixelScaleFactor());
+        if (! frameImg.isValid() || std::abs (sc - cacheScale) > 0.001f || frameW != getWidth() || frameH != getHeight()
+            || frameSig != paletteSig())
+            renderFrameCache (sc);
+        if (layerDirty || ! bgImg.isValid()) renderLayerCache();
+        g.drawImage (bgImg, getLocalBounds().toFloat());
+        paintLive (g);
+    }
+
+    static juce::int64 paletteSig()
+    {
+        juce::int64 h = Soft::dark ? 1 : 2;
+        for (auto c : { Soft::bg, Soft::shadow, Soft::light, Soft::accent, Soft::accentDk, Soft::ink, Soft::muted, Soft::insetBg, Soft::track, Soft::coral })
+            h = h * 1000003 + (juce::int64) c.getARGB();
+        return h;
+    }
+
+    void renderFrameCache (float sc)
+    {
+        const auto t0 = juce::Time::getHighResolutionTicks();
+        cacheScale = sc; frameW = getWidth(); frameH = getHeight(); frameSig = paletteSig();
+        frameImg = juce::Image (juce::Image::RGB, juce::jmax (1, juce::roundToInt ((float) frameW * sc)),
+                                juce::jmax (1, juce::roundToInt ((float) frameH * sc)), false, juce::SoftwareImageType());
+        {
+            juce::Graphics ig (frameImg);
+            ig.addTransform (juce::AffineTransform::scale (sc));
+            paintFrame (ig);
+        }
+        // poignee du curseur d'image, ombres comprises
+        const int ts = juce::jmax (4, juce::roundToInt (kThumbBox * sc));
+        thumbImg = juce::Image (juce::Image::ARGB, ts, ts, true, juce::SoftwareImageType());
+        {
+            juce::Graphics ig (thumbImg);
+            ig.addTransform (juce::AffineTransform::scale (sc));
+            const auto th = juce::Rectangle<float> (22.0f, 22.0f).withCentre ({ kThumbBox * 0.5f, kThumbBox * 0.5f });
+            juce::Path p; p.addEllipse (th);
+            FastShadow::draw (ig, juce::DropShadow (Soft::shadow, 6, { 2, 2 }), p);
+            FastShadow::draw (ig, juce::DropShadow (Soft::light, 6, { -2, -2 }), p);
+            ig.setColour (Soft::bg.brighter (Soft::dark ? 0.08f : 0.25f));
+            ig.fillEllipse (th);
+            ig.setColour (Soft::accent);
+            ig.fillEllipse (th.withSizeKeepingCentre (7.0f, 7.0f));
+        }
+        layerDirty = viewsDirty = timelineDirty = true;
+        if (profiling) { frameMs += juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0) * 1000.0; ++frameCaches; }
+    }
+
+    void renderViews()
+    {
+        viewsDirty = false;
+        viewsArea = v3d.getUnion (vWave).getUnion (vSpec);
+        viewsImg = juce::Image (juce::Image::ARGB, juce::jmax (1, juce::roundToInt (viewsArea.getWidth() * cacheScale)),
+                                juce::jmax (1, juce::roundToInt (viewsArea.getHeight() * cacheScale)), true, juce::SoftwareImageType());
+        juce::Graphics ig (viewsImg);
+        ig.addTransform (juce::AffineTransform::translation (-viewsArea.getX(), -viewsArea.getY()).scaled (cacheScale));
+        drawViewsLive (ig);
+    }
+
+    void renderTimeline()
+    {
+        timelineDirty = false;
+        timelineArea = sliderR.getUnion (barR).expanded (16.0f);
+        timelineImg = juce::Image (juce::Image::ARGB, juce::jmax (1, juce::roundToInt (timelineArea.getWidth() * cacheScale)),
+                                   juce::jmax (1, juce::roundToInt (timelineArea.getHeight() * cacheScale)), true, juce::SoftwareImageType());
+        juce::Graphics g (timelineImg);
+        g.addTransform (juce::AffineTransform::translation (-timelineArea.getX(), -timelineArea.getY()).scaled (cacheScale));
+        // limites des segments sur le curseur d'image
+        const auto tr = sliderTrack();
+        float total = 0.0f, acc = 0.0f;
+        for (auto& s2 : m.segs) total += s2.share;
+        g.setColour (Soft::muted.withAlpha (0.7f));
+        for (size_t i = 0; i + 1 < m.segs.size(); ++i)
+        {
+            acc += m.segs[i].share / total;
+            const float sx = sliderR.getX() + 12.0f + acc * (sliderR.getWidth() - 24.0f);
+            g.fillRect (sx - 0.75f, tr.getY() - 6.0f, 1.5f, tr.getHeight() + 12.0f);
+        }
+        drawTimelineBlocks (g);
+    }
+
+    void renderLayerCache()
+    {
+        const auto t0 = juce::Time::getHighResolutionTicks();
+        layerDirty = false;
+        bgImg = frameImg.createCopy();
+        {
+            juce::Graphics ig (bgImg);
+            ig.addTransform (juce::AffineTransform::scale (cacheScale));
+            paintLayer (ig);
+        }
+        pickImg = {};
+        if (pick >= 0 && popR.getWidth() > 0)
+        {
+            pickArea = popR.expanded (34.0f);
+            pickImg = juce::Image (juce::Image::ARGB, juce::jmax (1, juce::roundToInt (pickArea.getWidth() * cacheScale)),
+                                   juce::jmax (1, juce::roundToInt (pickArea.getHeight() * cacheScale)), true, juce::SoftwareImageType());
+            juce::Graphics ig (pickImg);
+            ig.addTransform (juce::AffineTransform::translation (-pickArea.getX(), -pickArea.getY()).scaled (cacheScale));
+            drawPicker (ig);
+        }
+        if (profiling) { layerMs += juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0) * 1000.0; ++layerCaches; }
+    }
+
+    // ---- fond fixe : taille, echelle, theme
+    void paintFrame (juce::Graphics& g)
+    {
         g.fillAll (Soft::bg);
-        const auto b = getLocalBounds().toFloat().reduced (4.0f);
-        Soft::raised (g, b, 22.0f, 9);
+        Soft::raised (g, getLocalBounds().toFloat().reduced (4.0f), 22.0f, 9);
         // en-tete
         g.setColour (Soft::accent);
         g.fillEllipse (28.0f, 32.0f, 14.0f, 14.0f);
@@ -65,33 +206,56 @@ public:
         g.setColour (Soft::muted);
         g.setFont (Soft::mono (11.0f));
         g.drawText (U8 ("\xc3\x97 2048"), lblSize, juce::Justification::centredLeft);
-
-        drawViews (g);
-
+        // puits des trois ecrans et leurs titres
+        Soft::inset (g, v3d, 16.0f, 5);
+        g.setFont (Soft::font (11.0f, true));
+        Soft::plateText (g, "3D", v3d.reduced (12.0f, 10.0f).toNearestInt(), juce::Justification::topLeft, Soft::muted);
+        Soft::inset (g, vWave, 16.0f, 5);
+        {
+            const auto r = vWave.reduced (12.0f, 30.0f);
+            g.setColour (Soft::track.withAlpha (0.6f));
+            g.drawHorizontalLine (juce::roundToInt (r.getCentreY()), r.getX(), r.getRight());
+            g.drawVerticalLine (juce::roundToInt (r.getCentreX()), r.getY(), r.getBottom());
+        }
+        g.setFont (Soft::font (11.0f, true));
+        Soft::plateText (g, "Onde", vWave.reduced (12.0f, 10.0f).toNearestInt(), juce::Justification::topLeft, Soft::muted);
+        Soft::inset (g, vSpec, 16.0f, 5);
+        {
+            const auto r = specArea();
+            const float bw = r.getWidth() / (float) kHarm;
+            g.setColour (Soft::muted);
+            g.setFont (Soft::mono (10.0f));
+            for (int h : { 1, 8, 16, 32, 48 })
+                g.drawText (juce::String (h), juce::Rectangle<float> (r.getX() + ((float) h - 0.5f) * bw - 14.0f, r.getBottom() + 4.0f, 28.0f, 16.0f), juce::Justification::centred, false);
+        }
+        g.setFont (Soft::font (11.0f, true));
+        Soft::plateText (g, "Harmoniques", vSpec.reduced (12.0f, 10.0f).toNearestInt(), juce::Justification::topLeft, Soft::muted);
         // transport
         label (g, "IMAGE", lblImage, juce::Justification::centredLeft);
-        drawFrameSlider (g);
+        Soft::inset (g, sliderTrack(), 6.0f, 3);
         label (g, "NOTE", lblNote, juce::Justification::centredRight);
-
         // ligne de la table
         label (g, "TABLE", lblTable, juce::Justification::centredLeft);
-        drawTimeline (g);
-
-        // calques
+        Soft::inset (g, barR, 14.0f, 3);
+        // panneaux
         Soft::raised (g, layerPanel, 18.0f, 6);
         Soft::raised (g, segCard, 18.0f, 6);
         Soft::raised (g, globCard, 18.0f, 6);
+        g.setColour (Soft::ink);
+        g.setFont (Soft::font (14.0f, true));
+        g.drawText ("Sur toute la table", juce::Rectangle<float> (globCard.getX() + 16.0f, globCard.getY() + 10.0f, 340.0f, 28.0f), juce::Justification::centredLeft);
+    }
+
+    // ---- structure : segments, cartes des calques, boutons de choix (refait par rebuild())
+    void paintLayer (juce::Graphics& g)
+    {
         const auto& seg = m.segs[(size_t) sel];
         g.setColour (segColour (sel));
         g.fillEllipse (layerPanel.getX() + 16.0f, layerPanel.getY() + 19.0f, 10.0f, 10.0f);
         g.setColour (Soft::ink);
         g.setFont (Soft::font (14.0f, true));
         g.drawText (U8 ("Calques de \xc2\xab ") + seg.name + U8 (" \xc2\xbb"), juce::Rectangle<float> (layerPanel.getX() + 34.0f, layerPanel.getY() + 10.0f, 360.0f, 28.0f), juce::Justification::centredLeft);
-        g.setColour (status.isNotEmpty() ? Soft::accentDk : Soft::muted);
-        g.setFont (Soft::font (status.isNotEmpty() ? 12.0f : 10.5f, status.isNotEmpty()));
-        g.drawText (status.isNotEmpty() ? status : U8 ("m\xc3\xa9lange de haut en bas \xc2\xb7 4 calques max"),
-                    juce::Rectangle<float> (layerPanel.getRight() - 360.0f, layerPanel.getY() + 10.0f, 340.0f, 28.0f), juce::Justification::centredRight);
-        for (auto& c : cards) drawCard (g, c);
+        for (auto& c : cards) drawCardStatic (g, c);
         if (addLayerR.getWidth() > 0)
         {
             juce::Path p; p.addRoundedRectangle (addLayerR, 14.0f);
@@ -107,11 +271,43 @@ public:
         g.setColour (Soft::ink);
         g.setFont (Soft::font (14.0f, true));
         g.drawText (U8 ("Segment \xc2\xab ") + seg.name + U8 (" \xc2\xbb"), juce::Rectangle<float> (segCard.getX() + 16.0f, segCard.getY() + 10.0f, 340.0f, 28.0f), juce::Justification::centredLeft);
-        g.drawText ("Sur toute la table", juce::Rectangle<float> (globCard.getX() + 16.0f, globCard.getY() + 10.0f, 340.0f, 28.0f), juce::Justification::centredLeft);
-
         for (auto& c : choices) drawChoice (g, c);
+    }
+
+    // ---- contenu vivant, a chaque image
+    void paintLive (juce::Graphics& g)
+    {
+        if (viewsDirty || ! viewsImg.isValid()) renderViews();
+        g.drawImage (viewsImg, viewsArea);
+        if (timelineDirty || ! timelineImg.isValid()) renderTimeline();
+        g.drawImage (timelineImg, timelineArea);
+        // curseur d'image
+        {
+            const auto tr = sliderTrack();
+            const float u = m.frames > 1 ? (float) proc.studioFrame / (float) (m.frames - 1) : 0.0f;
+            const float x = sliderR.getX() + 12.0f + u * (sliderR.getWidth() - 24.0f);
+            if (x > tr.getX() + 1.0f)
+            {
+                g.setColour (Soft::accent);
+                g.fillRoundedRectangle (tr.withRight (x), 6.0f);
+            }
+            g.drawImage (thumbImg, juce::Rectangle<float> (kThumbBox, kThumbBox).withCentre ({ x, tr.getCentreY() }));
+        }
+        // tete de lecture sur la ligne de la table
+        {
+            const float u = m.frames > 1 ? (float) proc.studioFrame / (float) (m.frames - 1) : 0.0f;
+            const auto in = barR.reduced (4.0f);
+            g.setColour (Soft::accent);
+            g.fillRoundedRectangle (in.getX() + u * in.getWidth() - 1.0f, barR.getY() - 4.0f, 2.0f, barR.getHeight() + 8.0f, 1.0f);
+        }
+        // message d'etat / aide du panneau des calques
+        g.setColour (status.isNotEmpty() ? Soft::accentDk : Soft::muted);
+        g.setFont (Soft::font (status.isNotEmpty() ? 12.0f : 10.5f, status.isNotEmpty()));
+        g.drawText (status.isNotEmpty() ? status : U8 ("m\xc3\xa9lange de haut en bas \xc2\xb7 4 calques max"),
+                    juce::Rectangle<float> (layerPanel.getRight() - 360.0f, layerPanel.getY() + 10.0f, 340.0f, 28.0f), juce::Justification::centredRight);
+        for (auto& c : cards) drawCardLive (g, c);
         for (auto& k : knobs) drawKnob (g, k);
-        if (pick >= 0) drawPicker (g);
+        if (pick >= 0 && pickImg.isValid()) g.drawImage (pickImg, pickArea);
     }
 
     //==========================================================================
@@ -137,7 +333,7 @@ public:
     }
     void mouseUp (const juce::MouseEvent&) override
     {
-        if (active && active->drag) { rebuild(); repaint(); }
+        if (active && active->drag) { rebuild (true); repaint(); }   // un glisser ne change que des valeurs et la ligne de la table
         active.reset();
     }
     void mouseDoubleClick (const juce::MouseEvent& e) override
@@ -165,11 +361,61 @@ private:
     juce::TextButton loadBtn { U8 ("Charger dans\xe2\x80\xa6") }, saveBtn { "Enregistrer" }, addSegBtn { "+ Segment" }, delSegBtn { "Retirer" };
     juce::TextEditor nameEd;
 
+    // verification : AXONE_STUDIOPROF=1 ecrit le temps de paint dans %TEMP%\axone_studio.txt ;
+    // AXONE_STUDIODRAG=knob|range|frame|seg simule un glisser continu (60 /s)
+    struct DragSim : juce::Timer { std::function<void()> fn; void timerCallback() override { if (fn) fn(); } } dragSim;
+    bool profiling = juce::SystemStats::getEnvironmentVariable ("AXONE_STUDIOPROF", {}).isNotEmpty();
+    int paints = 0, frameCaches = 0, layerCaches = 0, ticks = 0;
+    double frameMs = 0.0, layerMs = 0.0, tickMs = 0.0;
+    double paintMs = 0.0, profStart = juce::Time::getMillisecondCounterHiRes();
+    void startDragSim()
+    {
+        const auto mode = juce::SystemStats::getEnvironmentVariable ("AXONE_STUDIODRAG", {});
+        if (mode.isEmpty()) return;
+        dragSim.fn = [this, mode]
+        {
+            const float u = 0.5f + 0.5f * std::sin ((float) juce::Time::getMillisecondCounterHiRes() * 0.002f);
+            if (mode == "frame")
+            {
+                proc.studioFrame = juce::roundToInt (u * (float) (m.frames - 1));
+                dirtyCur = true;
+                repaint();
+                return;
+            }
+            if (mode == "seg")
+            {
+                if (m.segs.size() < 2) addSegment();
+                const float sum = m.segs[0].share + m.segs[1].share;
+                m.segs[0].share = sum * (0.25f + 0.5f * u);
+                m.segs[1].share = sum - m.segs[0].share;
+                rebuild (true);   // comme le glisser d'un separateur
+                dirtyBack = dirtyCur = true;
+                return;
+            }
+            if (mode == "range") m.segs[(size_t) sel].layers[0].c1 = 1.0f + 7.0f * u;
+            else m.fold = u;
+            dirtyBack = dirtyCur = true;
+            repaint();
+        };
+        dragSim.startTimerHz (60);
+    }
+
     int sel = 0, pick = -1, pickFam = 0;
     bool sweep = false, needRebuild = false, dirtyBack = true, dirtyCur = true, lastDark = false;
     juce::String status;
     double statusUntil = 0.0;
     std::set<juce::String> writtenFiles;   // fichiers ecrits par le studio (les reecrire ne demande rien)
+
+    // ---- 1.1.61 : images en cache (voir paintStudio)
+    static constexpr float kThumbBox = 40.0f;
+    juce::Image frameImg, bgImg, thumbImg, pickImg;
+    juce::Rectangle<float> pickArea;
+    float cacheScale = 0.0f;
+    int frameW = 0, frameH = 0;
+    juce::int64 frameSig = 0;
+    bool layerDirty = true, viewsDirty = true, timelineDirty = true;
+    juce::Image viewsImg, timelineImg;
+    juce::Rectangle<float> viewsArea, timelineArea;
 
     // ---- affichage : images de fond (vue 3D) et image courante, a 256 points
     static constexpr int kDisp = 256, kBack = 40, kHarm = 48;
@@ -183,6 +429,8 @@ private:
                            layerPanel, segCard, globCard, addLayerR, popR;
     struct Choice { juce::Rectangle<float> r; juce::String text; bool on = false, mono = false; juce::Colour led; bool hasLed = false; };
     struct Knob { juce::Rectangle<float> r; juce::String label; float* v = nullptr; float a = 0, b = 1, def = 0; bool bip = false;
+                  // 1.1.61 : image de la molette (ombres comprises), refaite seulement quand sa valeur change
+                  mutable juce::Image img; mutable float imgPos = -1.0f, imgScale = 0.0f; mutable juce::int64 imgSig = 0;
                   std::function<juce::String (float)> fmt; juce::Colour col; bool small = false; };
     struct Range { juce::Rectangle<float> labelR, valueR, track; juce::String name; float* v0 = nullptr; float* v1 = nullptr; float a = 0, b = 1;
                    bool active = true; std::function<juce::String (float)> fmt; };
@@ -242,7 +490,7 @@ private:
 
     //==========================================================================
     // geometrie et zones cliquables, refaites a chaque changement de structure (pas pendant un glisser)
-    void rebuild()
+    void rebuild (bool timelineOnly = false)
     {
         const float W = (float) getWidth(), H = (float) getHeight();
         if (W < 400.0f) return;
@@ -346,8 +594,7 @@ private:
                         const float a = juce::jlimit (mn, sum - mn, st->first + (float) e.getDistanceFromDragStartX() / span * total);
                         m.segs[(size_t) i].share = a;
                         m.segs[(size_t) i + 1].share = sum - a;
-                        needRebuild = true;
-                        rebuild();
+                        rebuild (true);   // 1.1.61 : seule la ligne de la table change
                     };
                     hits.push_back (hd);
                 }
@@ -439,6 +686,8 @@ private:
                 ++n;
             }
         }
+        timelineDirty = true;
+        if (! timelineOnly) layerDirty = true;
         repaint();
     }
 
@@ -483,7 +732,7 @@ private:
         c.mini = { x + 180.0f, y + 10.0f, 60.0f, 72.0f };
         c.remove = { x + r.getWidth() - 30.0f, y + 34.0f, 24.0f, 26.0f };
         {
-            Hit h; h.r = c.led; h.down = [this, li] (const juce::MouseEvent&) { auto& L = m.segs[(size_t) sel].layers[(size_t) li]; L.on = ! L.on; changed(); };
+            Hit h; h.r = c.led; h.down = [this, li] (const juce::MouseEvent&) { auto& L = m.segs[(size_t) sel].layers[(size_t) li]; L.on = ! L.on; changed(); needRebuild = true; };
             hits.push_back (h);
             Hit hs; hs.r = c.shape; hs.down = [this, li, f = S.fam] (const juce::MouseEvent&) { pick = pick == li ? -1 : li; pickFam = f; needRebuild = true; };
             hits.push_back (hs);
@@ -618,6 +867,12 @@ private:
 
     void timerCallback() override
     {
+        const auto t0 = juce::Time::getHighResolutionTicks();
+        tick();
+        if (profiling) { tickMs += juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0) * 1000.0; ++ticks; }
+    }
+    void tick()
+    {
         if (Soft::dark != lastDark) { styleEditor(); rebuild(); }
         if (status.isNotEmpty() && juce::Time::getMillisecondCounterHiRes() > statusUntil) { status = {}; repaint(); }
         if (sweep && m.frames > 1)
@@ -626,6 +881,7 @@ private:
             dirtyCur = true;
         }
         if (! dirtyBack && ! dirtyCur) return;
+        viewsDirty = true;
         const int N = juce::jmax (1, m.frames);
         proc.studioFrame = juce::jlimit (0, N - 1, proc.studioFrame);
         if (dirtyBack)
@@ -741,8 +997,20 @@ private:
         const float ks = k.small ? 44.0f : 56.0f;
         const auto r = juce::Rectangle<float> (ks, ks).withCentre ({ k.r.getCentreX(), k.r.getY() + ks * 0.5f });
         const float pos = juce::jlimit (0.0f, 1.0f, (*k.v - k.a) / (k.b - k.a));
-        if (Soft::knobStyle >= 1 && Soft::knobStyle <= 3) Soft::realKnob (g, r, pos, k.bip, true, k.col, Soft::knobStyle);
-        else Soft::alphaKnob (g, r, pos, k.bip, true, k.col);
+        // cadran (ombres comprises) en image, refaite seulement quand la valeur change ; textes en direct (nets)
+        const auto area = r.expanded (24.0f);
+        const juce::int64 sig = frameSig * 31 + Soft::knobStyle;
+        if (! k.img.isValid() || pos != k.imgPos || k.imgScale != cacheScale || k.imgSig != sig)
+        {
+            k.imgPos = pos; k.imgScale = cacheScale; k.imgSig = sig;
+            k.img = juce::Image (juce::Image::ARGB, juce::jmax (1, juce::roundToInt (area.getWidth() * cacheScale)),
+                                 juce::jmax (1, juce::roundToInt (area.getHeight() * cacheScale)), true, juce::SoftwareImageType());
+            juce::Graphics ig (k.img);
+            ig.addTransform (juce::AffineTransform::translation (-area.getX(), -area.getY()).scaled (cacheScale));
+            if (Soft::knobStyle >= 1 && Soft::knobStyle <= 3) Soft::realKnob (ig, r, pos, k.bip, true, k.col, Soft::knobStyle);
+            else Soft::alphaKnob (ig, r, pos, k.bip, true, k.col);
+        }
+        g.drawImage (k.img, area);
         float ty = r.getBottom() + 1.0f;
         if (! k.small)
         {
@@ -781,11 +1049,13 @@ private:
         return path;
     }
 
-    void drawViews (juce::Graphics& g)
+    juce::Rectangle<float> specArea() const { return vSpec.reduced (14.0f, 0.0f).withTrimmedTop (40.0f).withTrimmedBottom (30.0f); }
+    juce::Rectangle<float> sliderTrack() const { return sliderR.withSizeKeepingCentre (sliderR.getWidth(), 12.0f); }
+
+    void drawViewsLive (juce::Graphics& g)
     {
         const auto stroke = [] (float w) { return juce::PathStrokeType (w, juce::PathStrokeType::curved, juce::PathStrokeType::rounded); };
         // 3D : de l'arriere vers l'avant, chaque image masque celles de derriere ; l'image affichee en couleur
-        Soft::inset (g, v3d, 16.0f, 5);
         {
             juce::Graphics::ScopedSaveState ss (g);
             g.reduceClipRegion (v3d.reduced (3.0f).toNearestInt());
@@ -808,7 +1078,8 @@ private:
                 g.setColour (Soft::insetBg);
                 g.fillPath (fill);
                 g.setColour (current ? Soft::accent : Soft::muted.withAlpha (0.5f));
-                g.strokePath (p, stroke (current ? 2.4f : 1.0f));
+                if (current) g.strokePath (p, stroke (2.4f));
+                else g.strokePath (p, juce::PathStrokeType (1.0f));
             };
             bool curDone = false;
             for (int j = (int) back.size() - 1; j >= 0; --j)
@@ -818,16 +1089,10 @@ private:
             }
             if (! curDone) drawLine (cur, fpos, true);
         }
-        g.setFont (Soft::font (11.0f, true));
-        Soft::plateText (g, "3D", v3d.reduced (12.0f, 10.0f).toNearestInt(), juce::Justification::topLeft, Soft::muted);
 
         // onde de l'image affichee
-        Soft::inset (g, vWave, 16.0f, 5);
         {
             const auto r = vWave.reduced (12.0f, 30.0f);
-            g.setColour (Soft::track.withAlpha (0.6f));
-            g.drawHorizontalLine (juce::roundToInt (r.getCentreY()), r.getX(), r.getRight());
-            g.drawVerticalLine (juce::roundToInt (r.getCentreX()), r.getY(), r.getBottom());
             auto p = wavePath (cur, r, r.getHeight() * 0.5f);
             juce::Path f (p);
             f.lineTo (r.getRight(), r.getCentreY()); f.lineTo (r.getX(), r.getCentreY()); f.closeSubPath();
@@ -836,15 +1101,12 @@ private:
             g.setColour (Soft::accent);
             g.strokePath (p, stroke (2.4f));
         }
-        g.setFont (Soft::font (11.0f, true));
-        Soft::plateText (g, "Onde", vWave.reduced (12.0f, 10.0f).toNearestInt(), juce::Justification::topLeft, Soft::muted);
         g.setFont (Soft::mono (11.0f));
         Soft::plateText (g, juce::String (proc.studioFrame + 1) + " / " + juce::String (m.frames), vWave.reduced (12.0f, 10.0f).toNearestInt(), juce::Justification::topRight, Soft::ink);
 
         // harmoniques (dB, 60 dB de plage)
-        Soft::inset (g, vSpec, 16.0f, 5);
         {
-            const auto r = vSpec.reduced (14.0f, 0.0f).withTrimmedTop (40.0f).withTrimmedBottom (30.0f);
+            const auto r = specArea();
             const float bw = r.getWidth() / (float) kHarm;
             for (int h = 0; h < kHarm; ++h)
             {
@@ -853,56 +1115,18 @@ private:
                 g.setColour (Soft::accent.withAlpha (h % 2 ? 0.75f : 1.0f));
                 g.fillRoundedRectangle (r.getX() + (float) h * bw + bw * 0.15f, r.getBottom() - hh, bw * 0.7f, hh, 1.5f);
             }
-            g.setColour (Soft::muted);
-            g.setFont (Soft::mono (10.0f));
-            for (int h : { 1, 8, 16, 32, 48 })
-                g.drawText (juce::String (h), juce::Rectangle<float> (r.getX() + ((float) h - 0.5f) * bw - 14.0f, r.getBottom() + 4.0f, 28.0f, 16.0f), juce::Justification::centred, false);
         }
-        g.setFont (Soft::font (11.0f, true));
-        Soft::plateText (g, "Harmoniques", vSpec.reduced (12.0f, 10.0f).toNearestInt(), juce::Justification::topLeft, Soft::muted);
     }
 
-    void drawFrameSlider (juce::Graphics& g)
+    void drawTimelineBlocks (juce::Graphics& g)
     {
-        const auto tr = sliderR.withSizeKeepingCentre (sliderR.getWidth(), 12.0f);
-        Soft::inset (g, tr, 6.0f, 3);
-        const float u = m.frames > 1 ? (float) proc.studioFrame / (float) (m.frames - 1) : 0.0f;
-        const float x = sliderR.getX() + 12.0f + u * (sliderR.getWidth() - 24.0f);
-        // limites des segments
-        float total = 0.0f, acc = 0.0f;
-        for (auto& s : m.segs) total += s.share;
-        g.setColour (Soft::muted.withAlpha (0.7f));
-        for (size_t i = 0; i + 1 < m.segs.size(); ++i)
-        {
-            acc += m.segs[i].share / total;
-            const float sx = sliderR.getX() + 12.0f + acc * (sliderR.getWidth() - 24.0f);
-            g.fillRect (sx - 0.75f, tr.getY() - 6.0f, 1.5f, tr.getHeight() + 12.0f);
-        }
-        if (x > tr.getX() + 1.0f)
-        {
-            g.setColour (Soft::accent);
-            g.fillRoundedRectangle (tr.withRight (x), 6.0f);
-        }
-        const auto th = juce::Rectangle<float> (22.0f, 22.0f).withCentre ({ x, tr.getCentreY() });
-        juce::Path p; p.addEllipse (th);
-        juce::DropShadow (Soft::shadow, 6, { 2, 2 }).drawForPath (g, p);
-        juce::DropShadow (Soft::light, 6, { -2, -2 }).drawForPath (g, p);
-        g.setColour (Soft::bg.brighter (Soft::dark ? 0.08f : 0.25f));
-        g.fillEllipse (th);
-        g.setColour (Soft::accent);
-        g.fillEllipse (th.withSizeKeepingCentre (7.0f, 7.0f));
-    }
-
-    void drawTimeline (juce::Graphics& g)
-    {
-        Soft::inset (g, barR, 14.0f, 3);
         const auto& S = Studio::shapes();
         for (auto& bl : blocks)
         {
             const auto r = bl.r.reduced (2.0f, 0.0f);
             const bool on = bl.si == sel;
             if (on) Soft::inset (g, r, 11.0f, 3, Soft::bg);
-            else { juce::Path p; p.addRoundedRectangle (r, 11.0f); juce::DropShadow (Soft::shadow, 6, { 2, 2 }).drawForPath (g, p); juce::DropShadow (Soft::light, 6, { -2, -2 }).drawForPath (g, p); g.setColour (Soft::bg); g.fillPath (p); }
+            else { juce::Path p; p.addRoundedRectangle (r, 11.0f); FastShadow::draw (g, juce::DropShadow (Soft::shadow, 6, { 2, 2 }), p); FastShadow::draw (g, juce::DropShadow (Soft::light, 6, { -2, -2 }), p); g.setColour (Soft::bg); g.fillPath (p); }
             juce::Graphics::ScopedSaveState ss (g);
             g.reduceClipRegion (r.reduced (8.0f, 2.0f).toNearestInt());
             const auto& seg = m.segs[(size_t) bl.si];
@@ -919,14 +1143,10 @@ private:
         }
         g.setColour (Soft::muted);
         for (auto& d : dividers) g.fillRoundedRectangle (d.withSizeKeepingCentre (4.0f, d.getHeight()), 2.0f);
-        // tete de lecture : l'image affichee
-        const float u = m.frames > 1 ? (float) proc.studioFrame / (float) (m.frames - 1) : 0.0f;
-        const auto in = barR.reduced (4.0f);
-        g.setColour (Soft::accent);
-        g.fillRoundedRectangle (in.getX() + u * in.getWidth() - 1.0f, barR.getY() - 4.0f, 2.0f, barR.getHeight() + 8.0f, 1.0f);
     }
 
-    void drawCard (juce::Graphics& g, const Card& c)
+    // carte d'un calque : partie fixe (en cache) ...
+    void drawCardStatic (juce::Graphics& g, const Card& c)
     {
         const auto& seg = m.segs[(size_t) sel];
         const auto& l = seg.layers[(size_t) c.li];
@@ -935,8 +1155,8 @@ private:
         if (! l.on) g.setOpacity (0.55f);
         {
             juce::Path p; p.addRoundedRectangle (c.r, 14.0f);
-            juce::DropShadow (Soft::shadow, 8, { 3, 3 }).drawForPath (g, p);
-            juce::DropShadow (Soft::light, 8, { -3, -3 }).drawForPath (g, p);
+            FastShadow::draw (g, juce::DropShadow (Soft::shadow, 8, { 3, 3 }), p);
+            FastShadow::draw (g, juce::DropShadow (Soft::light, 8, { -3, -3 }), p);
             g.setColour (Soft::bg);
             g.fillPath (p);
         }
@@ -965,8 +1185,37 @@ private:
             g.setFont (Soft::font (10.0f, true));
             g.drawText (U8 ("BASE DU M\xc3\x89LANGE"), juce::Rectangle<float> (c.r.getX() + 12.0f, c.r.getY() + 54.0f, 160.0f, 24.0f), juce::Justification::centredLeft, false);
         }
+        Soft::inset (g, c.mini, 10.0f, 3);   // puits de l'apercu
+        for (auto& R : c.ranges)
+        {
+            const float op = R.active ? 1.0f : 0.35f;
+            g.setColour (Soft::muted.withMultipliedAlpha (op));
+            g.setFont (Soft::font (10.5f, true));
+            g.drawText (R.name, R.labelR, juce::Justification::centredLeft, false);
+            Soft::inset (g, R.track.withSizeKeepingCentre (R.track.getWidth(), 8.0f), 4.0f, 2);
+        }
+        // retirer
+        if (seg.layers.size() > 1)
+        {
+            Soft::choiceFace (g, c.remove, false, false);
+            const auto cc = c.remove.getCentre();
+            juce::Path x;
+            x.startNewSubPath (cc.x - 4.0f, cc.y - 4.0f); x.lineTo (cc.x + 4.0f, cc.y + 4.0f);
+            x.startNewSubPath (cc.x + 4.0f, cc.y - 4.0f); x.lineTo (cc.x - 4.0f, cc.y + 4.0f);
+            g.setColour (Soft::coral);
+            g.strokePath (x, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+    }
+
+    // ... et partie vivante (apercu, valeurs, poignees)
+    void drawCardLive (juce::Graphics& g, const Card& c)
+    {
+        const auto& seg = m.segs[(size_t) sel];
+        const auto& l = seg.layers[(size_t) c.li];
+        const auto col = layerColour (c.li);
+        juce::Graphics::ScopedSaveState ss (g);
+        if (! l.on) g.setOpacity (0.55f);
         // apercu du calque seul (milieu du segment)
-        Soft::inset (g, c.mini, 10.0f, 3);
         {
             juce::Path p;
             const auto r = c.mini.reduced (5.0f, 8.0f);
@@ -984,15 +1233,11 @@ private:
         for (auto& R : c.ranges)
         {
             const float op = R.active ? 1.0f : 0.35f;
-            g.setColour (Soft::muted.withMultipliedAlpha (op));
-            g.setFont (Soft::font (10.5f, true));
-            g.drawText (R.name, R.labelR, juce::Justification::centredLeft, false);
             g.setColour (Soft::ink.withMultipliedAlpha (op));
             g.setFont (Soft::mono (11.0f));
             g.drawText (R.active ? R.fmt (*R.v0) + U8 (" \xe2\x86\x92 ") + R.fmt (*R.v1) : U8 ("\xe2\x80\x94"), R.valueR, juce::Justification::centredLeft, false);
-            const auto tr = R.track.withSizeKeepingCentre (R.track.getWidth(), 8.0f);
-            Soft::inset (g, tr, 4.0f, 2);
             if (! R.active) continue;
+            const auto tr = R.track.withSizeKeepingCentre (R.track.getWidth(), 8.0f);
             const float xa = trackX (R.track, R.a, R.b, *R.v0), xb = trackX (R.track, R.a, R.b, *R.v1);
             g.setColour (col);
             g.fillRoundedRectangle (juce::jmin (xa, xb) - 2.0f, tr.getY() + 1.0f, std::abs (xb - xa) + 4.0f, tr.getHeight() - 2.0f, 3.0f);
@@ -1004,23 +1249,12 @@ private:
             g.setColour (col);
             g.drawEllipse (xb - 6.0f, cy - 6.0f, 12.0f, 12.0f, 2.6f);
         }
-        // retirer
-        if (seg.layers.size() > 1)
-        {
-            Soft::choiceFace (g, c.remove, false, false);
-            const auto cc = c.remove.getCentre();
-            juce::Path x;
-            x.startNewSubPath (cc.x - 4.0f, cc.y - 4.0f); x.lineTo (cc.x + 4.0f, cc.y + 4.0f);
-            x.startNewSubPath (cc.x + 4.0f, cc.y - 4.0f); x.lineTo (cc.x - 4.0f, cc.y + 4.0f);
-            g.setColour (Soft::coral);
-            g.strokePath (x, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        }
     }
 
     void drawPicker (juce::Graphics& g)
     {
         juce::Path p; p.addRoundedRectangle (popR, 16.0f);
-        juce::DropShadow (juce::Colours::black.withAlpha (Soft::dark ? 0.6f : 0.28f), 22, { 0, 8 }).drawForPath (g, p);
+        FastShadow::draw (g, juce::DropShadow (juce::Colours::black.withAlpha (Soft::dark ? 0.6f : 0.28f), 22, { 0, 8 }), p);
         g.setColour (Soft::bg);
         g.fillPath (p);
         g.setColour (Soft::track);
