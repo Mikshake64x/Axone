@@ -89,6 +89,9 @@ private:
     int shownMorph = -1;   // % affiche dans le coin (repeint seulement s'il change)
     float lastMorph = -1.0f, mixShown = 0.0f;
     double morphMovedMs = -10000.0;
+    int lastTab = -1;                                   // 1.1.53 : onglet montre un moment apres un clic ou un reglage
+    float lastTabPos = 0.0f, lastTabBend = 0.0f;
+    double tabShownMs = -10000.0;
     std::atomic<juce::int64> drawnSig { -1 };   // etat de la derniere image dessinee
     juce::int64 stateSig() const;
 public:

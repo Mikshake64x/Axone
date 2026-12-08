@@ -191,30 +191,37 @@ void GpuWaveView::uiTick()
     }
     }
     const bool live = proc.engine.activeVoices.load() > 0;
-    const juce::String posId = juce::String (osc == 0 ? "o1_" : "o2_") + (tab == 0 ? "pos" : "pos2");
     // sans note : la valeur avec les macros et les LFO (on voit la modulation tourner)
     static const int tMorph[2] { Params::modTargetIndex ("o1_morph"), Params::modTargetIndex ("o2_morph") };
-    juce::ignoreUnused (posId);
     // table 2 : ses reglages, ou ceux de la table 1 quand LINK les lie
     auto& en = proc.engine;
     posA   = live ? en.dispPos[osc].load()   : en.previewTable (osc, 0, 0);
     pos2A  = live ? en.dispPos2[osc].load()  : en.previewTable (osc, 0, 1);
     bendA  = live ? en.dispBend[osc].load()  : en.previewTable (osc, 1, 0);
     bend2A = live ? en.dispBend2[osc].load() : en.previewTable (osc, 1, 1);
-    // MORPH entre 0 et 100 % : l'ecran montre le vrai melange, tout le temps (1.1.51 : avant,
-    // il revenait a l'onglet 0,7 s apres le dernier mouvement, meme a 60 %). A 0 % ou 100 %,
-    // il montre l'onglet ouvert (Table 1 ou Table 2), sauf pendant que le MORPH bouge.
+    // 1.1.53 : l'ecran montre ce qu'on entend (MORPH 0 % = table 1, 100 % = table 2, entre les
+    // deux le melange), quel que soit l'onglet ouvert. Seule exception : apres un clic sur un
+    // onglet ou un reglage de sa POSITION / son BEND, cette table est montree 1,5 s.
+    // (1.1.51 montrait l'onglet ouvert a 0 et 100 % : a 100 % on revoyait la table 1.)
     const float morph = juce::jlimit (0.0f, 1.0f, live ? proc.engine.dispMorph[osc].load() : proc.engine.previewValue (tMorph[osc]));
     const double now = juce::Time::getMillisecondCounterHiRes();
     if (lastMorph < 0.0f) lastMorph = morph;
     if (std::abs (morph - lastMorph) > 0.002f) { lastMorph = morph; morphMovedMs = now; }
-    const bool between = morph > 0.005f && morph < 0.995f;
-    const bool showMix = between || now - morphMovedMs < 700.0;
-    const float target = showMix ? morph : (float) tab;
+    {
+        const juce::String pre (osc == 0 ? "o1_" : "o2_");
+        auto raw = [this] (const juce::String& id) { auto* a = proc.apvts.getRawParameterValue (id); return a != nullptr ? a->load() : 0.0f; };
+        const float tp = raw (pre + (tab == 0 ? "pos" : "pos2")), tb = raw (pre + (tab == 0 ? "bend" : "bend2"));
+        if (tab != lastTab) { if (lastTab >= 0) tabShownMs = now; lastTab = tab; }
+        else if (std::abs (tp - lastTabPos) > 1.0e-4f || std::abs (tb - lastTabBend) > 1.0e-4f) tabShownMs = now;
+        lastTabPos = tp; lastTabBend = tb;
+    }
+    const bool morphMoving = now - morphMovedMs < 700.0;
+    const bool showTab = ! morphMoving && now - tabShownMs < 1500.0;
+    const float target = showTab ? (float) tab : morph;
     mixShown += (target - mixShown) * 0.35f;   // passage en douceur
     if (std::abs (target - mixShown) < 0.002f) mixShown = target;
     mixA = mixShown;
-    const int pct = now - morphMovedMs < 700.0 ? juce::roundToInt (morph * 100.0f) : -1;   // le % seulement pendant le mouvement
+    const int pct = morphMoving ? juce::roundToInt (morph * 100.0f) : -1;   // le % seulement pendant le mouvement
     if (pct != shownMorph) { shownMorph = pct; repaint(); }
 }
 
