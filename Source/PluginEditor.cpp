@@ -44,9 +44,7 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
     catBtn.setTooltip (U8 ("Th\xc3\xa8me parcouru par les fl\xc3\xa8" "ches"));
     nameBtn.setTooltip (U8 ("Ouvrir le navigateur de pr\xc3\xa9r\xc3\xa9glages"));
     for (auto* b : { &prevBtn, &nextBtn, &catBtn, &nameBtn, &saveBtn }) addAndMakeVisible (b);
-    infoBtn = std::make_unique<PresetInfoButton> (proc);
-    infoBtn->onClick = [this] { showPresetInfo(); };
-    addAndMakeVisible (*infoBtn);
+    // 1.1.55 : plus de bouton "i" dans l'en-tete (la fiche du son est dans le gestionnaire de presets)
     // etoiles : seulement dans le gestionnaire de presets (plus dans l'en-tete, 1.1.25)
     patchBtn.setClickingTogglesState (false);
     patchBtn.setTooltip (U8 ("Vue PATCH : brancher les sources, les filtres, la sortie et l'oscilloscope avec des c\xc3\xa2" "bles"));
@@ -1103,8 +1101,7 @@ void AxonePanel::resized()
     options.setBounds (kW - AxoneOptions::kDrawerWidth, 0, AxoneOptions::kDrawerWidth, kH);
     catBtn.setBounds (448, 20, 116, 40);   // Tous, puis < nom >
     prevBtn.setBounds (568, 20, 42, 40);
-    nameBtn.setBounds (614, 20, 196, 40);   // prend la place des etoiles
-    infoBtn->setBounds (812, 22, 34, 36);   // 1.1.48 : "i" (note, auteur, site)
+    nameBtn.setBounds (614, 20, 230, 40);   // 1.1.55 : reprend la place du "i"
     nextBtn.setBounds (848, 20, 42, 40);
     saveBtn.setBounds (894, 20, 124, 40);
     undoBtn.setBounds (1024, 20, 40, 40);   // Annuler / Retablir (1.1.35)
@@ -1809,6 +1806,7 @@ void AxonePanel::runClickTest (juce::StringArray steps, juce::String log)
 // 1.1.48 : bulle de la fiche du son charge (clic ailleurs : elle se ferme)
 void AxonePanel::showPresetInfo()
 {
+    if (infoBtn == nullptr) return;   // 1.1.55 : bouton retire de l'en-tete
     auto bubble = std::make_unique<PresetInfoBubble> (proc);
     bubble->setLookAndFeel (&getLookAndFeel());
     juce::CallOutBox::launchAsynchronously (std::move (bubble), infoBtn->getScreenBounds(), nullptr);

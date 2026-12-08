@@ -333,7 +333,8 @@ namespace Params
 
     const juce::StringArray& filterTypeNames()
     {
-        static const juce::StringArray t { "LP 24", "LP 12", "HP 12", "BP 12", "NOTCH", "MOG", "FORMANT" };
+        static const juce::StringArray t { "LP 24", "LP 12", "HP 12", "BP 12", "NOTCH", "LADDER 24", "FORMANT",   // 1.1.55 : MOG -> LADDER 24
+                                           "LADDER 12", "DIODE 18", "SALLEN 35", "OTA 12", "STATE 12", "DIODE SK", "CMOS 12", "CASCADE 24", "OTA 24" };
         return t;
     }
 

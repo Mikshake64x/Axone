@@ -1,4 +1,5 @@
 #include "SynthEngine.h"
+#include "AnalogFilters.h"
 #if JUCE_INTEL
  #include <immintrin.h>
 #endif
@@ -570,7 +571,7 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
         gr = std::sin (ang) * juce::MathConstants<float>::sqrt2;
     };
 
-    // ---- filtres (SVF, MOG a echelle, formants) : reglages d'une voix
+    // ---- filtres (SVF, modeles analogiques, formants) : reglages d'une voix
     struct FiltRun
     {
         bool on = false; int type = 0;
@@ -590,15 +591,12 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
     };
     // coefficients d'un filtre a un echantillon : calcules une fois pour les 3 canaux
     // (1.1.52 : avant, tan / exp etaient refaits pour chaque canal, memes valeurs)
-    struct FiltCoef { float g = 0.0f, kf = 0.0f, k1 = 0.0f, k2 = 0.0f; };
+    struct FiltCoef { float g = 0.0f, kf = 0.0f, k1 = 0.0f, k2 = 0.0f; AFilt::Coef ac; };
     auto filterCoef = [&] (const FiltRun& fr, float cut, float res) noexcept
     {
         FiltCoef c;
-        if (fr.type == 5)
-        {
-            c.g = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * juce::jmin (cut, (float) sr * 0.3f) / (float) sr);
-            c.kf = res * 3.9f;
-        }
+        if (AFilt::isModel (fr.type))   // 1.1.55 : modeles analogiques (LADDER 24 remplace l'ancien MOG)
+            c.ac = AFilt::make (fr.type, cut, res, sr);
         else if (fr.type != 6)
         {
             c.g = std::tan (juce::MathConstants<float>::pi * cut / (float) sr);
@@ -610,17 +608,7 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
     auto filterSample = [&] (const FiltRun& fr, float x, float* s, const FiltCoef& fc) noexcept
     {
         if (fr.drv) x = std::tanh (x * fr.dg) / std::sqrt (fr.dg);
-        if (fr.type == 5)   // MOG : echelle 4 poles, saturee
-        {
-            const float g = fc.g;
-            const float kf = fc.kf;
-            const float in = std::tanh (x * 1.2f - kf * s[3]);
-            s[0] += g * (in - s[0]);
-            s[1] += g * (s[0] - s[1]);
-            s[2] += g * (s[1] - s[2]);
-            s[3] += g * (s[2] - s[3]);
-            return s[3] * (1.0f + kf * 0.35f) / 1.2f;
-        }
+        if (AFilt::isModel (fr.type)) return AFilt::process (fc.ac, x, s);   // 1.1.55 : modeles analogiques
         if (fr.type == 6)   // formants
         {
             float y = 0.0f, bp, lp;
