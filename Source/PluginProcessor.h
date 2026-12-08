@@ -205,6 +205,17 @@ public:
     ScopeHost scopeHost;    // oscilloscope GPU (code de Wavecheck)
     MerlinHost merlin { scopeHost };   // analyse des modules de Merlin Alpha (calcule seulement s'ils sont affiches)
     std::atomic<int> testChord { 0 };   // verification : accord tenu (variable AXONE_CHORD)
+
+    // diagnostic des craquements (variable AXONE_AUDIOPROF) : duree de chaque bloc audio,
+    // ecrite toutes les 2 s dans %TEMP%\axone_audio.txt. Sans la variable : rien.
+    struct BlockStat { float total, engine, fx, clip, rest, gap; int n, voices; };
+    static constexpr int kProf = 16384;
+    std::unique_ptr<BlockStat[]> prof;
+    std::atomic<juce::uint32> profW { 0 };
+    juce::uint32 profR = 0;
+    double profLastStart = 0.0;
+    std::unique_ptr<juce::TimedCallback> profTimer;
+    void writeAudioProfile();
     int scopeModule = 0;    // 0 oscilloscope, 1 Crystal 2, 2 Stereogramme, 3 Correlateur, 4 Spectrum, 5 Panorama LED, 6 Surface, 7 Vectorscope
 
 private:

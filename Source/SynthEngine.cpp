@@ -1,4 +1,7 @@
 #include "SynthEngine.h"
+#if JUCE_INTEL
+ #include <immintrin.h>
+#endif
 
 //==============================================================================
 void SynthEngine::Env::set (float aMs, float dMs, float s, float rMs, double rate) noexcept
@@ -327,6 +330,79 @@ namespace
             return s0 + lf * ((sa1 + ff * (sb1 - sa1)) - s0);
         }
     };
+
+    // 1.1.52 : 8 voix d'unisson lues d'un coup (AVX2). Les voix d'un paquet partagent la
+    // meme lecture (frames, bande limitee, bend, phase) : seule leur phase change. Chaque
+    // voie fait exactement les operations de TabRead::at, dans le meme ordre, sans FMA :
+    // les valeurs sont identiques au bit pres. Lit ph[0..7] (tableaux de kMaxUni + 1 cases :
+    // les voies au-dela du nombre de voix lisent des phases inutilisees, jamais ecrites).
+   #if JUCE_INTEL
+    #if JUCE_CLANG || JUCE_GCC
+     #define AXONE_AVX2 __attribute__ ((target ("avx2")))
+    #else
+     #define AXONE_AVX2
+    #endif
+    AXONE_AVX2 void tabAt8 (const TabRead& r, const double* ph, float* out) noexcept
+    {
+        const __m256 one = _mm256_set1_ps (1.0f);
+        __m256 x = _mm256_set_m128 (_mm256_cvtpd_ps (_mm256_loadu_pd (ph + 4)), _mm256_cvtpd_ps (_mm256_loadu_pd (ph)));
+        x = _mm256_add_ps (x, _mm256_set1_ps (r.phOff));
+        x = _mm256_sub_ps (x, _mm256_floor_ps (x));
+        if (r.bent) x = _mm256_div_ps (x, _mm256_add_ps (x, _mm256_mul_ps (_mm256_set1_ps (r.k), _mm256_sub_ps (one, x))));
+        const __m256 idx = _mm256_mul_ps (x, _mm256_set1_ps ((float) Wavetable::N));
+        const __m256i i0 = _mm256_min_epi32 (_mm256_cvttps_epi32 (idx), _mm256_set1_epi32 (Wavetable::N - 1));
+        const __m256 frc = _mm256_sub_ps (idx, _mm256_cvtepi32_ps (i0));
+        const __m256 ff = _mm256_set1_ps (r.ff);
+        __m256 g0 = _mm256_i32gather_ps (r.a0, i0, 4), g1 = _mm256_i32gather_ps (r.a0 + 1, i0, 4);
+        const __m256 sa0 = _mm256_add_ps (g0, _mm256_mul_ps (frc, _mm256_sub_ps (g1, g0)));
+        g0 = _mm256_i32gather_ps (r.b0, i0, 4); g1 = _mm256_i32gather_ps (r.b0 + 1, i0, 4);
+        const __m256 sb0 = _mm256_add_ps (g0, _mm256_mul_ps (frc, _mm256_sub_ps (g1, g0)));
+        const __m256 s0 = _mm256_add_ps (sa0, _mm256_mul_ps (ff, _mm256_sub_ps (sb0, sa0)));
+        if (r.lf < 0.001f) { _mm256_storeu_ps (out, s0); _mm256_zeroupper(); return; }
+        g0 = _mm256_i32gather_ps (r.a1, i0, 4); g1 = _mm256_i32gather_ps (r.a1 + 1, i0, 4);
+        const __m256 sa1 = _mm256_add_ps (g0, _mm256_mul_ps (frc, _mm256_sub_ps (g1, g0)));
+        g0 = _mm256_i32gather_ps (r.b1, i0, 4); g1 = _mm256_i32gather_ps (r.b1 + 1, i0, 4);
+        const __m256 sb1 = _mm256_add_ps (g0, _mm256_mul_ps (frc, _mm256_sub_ps (g1, g0)));
+        const __m256 s1 = _mm256_add_ps (sa1, _mm256_mul_ps (ff, _mm256_sub_ps (sb1, sa1)));
+        _mm256_storeu_ps (out, _mm256_add_ps (s0, _mm256_mul_ps (_mm256_set1_ps (r.lf), _mm256_sub_ps (s1, s0))));
+        _mm256_zeroupper();
+    }
+    // phases des voix d'unisson : + increment, -1 au tour (meme calcul que la boucle simple)
+    AXONE_AVX2 void advanceAvx (double* ph, const double* inc, int n) noexcept
+    {
+        const __m256d one = _mm256_set1_pd (1.0);
+        int j = 0;
+        for (; j + 4 <= n; j += 4)
+        {
+            __m256d p = _mm256_add_pd (_mm256_loadu_pd (ph + j), _mm256_loadu_pd (inc + j));
+            p = _mm256_sub_pd (p, _mm256_and_pd (_mm256_cmp_pd (p, one, _CMP_GE_OQ), one));   // p - 0 = p, au bit pres
+            _mm256_storeu_pd (ph + j, p);
+        }
+        _mm256_zeroupper();
+        for (; j < n; ++j) { ph[j] += inc[j]; if (ph[j] >= 1.0) ph[j] -= 1.0; }
+    }
+    // AXONE_NOAVX=1 : force le calcul voix par voix (verification)
+    const bool hasAvx2 = juce::SystemStats::hasAVX2() && juce::SystemStats::getEnvironmentVariable ("AXONE_NOAVX", {}).isEmpty();
+   #else
+    inline void advanceAvx (double*, const double*, int) noexcept {}
+    const bool hasAvx2 = false;
+    inline void tabAt8 (const TabRead&, const double*, float*) noexcept {}
+   #endif
+
+    inline void advanceUni (double* ph, const double* inc, int n) noexcept
+    {
+        if (hasAvx2 && n >= 4) advanceAvx (ph, inc, n);
+        else for (int j = 0; j < n; ++j) { ph[j] += inc[j]; if (ph[j] >= 1.0) ph[j] -= 1.0; }
+    }
+
+    // les nUni premieres voix lues dans out (paquets de 8 en AVX2, sinon voix par voix)
+    inline void tabAtUni (const TabRead& r, const double* ph, int nUni, float* out) noexcept
+    {
+        if (hasAvx2 && nUni >= 4)
+            for (int j = 0; j < nUni; j += 8) tabAt8 (r, ph + j, out + j);
+        else
+            for (int j = 0; j < nUni; ++j) out[j] = r.at (ph[j]);
+    }
 }
 
 static inline float lfoShapeValue (int shape, float x, float held) noexcept
@@ -512,13 +588,32 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
         s[1] = 2.0f * v2 - s[1];
         bp = v1; lp = v2;
     };
-    auto filterSample = [&] (const FiltRun& fr, float x, float* s, float cut, float res) noexcept
+    // coefficients d'un filtre a un echantillon : calcules une fois pour les 3 canaux
+    // (1.1.52 : avant, tan / exp etaient refaits pour chaque canal, memes valeurs)
+    struct FiltCoef { float g = 0.0f, kf = 0.0f, k1 = 0.0f, k2 = 0.0f; };
+    auto filterCoef = [&] (const FiltRun& fr, float cut, float res) noexcept
+    {
+        FiltCoef c;
+        if (fr.type == 5)
+        {
+            c.g = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * juce::jmin (cut, (float) sr * 0.3f) / (float) sr);
+            c.kf = res * 3.9f;
+        }
+        else if (fr.type != 6)
+        {
+            c.g = std::tan (juce::MathConstants<float>::pi * cut / (float) sr);
+            c.k2 = 2.0f - 1.96f * res;
+            c.k1 = fr.type == 0 ? 1.41f : c.k2;
+        }
+        return c;
+    };
+    auto filterSample = [&] (const FiltRun& fr, float x, float* s, const FiltCoef& fc) noexcept
     {
         if (fr.drv) x = std::tanh (x * fr.dg) / std::sqrt (fr.dg);
         if (fr.type == 5)   // MOG : echelle 4 poles, saturee
         {
-            const float g = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * juce::jmin (cut, (float) sr * 0.3f) / (float) sr);
-            const float kf = res * 3.9f;
+            const float g = fc.g;
+            const float kf = fc.kf;
             const float in = std::tanh (x * 1.2f - kf * s[3]);
             s[0] += g * (in - s[0]);
             s[1] += g * (s[0] - s[1]);
@@ -536,8 +631,8 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
             }
             return y;
         }
-        const float g = std::tan (juce::MathConstants<float>::pi * cut / (float) sr);
-        const float k2 = 2.0f - 1.96f * res, k1 = fr.type == 0 ? 1.41f : k2;
+        const float g = fc.g;
+        const float k2 = fc.k2, k1 = fc.k1;
         float bp, lp;
         svfStep (x, s, g, k2, bp, lp);
         float y;
@@ -798,15 +893,15 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
                     else
                     {
                         float uL = 0.0f, uR = 0.0f;
-                        for (int j = 0; j < r.nUni; ++j)
+                        float sv[kMaxUni + 8];
+                        tabAtUni (A, ph, r.nUni, sv);
+                        for (int j = 0; j < r.nUni; ++j)   // sommes dans l'ordre des voix (son identique)
                         {
-                            const float s = A.at (ph[j]);
-                            if (capThis) ring[(size_t) j * kUniRing + ui] = s;
-                            ph[j] += r.inc[j];
-                            if (ph[j] >= 1.0) ph[j] -= 1.0;
-                            uL += s * r.gl[j];
-                            uR += s * r.gr[j];
+                            uL += sv[j] * r.gl[j];
+                            uR += sv[j] * r.gr[j];
                         }
+                        advanceUni (ph, r.inc, r.nUni);
+                        if (capThis) for (int j = 0; j < r.nUni; ++j) ring[(size_t) j * kUniRing + ui] = sv[j];
                         wl = mix * uL + (1.0f - mix) * c;
                         wr = mix * uR + (1.0f - mix) * c;
                     }
@@ -831,16 +926,18 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
                     if (r.nUni > 1)
                     {
                         float uLA = 0.0f, uRA = 0.0f, uLB = 0.0f, uRB = 0.0f;
-                        for (int j = 0; j < r.nUni; ++j)
+                        float svA[kMaxUni + 8], svB[kMaxUni + 8];
+                        tabAtUni (A, ph, r.nUni, svA);
+                        tabAtUni (B, q, r.nUni, svB);
+                        for (int j = 0; j < r.nUni; ++j)   // sommes dans l'ordre des voix (son identique)
                         {
-                            const float sA = A.at (ph[j]), sB = B.at (q[j]);
-                            if (capThis) ring[(size_t) j * kUniRing + ui] = sA + mo * (sB - sA);
-                            ph[j] += r.inc[j];
-                            if (ph[j] >= 1.0) ph[j] -= 1.0;
-                            if (! r.same) { q[j] += r.inc2[j]; if (q[j] >= 1.0) q[j] -= 1.0; }
+                            const float sA = svA[j], sB = svB[j];
                             uLA += sA * r.gl[j]; uRA += sA * r.gr[j];
                             uLB += sB * r.gl[j]; uRB += sB * r.gr[j];
                         }
+                        advanceUni (ph, r.inc, r.nUni);
+                        if (! r.same) advanceUni (q, r.inc2, r.nUni);
+                        if (capThis) for (int j = 0; j < r.nUni; ++j) ring[(size_t) j * kUniRing + ui] = svA[j] + mo * (svB[j] - svA[j]);
                         aL = mix * uLA + (1.0f - mix) * cA; aR = mix * uRA + (1.0f - mix) * cA;
                         bL = mix * uLB + (1.0f - mix) * cB; bR = mix * uRB + (1.0f - mix) * cB;
                     }
@@ -906,11 +1003,14 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
 
             // patch : sources -> F1 / F2 / sortie, F1 -> F2 (ou F2 -> F1) ; un filtre coupe laisse passer
             float out[3];
+            FiltCoef fcf[2];
+            for (int fi = 0; fi < 2; ++fi)
+                if (fr[fi].on) fcf[fi] = filterCoef (fr[fi], fr[fi].cA + (fr[fi].cB - fr[fi].cA) * t, fr[fi].rA + (fr[fi].rB - fr[fi].rA) * t);
             for (int ch = 0; ch < 3; ++ch)
             {
                 auto runF = [&] (int fi, float x) noexcept
                 {
-                    return fr[fi].on ? filterSample (fr[fi], x, v.flt[fi].s[ch], fr[fi].cA + (fr[fi].cB - fr[fi].cA) * t, fr[fi].rA + (fr[fi].rB - fr[fi].rA) * t) : x;
+                    return fr[fi].on ? filterSample (fr[fi], x, v.flt[fi].s[ch], fcf[fi]) : x;
                 };
                 float x1, x2;
                 if (f2First) { x2 = runF (1, b[ch]); x1 = runF (0, a[ch] + x2 * f2f1); }

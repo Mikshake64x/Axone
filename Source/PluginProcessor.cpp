@@ -16,6 +16,59 @@ AxoneProcessor::AxoneProcessor()
     loadPrefs();
     loadInitPreset();   // 1.1.35 : une nouvelle instance part du son Init (l'hote remet ensuite son etat s'il en a un)
     linkFollower = std::make_unique<LinkFollower> (*this);
+
+    if (juce::SystemStats::getEnvironmentVariable ("AXONE_AUDIOPROF", {}).isNotEmpty())
+    {
+        prof.reset (new BlockStat[(size_t) kProf]);
+        juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("axone_audio.txt").deleteFile();
+        profTimer = std::make_unique<juce::TimedCallback> ([this] { writeAudioProfile(); });
+        profTimer->startTimer (2000);
+    }
+}
+
+// diagnostic AXONE_AUDIOPROF : resume des blocs des 2 dernieres secondes
+void AxoneProcessor::writeAudioProfile()
+{
+    const auto w = profW.load (std::memory_order_acquire);
+    if (w - profR > (juce::uint32) kProf) profR = w - (juce::uint32) kProf;
+    const int count = (int) (w - profR);
+    if (count <= 0) return;
+    std::vector<BlockStat> v ((size_t) count);
+    for (int i = 0; i < count; ++i) v[(size_t) i] = prof[(size_t) ((profR + (juce::uint32) i) % (juce::uint32) kProf)];
+    profR = w;
+
+    const double sr = juce::jmax (1.0, rate.load());
+    int over50 = 0, over100 = 0, late = 0, maxN = 0, minN = 1 << 30;
+    double sum = 0.0, sumBudget = 0.0, worstRatio = 0.0, worstGap = 0.0;
+    BlockStat worst {};
+    std::vector<float> ratios;
+    for (auto& b : v)
+    {
+        const double budget = b.n * 1000.0 / sr;
+        const double r = b.total / juce::jmax (1.0e-6, budget);
+        ratios.push_back ((float) r);
+        sum += b.total; sumBudget += budget;
+        if (r > 0.5) ++over50;
+        if (r > 1.0) ++over100;
+        if (b.gap > 2.0 * budget) ++late;
+        worstGap = juce::jmax (worstGap, b.gap / juce::jmax (1.0e-6, budget));
+        if (r > worstRatio) { worstRatio = r; worst = b; }
+        maxN = juce::jmax (maxN, b.n); minN = juce::jmin (minN, b.n);
+    }
+    std::sort (ratios.begin(), ratios.end());
+    const float p99 = ratios[(size_t) juce::jmin ((int) ratios.size() - 1, (int) (ratios.size() * 0.99))];
+    juce::String line;
+    line << juce::Time::getCurrentTime().toString (false, true, true, true)
+         << " | " << count << " blocs de " << minN << ".." << maxN << " ech. a " << (int) sr << " Hz"
+         << " | moyenne " << juce::String (100.0 * sum / juce::jmax (1.0e-6, sumBudget), 1) << " %"
+         << " | p99 " << juce::String (100.0 * p99, 1) << " %"
+         << " | pire " << juce::String (100.0 * worstRatio, 1) << " % (moteur " << juce::String (worst.engine, 3)
+         << " ms, fx " << juce::String (worst.fx, 3) << ", clip " << juce::String (worst.clip, 3)
+         << ", reste " << juce::String (worst.rest, 3) << ", " << worst.voices << " voix)"
+         << " | >50 % : " << over50 << " | >100 % : " << over100
+         << " | appels en retard (>2 blocs) : " << late << ", pire ecart " << juce::String (worstGap, 1) << " blocs"
+         << juce::newLine;
+    juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("axone_audio.txt").appendText (line);
 }
 
 //==============================================================================
@@ -427,6 +480,8 @@ void AxoneProcessor::softClip (juce::AudioBuffer<float>& buffer)
 void AxoneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
+    const double tp0 = prof != nullptr ? juce::Time::getMillisecondCounterHiRes() : 0.0;
+    double tp1 = 0.0, tp2 = 0.0, tp3 = 0.0;
 
     for (const auto meta : midi)
     {
@@ -437,18 +492,22 @@ void AxoneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     }
 
     engine.tuneA4.store (tuneA4);
-    if (testChord.load() == 1)   // verification seulement (AXONE_CHORD) : un accord tenu
+    if (const int tc = testChord.load(); tc == 1 || tc == 8)   // verification seulement (AXONE_CHORD) : un accord tenu (4 ou 8 notes)
     {
-        for (int nn : { 48, 55, 60, 64 }) midi.addEvent (juce::MidiMessage::noteOn (1, nn, 0.8f), 0);
+        static const int chord8[] { 48, 55, 60, 64, 67, 71, 74, 79 };
+        for (int k = 0; k < (tc == 8 ? 8 : 4); ++k) midi.addEvent (juce::MidiMessage::noteOn (1, chord8[k], 0.8f), 0);
         testChord = 2;
     }
     // Lot 3 (audit) : position de l'hote lue une seule fois par bloc (avant : moteur + processeur)
     juce::Optional<juce::AudioPlayHead::PositionInfo> hostPos;
     if (auto* ph = getPlayHead()) hostPos = ph->getPosition();
     engine.render (buffer, midi, hostPos.hasValue() ? &*hostPos : nullptr);
+    if (prof != nullptr) tp1 = juce::Time::getMillisecondCounterHiRes();
     if (buffer.getNumChannels() >= 2)   // multi-effet, dans l'ordre des cases
         fx.process (buffer.getWritePointer (0), buffer.getWritePointer (1), buffer.getNumSamples(), hostBpm.load());
+    if (prof != nullptr) tp2 = juce::Time::getMillisecondCounterHiRes();
     softClip (buffer);
+    if (prof != nullptr) tp3 = juce::Time::getMillisecondCounterHiRes();
     if (hostPos.hasValue())   // meme moment qu'avant : le multi-effet de ce bloc a lu le tempo du bloc precedent
     {
         if (auto b = hostPos->getBpm()) hostBpm.store (*b);
@@ -477,6 +536,15 @@ void AxoneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     {
         scopeHost.push (L, R, n);
         merlin.process (L, R, n);
+    }
+    if (prof != nullptr)
+    {
+        const double tp4 = juce::Time::getMillisecondCounterHiRes();
+        const auto pw = profW.load (std::memory_order_relaxed);
+        prof[(size_t) (pw % (juce::uint32) kProf)] = { (float) (tp4 - tp0), (float) (tp1 - tp0), (float) (tp2 - tp1), (float) (tp3 - tp2), (float) (tp4 - tp3),
+                                                       (float) (profLastStart > 0.0 ? tp0 - profLastStart : 0.0), n, engine.activeVoices.load() };
+        profLastStart = tp0;
+        profW.store (pw + 1, std::memory_order_release);
     }
 }
 

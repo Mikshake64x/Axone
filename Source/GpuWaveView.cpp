@@ -201,18 +201,20 @@ void GpuWaveView::uiTick()
     pos2A  = live ? en.dispPos2[osc].load()  : en.previewTable (osc, 0, 1);
     bendA  = live ? en.dispBend[osc].load()  : en.previewTable (osc, 1, 0);
     bend2A = live ? en.dispBend2[osc].load() : en.previewTable (osc, 1, 1);
-    // l'ecran montre l'onglet ouvert (Table 1 ou Table 2) ; quand le MORPH bouge (fader,
-    // automation, modulation), il montre le vrai melange, puis revient a l'onglet 0,7 s apres
+    // MORPH entre 0 et 100 % : l'ecran montre le vrai melange, tout le temps (1.1.51 : avant,
+    // il revenait a l'onglet 0,7 s apres le dernier mouvement, meme a 60 %). A 0 % ou 100 %,
+    // il montre l'onglet ouvert (Table 1 ou Table 2), sauf pendant que le MORPH bouge.
     const float morph = juce::jlimit (0.0f, 1.0f, live ? proc.engine.dispMorph[osc].load() : proc.engine.previewValue (tMorph[osc]));
     const double now = juce::Time::getMillisecondCounterHiRes();
     if (lastMorph < 0.0f) lastMorph = morph;
     if (std::abs (morph - lastMorph) > 0.002f) { lastMorph = morph; morphMovedMs = now; }
-    const bool showMix = now - morphMovedMs < 700.0;
+    const bool between = morph > 0.005f && morph < 0.995f;
+    const bool showMix = between || now - morphMovedMs < 700.0;
     const float target = showMix ? morph : (float) tab;
     mixShown += (target - mixShown) * 0.35f;   // passage en douceur
     if (std::abs (target - mixShown) < 0.002f) mixShown = target;
     mixA = mixShown;
-    const int pct = showMix ? juce::roundToInt (morph * 100.0f) : -1;
+    const int pct = now - morphMovedMs < 700.0 ? juce::roundToInt (morph * 100.0f) : -1;   // le % seulement pendant le mouvement
     if (pct != shownMorph) { shownMorph = pct; repaint(); }
 }
 

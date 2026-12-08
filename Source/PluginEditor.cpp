@@ -66,7 +66,7 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
         const auto sm = juce::SystemStats::getEnvironmentVariable ("AXONE_SCOPEMOD", {});
         if (sm.isNotEmpty())
             juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<AxonePanel> (this), n = sm.getIntValue()] { if (safe != nullptr) safe->setScopeModule (n); });
-        if (juce::SystemStats::getEnvironmentVariable ("AXONE_CHORD", {}).isNotEmpty()) proc.testChord = 1;
+        if (juce::SystemStats::getEnvironmentVariable ("AXONE_CHORD", {}).isNotEmpty()) proc.testChord = juce::SystemStats::getEnvironmentVariable ("AXONE_CHORD", {}) == "8" ? 8 : 1;   // 8 : accord de 8 notes
     }
     {   // mesures de processeur : AXONE_TEST="nogl" / "notimer"
         const auto test = juce::SystemStats::getEnvironmentVariable ("AXONE_TEST", {});
