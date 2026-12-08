@@ -384,9 +384,9 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
         auto& u = filt[f];
         const juce::String pre = f == 0 ? "f_" : "f2_";
         addToggle (u.on, pre + "on");
-        u.type.addItemList (Params::filterTypeNames(), 1);
+        for (int ti : Params::filterTypeMenuOrder()) u.type.addItem (Params::filterTypeNames()[ti], ti + 1);   // 1.1.56 : ordre du menu
         addAndMakeVisible (u.type);
-        u.typeAtt = std::make_unique<ComboAtt> (proc.apvts, pre + "type", u.type);
+        u.typeAtt = std::make_unique<ChoiceIdAttachment> (*proc.apvts.getParameter (pre + "type"), u.type);
         u.view = std::make_unique<FilterView> (proc, pre);
         addAndMakeVisible (*u.view);
         u.knobs = { addKnob (pre + "cut", "COUPURE", 52), addKnob (pre + "res", U8 ("R\xc3\x89SO."), 52), addKnob (pre + "drive", "DRIVE", 52),

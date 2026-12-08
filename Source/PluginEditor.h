@@ -95,6 +95,19 @@ private:
     using ButtonAtt = juce::AudioProcessorValueTreeState::ButtonAttachment;
     using SliderAtt = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ComboAtt  = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
+    // 1.1.56 : liste dont l'ordre d'affichage differe de l'index du parametre (id d'item = index + 1)
+    struct ChoiceIdAttachment
+    {
+        ChoiceIdAttachment (juce::RangedAudioParameter& p, juce::ComboBox& b)
+            : box (b), att (p, [this] (float v) { box.setSelectedId (juce::roundToInt (v) + 1, juce::dontSendNotification); })
+        {
+            box.onChange = [this] { const int id = box.getSelectedId(); if (id > 0) att.setValueAsCompleteGesture ((float) (id - 1)); };
+            att.sendInitialUpdate();
+        }
+        ~ChoiceIdAttachment() { box.onChange = nullptr; }
+        juce::ComboBox& box;
+        juce::ParameterAttachment att;
+    };
 
     void timerCallback() override;
     // y d'une molette de taille knob pour que disque + nom + valeur soient centres entre top et bottom
@@ -241,7 +254,7 @@ private:
     {
         juce::TextButton on { "ON" };
         juce::ComboBox type;
-        std::unique_ptr<ComboAtt> typeAtt;
+        std::unique_ptr<ChoiceIdAttachment> typeAtt;   // 1.1.56 : menu trie (id = index du type + 1)
         std::unique_ptr<FilterView> view;
         std::vector<ModKnob*> knobs;
     };

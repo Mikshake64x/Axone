@@ -20,6 +20,7 @@ namespace Params
     // sources de modulation : ENV 1..3, LFO 1..3, macros 1..8
     constexpr int kNumSources = kNumEnvs + kNumLfos + kNumMacros;
     const juce::StringArray& filterTypeNames();
+    const std::vector<int>& filterTypeMenuOrder();   // 1.1.56 : ordre du menu (index des types)
     juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
     // Cibles modulables (ordre fixe : l'indice sert dans la matrice).

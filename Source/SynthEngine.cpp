@@ -595,8 +595,13 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
     auto filterCoef = [&] (const FiltRun& fr, float cut, float res) noexcept
     {
         FiltCoef c;
-        if (AFilt::isModel (fr.type))   // 1.1.55 : modeles analogiques (LADDER 24 remplace l'ancien MOG)
+        if (AFilt::isModel (fr.type))   // 1.1.55 : modeles analogiques
             c.ac = AFilt::make (fr.type, cut, res, sr);
+        else if (fr.type == 5)          // MOG (ancien filtre, garde tel quel en 1.1.56)
+        {
+            c.g = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * juce::jmin (cut, (float) sr * 0.3f) / (float) sr);
+            c.kf = res * 3.9f;
+        }
         else if (fr.type != 6)
         {
             c.g = std::tan (juce::MathConstants<float>::pi * cut / (float) sr);
@@ -609,6 +614,17 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
     {
         if (fr.drv) x = std::tanh (x * fr.dg) / std::sqrt (fr.dg);
         if (AFilt::isModel (fr.type)) return AFilt::process (fc.ac, x, s);   // 1.1.55 : modeles analogiques
+        if (fr.type == 5)   // MOG : echelle 4 poles, saturee
+        {
+            const float g = fc.g;
+            const float kf = fc.kf;
+            const float in = std::tanh (x * 1.2f - kf * s[3]);
+            s[0] += g * (in - s[0]);
+            s[1] += g * (s[0] - s[1]);
+            s[2] += g * (s[1] - s[2]);
+            s[3] += g * (s[2] - s[3]);
+            return s[3] * (1.0f + kf * 0.35f) / 1.2f;
+        }
         if (fr.type == 6)   // formants
         {
             float y = 0.0f, bp, lp;

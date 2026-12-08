@@ -1095,6 +1095,12 @@ void FilterView::paint (juce::Graphics& g)
         std::complex<float> hval;
         if (AFilt::isModel (type))   // 1.1.55 : modeles analogiques (reponse en petits signaux)
             hval = AFilt::response (type, s, res);
+        else if (type == 5)   // MOG : 4 poles avec contre-reaction
+        {
+            const float kf = res * 3.9f;
+            const auto one = std::complex<float> (1.0f, 0.0f) + s;
+            hval = (1.0f + kf * 0.35f) / (one * one * one * one + kf);
+        }
         else if (type == 6)   // formants
         {
             static const float V[5][3] { { 730, 1090, 2440 }, { 530, 1840, 2480 }, { 270, 2290, 3010 }, { 570, 840, 2410 }, { 300, 870, 2240 } };

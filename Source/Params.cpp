@@ -333,9 +333,26 @@ namespace Params
 
     const juce::StringArray& filterTypeNames()
     {
-        static const juce::StringArray t { "LP 24", "LP 12", "HP 12", "BP 12", "NOTCH", "LADDER 24", "FORMANT",   // 1.1.55 : MOG -> LADDER 24
-                                           "LADDER 12", "DIODE 18", "SALLEN 35", "OTA 12", "STATE 12", "DIODE SK", "CMOS 12", "CASCADE 24", "OTA 24" };
+        // l'index est la valeur enregistree dans les sons : on n'ajoute qu'a la fin, on ne deplace rien
+        static const juce::StringArray t { "LP 24", "LP 12", "HP 12", "BP 12", "NOTCH", "MOG", "FORMANT",   // 1.1.55 : modeles analogiques a la suite
+                                           "MOG 12", "DIODE 18", "SALLEN 35", "OTA 12", "STATE 12", "DIODE SK", "CMOS 12", "CASCADE 24", "OTA 24",
+                                           "MOG 24" };   // 1.1.56 : MOG garde sa place et son son ; le ladder 4 poles est a la fin
         return t;
+    }
+
+    // 1.1.56 : ordre du menu : LP 24, LP 12, HP 12, BP 12 en tete, puis tous les autres par ordre alphabetique
+    const std::vector<int>& filterTypeMenuOrder()
+    {
+        static const std::vector<int> o = []
+        {
+            const auto& n = filterTypeNames();
+            std::vector<int> v { 0, 1, 2, 3 }, rest;
+            for (int i = 4; i < n.size(); ++i) rest.push_back (i);
+            std::sort (rest.begin(), rest.end(), [&n] (int a, int b) { return n[a].compareNatural (n[b]) < 0; });
+            v.insert (v.end(), rest.begin(), rest.end());
+            return v;
+        }();
+        return o;
     }
 
     // Tout ce qui se tourne est modulable (ENV, LFO, macros) : pas les

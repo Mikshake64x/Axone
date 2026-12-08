@@ -7,8 +7,9 @@
 // l'appareil de reference (pente, point de saturation, forme et plafond de la
 // resonance), sans reglages extremes : la resonance s'arrete la ou l'original
 // s'arrete. Noms techniques (pas de marques) :
-//   LADDER 24  echelle a transistors 4 poles (minimoog)       : auto-oscillation en butee, graves qui baissent un peu
-//   LADDER 12  la meme echelle, sortie au 2e pole              : plus ouvert
+//   MOG 24     echelle a transistors 4 poles (minimoog)       : auto-oscillation en butee, graves qui baissent un peu
+//   MOG 12     la meme echelle, sortie au 2e pole              : plus ouvert
+//   (MOG, index 5 : l'ancien filtre du moteur, garde tel quel pour les sons existants)
 //   DIODE 18   echelle a diodes couplee (TB-303)               : 18 dB/oct autour de la coupure, resonance pincee, s'arrete avant l'auto-oscillation
 //   SALLEN 35  Sallen-Key a contre-reaction (Korg 35, MS-20)   : 12 dB, resonance qui crie, sature dans la boucle
 //   OTA 12     Sallen-Key a OTA (MS-20 recent)                 : 12 dB, sature aussi a l'entree, plus mordant
@@ -25,10 +26,12 @@
 //==============================================================================
 namespace AFilt
 {
-enum Type { LP24 = 0, LP12, HP12, BP12, NOTCH, LADDER24, FORMANT, LADDER12, DIODE18, SALLEN35, OTA12,
-            STATE12, DIODESK, CMOS12, CASCADE24, OTA24, kNumTypes };
+// 1.1.56 : MOG (index 5) reste l'ancien filtre du moteur (les sons qui l'utilisent ne changent pas),
+// LADDER 24 est ajoute a la fin.
+enum Type { LP24 = 0, LP12, HP12, BP12, NOTCH, MOG, FORMANT, LADDER12, DIODE18, SALLEN35, OTA12,
+            STATE12, DIODESK, CMOS12, CASCADE24, OTA24, LADDER24, kNumTypes };
 
-inline bool isModel (int t) noexcept { return t == LADDER24 || (t >= LADDER12 && t < kNumTypes); }
+inline bool isModel (int t) noexcept { return t >= LADDER12 && t < kNumTypes; }
 
 // tanh rapide (approximation rationnelle, exacte a 0 et plafonnee a +-1)
 inline float ftanh (float x) noexcept
