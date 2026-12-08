@@ -24,6 +24,7 @@ LineView::LineView (AxoneProcessor& p) : GpuModuleBase (p.scopeHost), proc (p)
     frame.useTheme();
     addAndMakeVisible (frame);
     setGraphics (4, true, 60);
+    setCompositeAsImage (true);   // 1.1.59 : pose dans la fenetre d'effet, par-dessus les commandes du synthe
 }
 
 LineView::~LineView() { detachGL(); }
@@ -208,6 +209,7 @@ juce::int64 ChorusView::paramSig()
 
 void ChorusView::paint (juce::Graphics& g)
 {
+    paintGlImage (g);   // 1.1.59 : ecran pose dans la fenetre d'effet (mode image)
     const auto a = chorusArea ((float) getWidth(), (float) getHeight());
     g.setFont (Soft::mono (10.5f));
     g.setColour (Soft::muted);
@@ -266,6 +268,7 @@ juce::int64 TailView::paramSig() { return pvf (proc, id == Fx::DELAY ? "dl_on" :
 
 void TailView::paint (juce::Graphics& g)
 {
+    paintGlImage (g);   // 1.1.59 : ecran pose dans la fenetre d'effet (mode image)
     const auto a = tailArea ((float) getWidth(), (float) getHeight());
     g.setFont (Soft::font (11.0f, true));
     g.setColour (Soft::muted);

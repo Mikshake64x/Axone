@@ -29,7 +29,9 @@ namespace UiSize { constexpr int kW = 1902, kH = 1100, kInner = 1760, kOx = 142;
 class ThemeFade : public juce::Component, private juce::Timer
 {
 public:
-    ThemeFade() { setOpaque (true); setInterceptsMouseClicks (false, false); }
+    // 1.1.59 : l'interface dessous est deja dans son nouvel etat (ecrans OpenGL en direct compris) ;
+    // seule l'image d'avant s'efface par-dessus. "to" ne sert plus.
+    ThemeFade() { setOpaque (false); setInterceptsMouseClicks (false, false); }
     juce::Image from, to;
     std::function<void (float)> onStep;
     std::function<void()> onDone;
@@ -39,19 +41,21 @@ public:
     {
         const auto b = getLocalBounds().toFloat();
         const float p = g.getInternalContext().getPhysicalPixelScaleFactor();
-        const bool exact = std::abs ((float) to.getWidth() - b.getWidth() * p) < 2.0f;
-        if (exact)
+        const bool exact = std::abs ((float) from.getWidth() - b.getWidth() * p) < 2.0f;
+        if (mix < 1.0f && from.isValid())
         {
-            // pixel pour pixel : pas de reechantillonnage, les textes restent nets
-            g.addTransform (juce::AffineTransform::scale (1.0f / p));
-            g.drawImageAt (to, 0, 0);
-            if (mix < 1.0f) { g.setOpacity (1.0f - mix); g.drawImageAt (from, 0, 0); }
-        }
-        else
-        {
-            g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
-            g.drawImage (to, b);
-            if (mix < 1.0f) { g.setOpacity (1.0f - mix); g.drawImage (from, b); }
+            g.setOpacity (1.0f - mix);
+            if (exact)
+            {
+                // pixel pour pixel : pas de reechantillonnage, les textes restent nets
+                g.addTransform (juce::AffineTransform::scale (1.0f / p));
+                g.drawImageAt (from, 0, 0);
+            }
+            else
+            {
+                g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+                g.drawImage (from, b);
+            }
         }
         // les ecrans OpenGL suivent ce qui est vraiment affiche (sinon ils arrivent avant le reste)
         if (onStep && mix != shownMix) { shownMix = mix; onStep (mix); }
@@ -206,6 +210,8 @@ private:
     static constexpr int kPark = 30000;
     bool tablesParked = false;
     void parkTables (bool park);
+    // 1.1.59 : image du panneau pour un fondu, avec la derniere image de chaque ecran OpenGL a sa place
+    juce::Image fadeSnapshot (float scale);
     void applyRoute (int item);
     void syncRoute();
     bool patchOpen() const { return patch != nullptr && patch->isVisible(); }
@@ -367,7 +373,7 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AxonePanel)
 };
 
-class AxoneEditor : public juce::AudioProcessorEditor
+class AxoneEditor : public juce::AudioProcessorEditor, public GlCompositor::Owner
 {
 public:
     explicit AxoneEditor (AxoneProcessor&);
@@ -387,6 +393,10 @@ private:
     float fixedScale() const;   // Options > Taille
     AxoneProcessor& proc;
     SoftLook look;
+    // 1.1.59 : une seule surface OpenGL pour toute la fenetre (declaree avant le panneau :
+    // detruite apres lui, ses ecrans s'en detachent d'abord)
+    std::unique_ptr<GlCompositor> glComp;
+    GlCompositor* glCompositor() override { return glComp.get(); }
     AxonePanel panel;
     void applySize (float scale);
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AxoneEditor)

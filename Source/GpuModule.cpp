@@ -78,15 +78,8 @@ private:
 GpuModuleBase::GpuModuleBase(ScopeHost& p) : processor(p)
 {
     setOpaque(false);
-    applyPixelFormat();
-    context.setPreferredVersion({ 3, 2 });        // profil core 3.2
-    context.setComponentPaintingEnabled(true);    // calque 2D composé par-dessus
-    // Pas de rendu continu : sur certains pilotes (NVIDIA), le thread GL
-    // attend la synchro écran en tournant à vide (~1 cœur). Les images sont
-    // déclenchées par le fil de cadence (V-Sync) ou par le timer si la V-Sync
-    // est coupée, et SwapBuffers ne bloque plus.
-    context.setContinuousRepainting(false);
-    context.setRenderer(this);
+    // 1.1.59 : plus de contexte propre ; l'ecran se rattache a la surface commune de l'editeur
+    // (GlCompositor) quand il y arrive (parentHierarchyChanged)
     pacer=GpuFramePacer::acquire(nullptr);   // écran inconnu tant que la fenêtre n'existe pas
     pacer->add(this);
     // l'attache se fait à l'arrivée dans l'éditeur (parentHierarchyChanged),
@@ -98,7 +91,7 @@ GpuModuleBase::~GpuModuleBase()
 {
     if(pacer!=nullptr) pacer->remove(this);
     stopTimer();
-    context.detach();   // déjà fait par detachGL() dans la classe dérivée
+    if(comp!=nullptr){ comp->remove(this); comp=nullptr; }   // déjà fait par detachGL() dans la classe dérivée
 }
 
 void GpuModuleBase::detachGL()
@@ -106,15 +99,31 @@ void GpuModuleBase::detachGL()
     stopTimer();
     quiescePacer();
     if(pacer!=nullptr) pacer->remove(this);   // plus aucun appel du fil de cadence
-    context.detach();
+    if(comp!=nullptr){ comp->remove(this); comp=nullptr; }   // closingGL() appele tant que la classe derivee existe
 }
 
-void GpuModuleBase::applyPixelFormat()
+void GpuModuleBase::applyPixelFormat() {}   // 1.1.59 : l'anticrenelage est celui de la texture de l'ecran (compositeur)
+
+void GpuModuleBase::requestFrame()
 {
-    juce::OpenGLPixelFormat pf;
-    pf.multisamplingLevel=(juce::uint8)msaa;
-    context.setPixelFormat(pf);
-    context.setMultisamplingEnabled(msaa>0);
+    frameWanted=true;
+    if(auto* c=comp) c->requestFrame();
+}
+
+void GpuModuleBase::updateGlArea()
+{
+    juce::Rectangle<float> a;
+    bool show=false;
+    juce::Component* owner=nullptr;
+    for(auto* c=getParentComponent(); c!=nullptr; c=c->getParentComponent())
+        if(dynamic_cast<GlCompositor::Owner*>(c)!=nullptr) owner=c;
+    if(owner!=nullptr){
+        a=owner->getLocalArea(this, getLocalBounds().toFloat());
+        show=isShowing();
+    }
+    const juce::SpinLock::ScopedLockType sl(areaLock);
+    if(a!=glArea || show!=glShowing){ glArea=a; glShowing=show; frameWanted=true; }
+    glLogicalW=(float)juce::jmax(1, getWidth());
 }
 
 void GpuModuleBase::setGraphics(int msaaSamples, bool vsync, int fps)
@@ -129,12 +138,9 @@ void GpuModuleBase::setGraphics(int msaaSamples, bool vsync, int fps)
     frameHzA=hz;
     if(pacingChanged) updateUiTimer();
     if(msaaSamples!=msaa){
-        // le format de pixels ne change qu'à la création du contexte
+        // 1.1.59 : la texture de l'ecran est refaite avec ce nombre d'echantillons
         msaa=msaaSamples;
-        const bool wasAttached=context.isAttached();
-        if(wasAttached){ quiescePacer(); context.detach(); }
-        applyPixelFormat();
-        if(wasAttached) context.attachTo(*this);
+        requestFrame();
         updateRenderActive();
     }
 }
@@ -147,14 +153,16 @@ juce::String GpuModuleBase::getRendererInfo()
 
 void GpuModuleBase::updateAttachment()
 {
-    // JUCE crée / libère lui-même la fenêtre GL selon la visibilité ; on ne
-    // détache que pour laisser passer un panneau de l'éditeur.
-    if(suspended || loadDeferred){
-        if(context.isAttached()){ quiescePacer(); context.detach(); repaint(); }
-    } else if(!context.isAttached() && getParentComponent()!=nullptr){
-        context.attachTo(*this);
+    // 1.1.59 : rattache a la surface commune de l'editeur (plus de fenetre GL propre).
+    // Suspendu = plus d'images (la derniere reste en place, un panneau peint par-dessus) ;
+    // on ne se detache plus pour laisser passer un panneau.
+    auto* c=loadDeferred ? nullptr : GlCompositor::find(this);
+    if(c!=comp){
+        if(comp!=nullptr){ quiescePacer(); comp->remove(this); comp=nullptr; }
+        if(c!=nullptr){ comp=c; comp->add(this); }
         repaint();
     }
+    updateGlArea();
     updateRenderActive();
 }
 
@@ -168,7 +176,7 @@ void GpuModuleBase::quiescePacer()
 
 void GpuModuleBase::updateRenderActive()
 {
-    renderActive = isVisible() && !suspended && context.isAttached();
+    renderActive = isVisible() && !suspended && comp!=nullptr;
 }
 
 void GpuModuleBase::updateUiTimer()
@@ -186,12 +194,13 @@ void GpuModuleBase::timerCallback()
     // le module est visible et attaché (spectrogramme figé jusqu'à ce qu'on le
     // touche). Le thread de messages ne détache jamais entre quiescePacer() et
     // detach(), donc le relever ici est sans risque.
-    if(!renderActive.load() && isVisible() && !suspended && context.isAttached()){
+    if(!renderActive.load() && isVisible() && !suspended && comp!=nullptr){
         updateRenderActive();
     }
+    updateGlArea();   // un parent a pu bouger (changement de taille de la fenetre)
     followMonitor();
     const bool vs=vsyncWanted.load();
-    if(!vs && context.isAttached() && wantsFrame()) context.triggerRepaint();
+    if(!vs && comp!=nullptr && wantsFrame()) requestFrame();
     if(vs || ++uiTickDiv>=juce::jmax(1, frameHz/30)){
         uiTickDiv=0;
         // le calque 2D (graduations) n'est repeint que sur demande : il doit
@@ -217,12 +226,12 @@ void GpuModuleBase::onFrameTick(double ts)
     // cadence >= écran : une image à chaque rafraîchissement. Avant la v1.81.57,
     // le pas fixe (16,667 ms) dérivait face à un écran à 60,0x Hz et sautait un
     // rafraîchissement toutes les ~10 s (micro-freeze).
-    if(period<=framePeriod*1.04){ nextFrameTs=ts; frameTickMs=ts*1000.0; if(wantsFrame()) context.triggerRepaint(); return; }
+    if(period<=framePeriod*1.04){ nextFrameTs=ts; frameTickMs=ts*1000.0; if(wantsFrame()) requestFrame(); return; }
     if(ts+framePeriod*0.5 < nextFrameTs) return;   // pas encore l'heure de la prochaine image
     // pas fixe ; recalage seulement après un vrai retard
     nextFrameTs = (ts-nextFrameTs > period*2.0 || nextFrameTs<=0.0) ? ts+period : nextFrameTs+period;
     frameTickMs=ts*1000.0;
-    if(wantsFrame()) context.triggerRepaint();
+    if(wantsFrame()) requestFrame();
 }
 
 // fenêtre passée sur un autre écran : le module change de fil de cadence
@@ -318,6 +327,7 @@ void GpuModuleBase::renderOpenGL()
 void GpuModuleBase::openGLContextClosing()
 {
     closingGL();
+    releaseComp();
     releaseVivid();
     vividProg.reset();
     if(vividVao){ glDeleteVertexArrays(1, &vividVao); vividVao=0; }
@@ -378,9 +388,300 @@ bool GpuModuleBase::ensureVividTargets(int w, int h)
     vividW=w; vividH=h; vividSamples=samples;
     return true;
 }
+//==============================================================================
+// 1.1.59 : texture hors ecran de l'ecran (son "ecran" vu de l'interieur), anticrenelee comme avant
+bool GpuModuleBase::ensureCompTarget(int w, int h)
+{
+    GLint maxSamples=0; glGetIntegerv(GL_MAX_SAMPLES, &maxSamples);
+    const int samples=juce::jlimit(0, juce::jmax(0, (int)maxSamples), msaa);
+    if(compFbo!=0 && w==compW && h==compH && samples==compSamples) return false;
+    releaseComp();
+    GLint prevFbo=0; glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
+    glGenTextures(1, &compTex);
+    glBindTexture(GL_TEXTURE_2D, compTex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glGenFramebuffers(1, &compFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, compFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, compTex, 0);
+    if(samples==0){   // sans anticrenelage : profondeur directement sur la cible
+        glGenRenderbuffers(1, &compDepth);
+        glBindRenderbuffer(GL_RENDERBUFFER, compDepth);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, w, h);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, compDepth);
+    }
+    bool ok=glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+    if(samples>0){
+        glGenRenderbuffers(1, &compMsColor);
+        glBindRenderbuffer(GL_RENDERBUFFER, compMsColor);
+        glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_RGBA8, w, h);
+        glGenRenderbuffers(1, &compMsDepth);
+        glBindRenderbuffer(GL_RENDERBUFFER, compMsDepth);
+        glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_DEPTH24_STENCIL8, w, h);
+        glGenFramebuffers(1, &compMsFbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, compMsFbo);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, compMsColor);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, compMsDepth);
+        ok=ok && glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+        if(!ok){   // carte sans multi-echantillonnage pour ce format : sans anticrenelage
+            glDeleteFramebuffers(1, &compMsFbo); compMsFbo=0;
+            glDeleteRenderbuffers(1, &compMsColor); compMsColor=0;
+            glDeleteRenderbuffers(1, &compMsDepth); compMsDepth=0;
+            ok=true;
+        }
+    }
+    glBindRenderbuffer(GL_RENDERBUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prevFbo);
+    compW=w; compH=h; compSamples=samples;
+    return true;
+}
+
+void GpuModuleBase::releaseComp()
+{
+    glImage = {};   // fil GL : la texture de l'image est liberee avec le contexte actif
+    if(compMsFbo)  { glDeleteFramebuffers(1, &compMsFbo); compMsFbo=0; }
+    if(compMsColor){ glDeleteRenderbuffers(1, &compMsColor); compMsColor=0; }
+    if(compMsDepth){ glDeleteRenderbuffers(1, &compMsDepth); compMsDepth=0; }
+    if(compDepth)  { glDeleteRenderbuffers(1, &compDepth); compDepth=0; }
+    if(compFbo)    { glDeleteFramebuffers(1, &compFbo); compFbo=0; }
+    if(compTex)    { glDeleteTextures(1, &compTex); compTex=0; }
+    compW=compH=0; compSamples=-1;
+}
+
+//==============================================================================
+// GlCompositor
+static const char* kBlitVS = R"(#version 150
+out vec2 p;
+void main(){ vec2 q=vec2(float((gl_VertexID<<1)&2), float(gl_VertexID&2)); p=q; gl_Position=vec4(q*2.0-1.0,0.0,1.0); }
+)";
+// la zone dessinee deborde d'un pixel tout autour : il reprend le bord de l'image (jamais de trou)
+static const char* kBlitFS = R"(#version 150
+in vec2 p; uniform sampler2D tex; uniform vec2 full; uniform vec2 inner; out vec4 o;
+void main(){ vec2 uv=(p*full-1.0)/inner; o=vec4(texture(tex,uv).rgb,1.0); }
+)";
+
+GlCompositor::GlCompositor (juce::Component& c) : owner (c)
+{
+    context.setPreferredVersion ({ 3, 2 });
+    context.setComponentPaintingEnabled (true);   // toute l'interface, posee sur les ecrans
+    context.setContinuousRepainting (false);      // images a la demande (fil de cadence des ecrans)
+    context.setMultisamplingEnabled (false);      // l'anticrenelage est dans la texture de chaque ecran
+    context.setRenderer (this);
+}
+
+GlCompositor::~GlCompositor() { detach(); }
+
+void GlCompositor::attach() { if (! context.isAttached()) context.attachTo (owner); }
+void GlCompositor::detach() { if (context.isAttached()) context.detach(); }   // openGLContextClosing libere tout
+
+GlCompositor* GlCompositor::find (juce::Component* c)
+{
+    for (auto* p = c; p != nullptr; p = p->getParentComponent())
+        if (auto* o = dynamic_cast<Owner*> (p)) return o->glCompositor();
+    return nullptr;
+}
+
+void GlCompositor::add (GpuModuleBase* m)
+{
+    const juce::ScopedLock sl (lock);
+    modules.addIfNotAlreadyThere (m);
+    m->frameWanted = true;
+    requestFrame();
+}
+
+void GlCompositor::remove (GpuModuleBase* m)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        if (! modules.contains (m)) return;
+        modules.removeFirstMatchingValue (m);
+    }
+    if (m->glInit && context.isAttached())
+        context.executeOnGLThread ([m] (juce::OpenGLContext&) { m->openGLContextClosing(); m->glInit = false; }, true);
+    m->glInit = false;
+    requestFrame();
+}
+
+void GlCompositor::requestFrame() { if (context.isAttached()) context.triggerRepaint(); }
+
+void GlCompositor::excludeHoles (juce::Graphics& g, juce::Component& painter)
+{
+    auto* c = find (&painter);
+    if (c == nullptr) return;
+    const juce::ScopedLock sl (c->lock);
+    for (auto* m : c->modules)
+        if (! m->asImage && painter.isParentOf (m) && m->isShowing())
+            g.excludeClipRegion (painter.getLocalArea (m, m->getLocalBounds()));
+}
+
+void GlCompositor::newOpenGLContextCreated()
+{
+    context.setSwapInterval (0);   // la cadence vient du fil de cadence des ecrans : SwapBuffers ne doit pas attendre
+    blitProg = std::make_unique<juce::OpenGLShaderProgram> (context);
+    if (! (blitProg->addVertexShader (kBlitVS) && blitProg->addFragmentShader (kBlitFS) && blitProg->link())) blitProg.reset();
+    glGenVertexArrays (1, &blitVao);
+}
+
+void GlCompositor::openGLContextClosing()
+{
+    const juce::ScopedLock sl (lock);
+    for (auto* m : modules)
+        if (m->glInit) { m->openGLContextClosing(); m->glInit = false; }
+    blitProg.reset();
+    if (blitVao) { glDeleteVertexArrays (1, &blitVao); blitVao = 0; }
+}
+
+void GlCompositor::renderOpenGL()
+{
+    GLint vp[4] { 0, 0, 0, 0 };
+    glGetIntegerv (GL_VIEWPORT, vp);
+    const int H = vp[3];
+    GLint target = 0;
+    glGetIntegerv (GL_FRAMEBUFFER_BINDING, &target);
+    const float sc = (float) context.getRenderingScale();
+    const juce::Colour bg (background.load());
+    glDisable (GL_SCISSOR_TEST);
+    glDisable (GL_DEPTH_TEST);
+    glClearColor (bg.getFloatRed(), bg.getFloatGreen(), bg.getFloatBlue(), 1.0f);
+    glClear (GL_COLOR_BUFFER_BIT);
+    const juce::ScopedLock sl (lock);
+    for (auto* m : modules)
+    {
+        juce::Rectangle<float> a;
+        float lw;
+        bool show;
+        {
+            const juce::SpinLock::ScopedLockType al (m->areaLock);
+            a = m->glArea; lw = m->glLogicalW; show = m->glShowing;
+        }
+        if (! show || a.getWidth() < 1.0f || a.getHeight() < 1.0f) continue;
+        const int x0 = juce::roundToInt (a.getX() * sc), y0 = juce::roundToInt (a.getY() * sc);
+        const int pw = juce::jmax (1, juce::roundToInt (a.getWidth() * sc)), ph = juce::jmax (1, juce::roundToInt (a.getHeight() * sc));
+        m->rScale = sc * a.getWidth() / juce::jmax (1.0f, lw);
+        if (! m->glInit) { m->newOpenGLContextCreated(); m->glInit = true; m->frameWanted = true; }
+        const bool fresh = m->ensureCompTarget (pw, ph);
+        bool drew = false;
+        if (fresh || m->frameWanted.exchange (false))
+        {
+            drew = true;
+            glBindFramebuffer (GL_FRAMEBUFFER, m->compMsFbo != 0 ? m->compMsFbo : m->compFbo);
+            glViewport (0, 0, pw, ph);
+            glDisable (GL_SCISSOR_TEST);
+            const juce::Colour pc = m->placeholderColour();
+            glClearColor (pc.getFloatRed(), pc.getFloatGreen(), pc.getFloatBlue(), 1.0f);
+            glClear (GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+            m->renderOpenGL();   // l'ecran dessine dans sa texture comme dans sa fenetre d'avant
+            if (m->compMsFbo != 0)
+            {
+                glBindFramebuffer (GL_READ_FRAMEBUFFER, m->compMsFbo);
+                glBindFramebuffer (GL_DRAW_FRAMEBUFFER, m->compFbo);
+                glDisable (GL_SCISSOR_TEST);
+                glBlitFramebuffer (0, 0, pw, ph, 0, 0, pw, ph, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            }
+        }
+        if (m->asImage)
+        {
+            // mode image : recopie dans une image JUCE (meme sens que le rendu), peinte par le paint() de l'ecran
+            if (drew)
+            {
+                if (! m->glImage.isValid() || m->glImage.getWidth() != pw || m->glImage.getHeight() != ph)
+                    m->glImage = juce::Image (juce::OpenGLImageType().create (juce::Image::ARGB, pw, ph, true));
+                if (auto* fb = juce::OpenGLImageType::getFrameBufferFrom (m->glImage))
+                {
+                    glBindFramebuffer (GL_READ_FRAMEBUFFER, m->compFbo);
+                    glBindFramebuffer (GL_DRAW_FRAMEBUFFER, fb->getFrameBufferID());
+                    glDisable (GL_SCISSOR_TEST);
+                    glBlitFramebuffer (0, 0, pw, ph, 0, 0, pw, ph, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+                }
+                juce::Component::SafePointer<juce::Component> sp (m);
+                juce::MessageManager::callAsync ([sp] { if (sp != nullptr) sp->repaint(); });
+            }
+            continue;
+        }
+        if (blitProg == nullptr || m->compTex == 0) continue;
+        glBindFramebuffer (GL_FRAMEBUFFER, (GLuint) target);
+        glViewport (x0 - 1, H - (y0 + ph) - 1, pw + 2, ph + 2);
+        glDisable (GL_SCISSOR_TEST);
+        glDisable (GL_DEPTH_TEST);
+        glDisable (GL_BLEND);
+        blitProg->use();
+        blitProg->setUniform ("tex", 0);
+        blitProg->setUniform ("full", (float) (pw + 2), (float) (ph + 2));
+        blitProg->setUniform ("inner", (float) pw, (float) ph);
+        glActiveTexture (GL_TEXTURE0);
+        glBindTexture (GL_TEXTURE_2D, m->compTex);
+        glBindVertexArray (blitVao);
+        glDrawArrays (GL_TRIANGLES, 0, 3);
+    }
+    // etat rendu a JUCE (composition de l'interface par-dessus)
+    glBindTexture (GL_TEXTURE_2D, 0);
+    glUseProgram (0);
+    glBindFramebuffer (GL_FRAMEBUFFER, (GLuint) target);
+    glViewport (vp[0], vp[1], vp[2], vp[3]);
+    glDisable (GL_SCISSOR_TEST);
+    glDisable (GL_DEPTH_TEST);
+    glEnable (GL_BLEND);
+    glBlendFunc (GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+}
+
+// derniere image d'un ecran, relue sur le fil GL (fondus : image d'avant complete)
+juce::Image GlCompositor::grab (GpuModuleBase* m)
+{
+    juce::Image img;
+    if (! context.isAttached() || ! m->glInit) return img;
+    context.executeOnGLThread ([m, &img] (juce::OpenGLContext&)
+    {
+        if (m->compFbo == 0 || m->compW <= 0 || m->compH <= 0) return;
+        const int w = m->compW, h = m->compH;
+        std::vector<juce::uint8> px ((size_t) w * (size_t) h * 4);
+        GLint prev = 0; glGetIntegerv (GL_FRAMEBUFFER_BINDING, &prev);
+        glBindFramebuffer (GL_FRAMEBUFFER, m->compFbo);
+        glPixelStorei (GL_PACK_ALIGNMENT, 1);
+        glReadPixels (0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+        glBindFramebuffer (GL_FRAMEBUFFER, (GLuint) prev);
+        juce::Image out (juce::Image::ARGB, w, h, false);
+        juce::Image::BitmapData bd (out, juce::Image::BitmapData::writeOnly);
+        for (int y = 0; y < h; ++y)
+        {
+            const juce::uint8* src = px.data() + (size_t) (h - 1 - y) * (size_t) w * 4;   // lignes de bas en haut
+            for (int x = 0; x < w; ++x)
+                bd.setPixelColour (x, y, juce::Colour (src[x * 4], src[x * 4 + 1], src[x * 4 + 2], (juce::uint8) 255));
+        }
+        img = out;
+    }, true);
+    return img;
+}
+
+void GlCompositor::fillHoles (juce::Image& img, juce::Component& painter, float scale)
+{
+    auto* c = find (&painter);
+    if (c == nullptr || ! img.isValid()) return;
+    juce::Array<GpuModuleBase*> list;
+    { const juce::ScopedLock sl (c->lock); list = c->modules; }
+    for (auto* m : list)
+    {
+        if (! painter.isParentOf (m) || ! m->isShowing()) continue;
+        auto shot = c->grab (m);
+        if (! shot.isValid()) continue;
+        const auto r = painter.getLocalArea (m, m->getLocalBounds()).toFloat() * scale;
+        // sous l'image du composant (son calque 2D garde sa transparence)
+        juce::Image under (juce::Image::ARGB, img.getWidth(), img.getHeight(), true);
+        {
+            juce::Graphics ug (under);
+            ug.drawImage (shot, r);
+            ug.drawImageAt (img, 0, 0);
+        }
+        img = under;
+    }
+}
+
 std::unique_ptr<juce::OpenGLShaderProgram> GpuModuleBase::compileProgram(const char* vs, const char* fs, const char* gs)
 {
-    auto prog=std::make_unique<juce::OpenGLShaderProgram>(context);
+    auto prog=std::make_unique<juce::OpenGLShaderProgram>(*juce::OpenGLContext::getCurrentContext());   // 1.1.59 : contexte commun
     if(prog->addVertexShader(vs)
        && (gs==nullptr || prog->addShader(gs, GL_GEOMETRY_SHADER))
        && prog->addFragmentShader(fs) && prog->link()) return prog;
@@ -431,12 +732,17 @@ void GpuModuleBase::applyVsync()
 {
     // la cadence est donnée par le fil de cadence / le timer : SwapBuffers ne doit
     // jamais attendre (attente active de certains pilotes)
-    if(vsyncApplied!=0){ context.setSwapInterval(0); vsyncApplied=0; }
+    vsyncApplied=0;   // 1.1.59 : le compositeur regle la synchro une fois pour toute la surface
 }
 
 //==============================================================================
 // Calque 2D
 //==============================================================================
+void GpuModuleBase::paintGlImage(juce::Graphics& g)
+{
+    if(asImage && glImage.isValid()) g.drawImage(glImage, getLocalBounds().toFloat());
+}
+
 void GpuModuleBase::paintScreenFrame(juce::Graphics& g)
 {
     // coins arrondis + bord du verre, identiques au calque du châssis (qui ne

@@ -1072,6 +1072,7 @@ public:
 
     void paint (juce::Graphics& g) override
     {
+        GlCompositor::excludeHoles (g, *this);   // 1.1.59 : ecrans OpenGL de la fenetre dessous
         g.fillAll (Soft::bg);
         const auto b = getLocalBounds().toFloat().reduced (4.0f);
         Soft::raised (g, b, 22.0f, 9);

@@ -633,7 +633,7 @@ void AxonePanel::startSplash (bool quick, std::function<void()> onFrozen)
     splash->snapshot = [this] (float sc)
     {
         splash->setVisible (false);
-        auto img = createComponentSnapshot (getLocalBounds(), true, sc);
+        auto img = fadeSnapshot (sc);   // 1.1.59 : ecrans OpenGL compris
         splash->setVisible (true);
         return img;
     };
@@ -755,7 +755,7 @@ void AxonePanel::startThemeFade (bool dark)
     if (fxOpen()) for (auto* v : fxWin->glViews()) fxGl.emplace_back (v);
     const auto glFrom = FxGl::Theme::current();
     juce::Image before;
-    if (canFade) before = createComponentSnapshot (getLocalBounds(), true, sc);
+    if (canFade) before = fadeSnapshot (sc);   // 1.1.59 : ecrans OpenGL compris
     applyThemeNow (dark);
     const auto thTo = GpuWaveView::current();
     const auto pTo = Soft::bg;
@@ -774,11 +774,9 @@ void AxonePanel::startThemeFade (bool dark)
         scope->setMinimalPanel (pTo);
         return;
     }
-    juce::Image after = createComponentSnapshot (getLocalBounds(), true, sc);
     for (auto* f : glFrames) f->fadeTo (pTo, shTo, liTo);
     themeFade = std::make_unique<ThemeFade>();
     themeFade->from = before;
-    themeFade->to = after;
     addAndMakeVisible (*themeFade);
     themeFade->setBounds (getLocalBounds());
     themeBtn.toFront (false);   // le bouton reste vivant au-dessus du fondu
@@ -1149,7 +1147,7 @@ void AxonePanel::resized()
         u.link.setBounds (in.getRight() - 96, in.getY() - 3, 99, 34);
         u.viewBtn.setBounds (u.link.getX() - 6 - 58, in.getY() - 3, 58, 34);
         u.table.setBounds (u.tab2.getRight() + 6, in.getY() + 1, u.viewBtn.getX() - 6 - (u.tab2.getRight() + 6), 26);
-        placeFixed (u.view.get(), juce::Rectangle<int> (in.getX(), in.getY() + 40, in.getWidth(), 140).translated (tablesParked ? -kPark : 0, 0));   // OpenGL : une seule fois, a sa place finale
+        placeFixed (u.view.get(), { in.getX(), in.getY() + 40, in.getWidth(), 140 });   // OpenGL : une seule fois, a sa place finale
         u.morph->setBounds (in.getX(), in.getY() + 186, in.getWidth(), u.morph->preferredHeight());
         const float step = (float) in.getWidth() / 8.0f;
         for (int k = 0; k < 8; ++k)
@@ -1384,6 +1382,8 @@ void AxonePanel::drawMain (juce::Graphics& g)
 
 void AxonePanel::paint (juce::Graphics& g)
 {
+    if (auto* c = GlCompositor::find (this)) c->background = Soft::bg.getARGB();
+    GlCompositor::excludeHoles (g, *this);   // 1.1.59 : trous a la place des ecrans OpenGL
     const float scale = juce::jmax (1.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
     if (! bgCache.isValid() || bgCache.getWidth() != juce::roundToInt ((float) kW * scale))
     {
@@ -2033,15 +2033,26 @@ void AxonePanel::openFx (int id)
     fxSlots->repaint();
 }
 
+// 1.1.59 : les ecrans restent a leur place (le panneau qui passe devant est peint par-dessus) ;
+// suspendus, ils ne calculent plus d'images et gardent la derniere
 void AxonePanel::parkTables (bool park)
 {
     for (auto& u : osc)
     {
         u.view->setSuspended (park);
         if (! u.view->isVisible()) u.view->setVisible (true);
-        if (park != tablesParked) u.view->setTopLeftPosition (u.view->getX() + (park ? -kPark : kPark), u.view->getY());
     }
     tablesParked = park;
+}
+
+juce::Image AxonePanel::fadeSnapshot (float sc)
+{
+    const bool op = isOpaque();
+    setOpaque (false);   // image avec transparence : trous a la place des ecrans
+    auto img = createComponentSnapshot (getLocalBounds(), true, sc);
+    setOpaque (op);
+    GlCompositor::fillHoles (img, *this, sc);
+    return img;
 }
 
 void AxonePanel::closeFx()
@@ -2066,36 +2077,18 @@ void AxonePanel::fadePatch (bool on)
     if (auto* peer = getPeer()) sc *= (float) peer->getPlatformScaleFactor();
     sc = juce::jmax (0.25f, sc);
     if (! isShowing() || getWidth() <= 0) { setPatchMode (on); return; }
-    juce::Image before = createComponentSnapshot (getLocalBounds(), true, sc);
+    // 1.1.59 : image d'avant (ecrans OpenGL compris) qui s'efface sur l'interface vivante
+    juce::Image before = fadeSnapshot (sc);
     setPatchMode (on);
-    parkTables (false);   // restent la pendant le fondu
-    juce::Image after = createComponentSnapshot (getLocalBounds(), true, sc);
-    // voile de chaque ecran : le morceau de l'image du PATCH a sa place (cables et modules en fondu)
-    const juce::Image& patchImg = on ? after : before;
-    std::array<juce::Image, 2> veils;
-    for (int o = 0; o < 2; ++o)
-    {
-        const auto r = (osc[o].view->getBounds().toFloat() * sc).getSmallestIntegerContainer().getIntersection (patchImg.getBounds());
-        veils[(size_t) o] = patchImg.getClippedImage (r);
-        osc[o].view->setVeil (on ? 0.0f : 1.0f, veils[(size_t) o]);
-    }
     themeFade = std::make_unique<ThemeFade>();
     themeFade->from = before;
-    themeFade->to = after;
     addAndMakeVisible (*themeFade);
     themeFade->setBounds (getLocalBounds());
     patchBtn.toFront (false);
     juce::Component::SafePointer<AxonePanel> safe (this);
-    themeFade->onStep = [safe, on, veils] (float e)
+    themeFade->onDone = [safe]
     {
         if (safe == nullptr) return;
-        for (int o = 0; o < 2; ++o) safe->osc[o].view->setVeil (on ? e : 1.0f - e, veils[(size_t) o]);
-    };
-    themeFade->onDone = [safe, on]
-    {
-        if (safe == nullptr) return;
-        for (auto& u : safe->osc) u.view->setVeil (0.0f, {});
-        if (on || safe->fxOpen()) safe->parkTables (true);
         juce::MessageManager::callAsync ([safe] { if (safe != nullptr) safe->themeFade.reset(); });
     };
     themeFade->start (300.0);
@@ -2137,6 +2130,7 @@ void AxonePanel::syncRoute()
 AxoneEditor::AxoneEditor (AxoneProcessor& p) : AudioProcessorEditor (&p), proc (p), panel (p)
 {
     setLookAndFeel (&look);
+    glComp = std::make_unique<GlCompositor> (*this);   // avant le panneau : ses ecrans s'y rattachent en arrivant
     addAndMakeVisible (panel);
     panel.setBounds (0, 0, kW, kH);
     panel.setOpaque (true);
@@ -2148,11 +2142,16 @@ AxoneEditor::AxoneEditor (AxoneProcessor& p) : AudioProcessorEditor (&p), proc (
     // la taille se choisit dans Options > Taille (200 a 50 %, 1.1.49)
     setResizable (false, false);
     applySize (fixedScale());
+    glComp->attach();
 }
 
 float AxoneEditor::fixedScale() const { return AxoneProcessor::kScale100 * (float) proc.windowPct / 100.0f; }
 
-AxoneEditor::~AxoneEditor() { setLookAndFeel (nullptr); }
+AxoneEditor::~AxoneEditor()
+{
+    if (glComp != nullptr) glComp->detach();   // libere les objets GL de tous les ecrans tant qu'ils existent
+    setLookAndFeel (nullptr);
+}
 
 int AxoneEditor::totalW() const { return kW + (proc.woodStyle > 0 ? 2 * kWood : 0); }
 int AxoneEditor::totalH() const { return kH + (proc.woodStyle > 0 ? 2 * kWood : 0); }
@@ -2199,6 +2198,7 @@ void AxoneEditor::loadWood()
 
 void AxoneEditor::paint (juce::Graphics& g)
 {
+    GlCompositor::excludeHoles (g, *this);   // 1.1.59 : les ecrans OpenGL sont dessous
     if (panelArea.isEmpty()) { g.fillAll (Soft::bg); return; }
     const float px = juce::jmax (1.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
     if (! woodCache.isValid() || woodCache.getWidth() != juce::roundToInt ((float) getWidth() * px))

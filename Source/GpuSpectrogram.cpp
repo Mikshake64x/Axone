@@ -1201,7 +1201,7 @@ void GpuSpectrogramDisplay::renderGL()
     const int liveRow=(head+1)%nz;
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, liveRow, NX, 1, GL_RED, GL_FLOAT, rows[liveRow]);
 
-    const float scale=(float)context.getRenderingScale();
+    const float scale=renderingScale();   // 1.1.59 : surface commune
     const int w=viewW.load(), h=viewH.load();
     glViewport(juce::roundToInt(scale*kReleaseFaderW), 0, juce::roundToInt(scale*(float)w), juce::roundToInt(scale*(float)h));   // à droite du fader
     // garde-fou : rien ne passe au-dessus de la ligne du titre
