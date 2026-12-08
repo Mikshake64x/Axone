@@ -177,6 +177,24 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
                                                                 juce::SystemStats::getEnvironmentVariable ("AXONE_RENDERNOTES", "4").getIntValue(), 6.0);
                 juce::File (rw).withFileExtension ("txt").replaceWithText (res);
             });
+        // AXONE_TABLEDUMP="10,11" : images 0, 21, 42, 63 de tables integrees -> %TEMP%\axone_tables.txt (verification, 1.1.57)
+        {
+            const auto td = juce::SystemStats::getEnvironmentVariable ("AXONE_TABLEDUMP", {});
+            if (td.isNotEmpty())
+            {
+                juce::String out;
+                for (auto& tok : juce::StringArray::fromTokens (td, ",", ""))
+                    if (auto t = Wavetable::builtin (tok.getIntValue()))
+                        for (int f : { 0, 21, 42, 63 })
+                        {
+                            out << tok.getIntValue() << " " << f;
+                            const float* r = t->rawFrame (juce::jmin (f, t->numFrames - 1));
+                            for (int i = 0; i < Wavetable::N; i += 4) out << " " << juce::String (r[i], 4);
+                            out << juce::newLine;
+                        }
+                juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("axone_tables.txt").replaceWithText (out);
+            }
+        }
         // AXONE_DISTTEST=1 : valeurs des 5 courbes de la distorsion (%TEMP%\axone_dist.txt) ; AXONE_FXMENU=1 : liste du +
         if (juce::SystemStats::getEnvironmentVariable ("AXONE_DISTTEST", {}).isNotEmpty())
         {
@@ -954,10 +972,11 @@ void AxonePanel::fillTableBox (int o)
     // dossiers : Usine (tables calculees), Premium (integrees au plugin), Mes tables (imports)
     // et un dossier par sous-dossier cree dans le dossier des tables
     {
-        juce::PopupMenu usine;
+        juce::PopupMenu usine, analog;
         const auto names = Wavetable::builtinNames();
-        for (int i = 0; i < names.size(); ++i) usine.addItem (i + 1, names[i]);
+        for (int i = 0; i < names.size(); ++i) (i < 10 ? usine : analog).addItem (i + 1, names[i]);   // 1.1.57 : formes analogiques a part
         root->addSubMenu ("Usine", usine);
+        root->addSubMenu ("Analogiques", analog);
         juce::PopupMenu prem;
         const auto pn = Wavetable::premiumNames();
         for (int i = 0; i < pn.size(); ++i) prem.addItem (200 + i, pn[i]);

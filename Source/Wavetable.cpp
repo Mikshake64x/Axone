@@ -72,7 +72,166 @@ std::unique_ptr<Wavetable> Wavetable::fromFrames (const std::vector<float>& fram
 
 juce::StringArray Wavetable::builtinNames()
 {
-    return { "Basic Shapes", "Harmonic Sweep", "PWM", "Formants", "Sync Saw", "FM Bells", "Organ", "Growl", "Chip", "Basic Shapes 2" };
+    // l'index est enregistre dans les sons ("builtin:<i>") : on n'ajoute qu'a la fin
+    return { "Basic Shapes", "Harmonic Sweep", "PWM", "Formants", "Sync Saw", "FM Bells", "Organ", "Growl", "Chip", "Basic Shapes 2",
+             // 1.1.57 : formes d'oscillateurs analogiques (dossier "Analogiques" du menu)
+             "Acid Saw", "Acid Square", "Hyper Saw", "VCO Poly", "DCO Poly", "CEM Poly", "Mono Saw", "Mono Square" };
+}
+
+//==============================================================================
+// 1.1.57 : tables d'oscillateurs analogiques. Chaque image est un cycle dessine comme
+// la forme de la machine (rampe, reset, ecretage, couplage capacitif), puis passe dans
+// les filtres du circuit en regime etabli (plusieurs cycles, on garde le dernier).
+// fromFrames retire ensuite le continu et fabrique les versions sans repliement.
+namespace
+{
+    constexpr int kN = Wavetable::N;
+
+    // un cycle passe en boucle dans un passe-bas puis un passe-haut a un pole (regime etabli) ;
+    // frequences en harmoniques du cycle (lp = arrondi des fronts, hp = affaissement du couplage)
+    void circuit (float* d, float lpHarm, float hpHarm)
+    {
+        const float twoPi = juce::MathConstants<float>::twoPi;
+        const float aL = lpHarm > 0.0f ? 1.0f - std::exp (-twoPi * lpHarm / (float) kN) : 1.0f;
+        const float aH = hpHarm > 0.0f ? 1.0f - std::exp (-twoPi * hpHarm / (float) kN) : 0.0f;
+        std::vector<float> src (d, d + kN);
+        float lp = 0.0f, hl = 0.0f;
+        for (int pass = 0; pass < 6; ++pass)
+            for (int i = 0; i < kN; ++i)
+            {
+                lp += aL * (src[(size_t) i] - lp);
+                hl += aH * (lp - hl);
+                if (pass == 5) d[i] = lp - hl;
+            }
+    }
+
+    // rampe montante d'oscillateur : courbure exponentielle (fuite du condensateur, k = 0 : droite),
+    // reset sur une fraction r du cycle
+    float ramp (float x, float k, float r)
+    {
+        if (x >= 1.0f - r)   // reset : redescend en ligne droite
+        {
+            const float u = (x - (1.0f - r)) / r;
+            return 1.0f - 2.0f * u;
+        }
+        const float u = x / (1.0f - r);
+        const float c = k > 0.001f ? (1.0f - std::exp (-k * u)) / (1.0f - std::exp (-k)) : u;
+        return -1.0f + 2.0f * c;
+    }
+
+    float pulse (float x, float width) { return x < width ? 1.0f : -1.0f; }
+
+    float tri (float x) { return 1.0f - 4.0f * std::abs (x - 0.5f); }   // -1 en 0, +1 au milieu
+
+    void analogFrame (int index, float t, float* d)
+    {
+        auto seg = [t] (float a, float b) { return juce::jlimit (0.0f, 1.0f, (t - a) / (b - a)); };
+        switch (index)
+        {
+            case 10:   // Acid Saw : la scie du 303 (rampe d'un integrateur qui fuit), courbure des notes graves -> aigues
+            {
+                const float k = 0.12f + 0.75f * t;
+                for (int i = 0; i < kN; ++i) d[i] = ramp ((float) i / kN, k, 0.012f);
+                circuit (d, 170.0f - 70.0f * t, 0.12f);
+                break;
+            }
+            case 11:   // Acid Square : la scie passe dans le transistor qui la met en forme : haut penche, fronts arrondis
+            {
+                const float k = 0.3f + 0.6f * t, bias = 0.03f - 0.10f * t, gain = 22.0f + 22.0f * t;
+                for (int i = 0; i < kN; ++i)
+                {
+                    const float s = ramp ((float) i / kN, k, 0.012f);
+                    d[i] = std::tanh (gain * (s - bias));
+                }
+                circuit (d, 90.0f + 60.0f * t, 0.22f);   // couplage : le haut s'affaisse (penche)
+                break;
+            }
+            case 12:   // Hyper Saw : 7 scies empilees, leurs phases glissent comme des scies desaccordees
+            {
+                static const float drift[7] { 0.0f, 1.0f, -1.0f, 2.13f, -2.07f, 3.31f, -3.19f };
+                static const float lvl[7] { 1.0f, 0.78f, 0.78f, 0.62f, 0.62f, 0.5f, 0.5f };
+                for (int i = 0; i < kN; ++i)
+                {
+                    const float x = (float) i / kN;
+                    float v = 0.0f;
+                    for (int j = 0; j < 7; ++j)
+                    {
+                        float ph = x + drift[j] * t + 0.137f * (float) j;
+                        ph -= std::floor (ph);
+                        v += lvl[j] * (2.0f * ph - 1.0f);
+                    }
+                    d[i] = v;
+                }
+                break;   // numerique : pas de circuit
+            }
+            case 13:   // VCO Poly (Jupiter-8) : scie -> carre -> impulsion qui s'affine, fronts nets
+            {
+                for (int i = 0; i < kN; ++i)
+                {
+                    const float x = (float) i / kN;
+                    const float sw = ramp (x, 0.08f, 0.006f);
+                    const float sq = pulse (x, 0.5f);
+                    if (t < 0.30f)      d[i] = sw;
+                    else if (t < 0.45f) d[i] = sw + (sq - sw) * seg (0.30f, 0.45f);
+                    else                d[i] = pulse (x, 0.5f - 0.42f * seg (0.45f, 1.0f));
+                }
+                circuit (d, 300.0f, 0.06f);
+                break;
+            }
+            case 14:   // DCO Poly (Juno-106) : scie de DCO tres propre, scie + impulsion, puis PWM jusqu'a l'impulsion fine
+            {
+                for (int i = 0; i < kN; ++i)
+                {
+                    const float x = (float) i / kN;
+                    const float sw = 2.0f * x - 1.0f;
+                    if (t < 0.25f)      d[i] = sw;
+                    else if (t < 0.40f) d[i] = sw + 0.8f * pulse (x, 0.5f) * seg (0.25f, 0.40f);
+                    else                d[i] = sw + 0.8f * pulse (x, 0.5f - 0.45f * seg (0.40f, 1.0f));
+                }
+                circuit (d, 260.0f, 0.05f);
+                break;
+            }
+            case 15:   // CEM Poly (Prophet-5) : triangle -> scie -> scie + impulsion -> PWM, un peu de rondeur du CEM3340
+            {
+                for (int i = 0; i < kN; ++i)
+                {
+                    const float x = (float) i / kN;
+                    const float sw = ramp (x, 0.25f, 0.01f);
+                    float v;
+                    if (t < 0.20f)      v = tri (x) + (sw - tri (x)) * seg (0.08f, 0.20f);
+                    else if (t < 0.45f) v = sw + 0.75f * pulse (x, 0.5f) * seg (0.25f, 0.45f);
+                    else                v = sw + 0.75f * pulse (x, 0.5f - 0.40f * seg (0.45f, 1.0f));
+                    d[i] = std::tanh (0.9f * v) / std::tanh (0.9f);
+                }
+                circuit (d, 180.0f, 0.1f);
+                break;
+            }
+            case 16:   // Mono Saw (Minimoog) : triangle -> triangle-scie (aileron : montee courbe, descente droite) -> scie
+            {
+                const float p = 0.5f + 0.485f * seg (0.05f, 0.90f);                          // sommet qui glisse vers la fin
+                const float k = 3.0f * juce::jmin (1.0f, t / 0.4f) * (1.0f - seg (0.60f, 0.95f)) + 0.18f;   // courbure de la montee
+                for (int i = 0; i < kN; ++i)
+                {
+                    const float x = (float) i / kN;
+                    if (x < p)
+                    {
+                        const float u = x / p;
+                        d[i] = -1.0f + 2.0f * (1.0f - std::exp (-k * u)) / (1.0f - std::exp (-k));
+                    }
+                    else d[i] = 1.0f - 2.0f * (x - p) / (1.0f - p);
+                }
+                circuit (d, 120.0f, 0.08f);
+                break;
+            }
+            default:   // 17, Mono Square (Minimoog) : carre -> rectangle large -> rectangle etroit, affaissement du couplage
+            {
+                const float w = t < 0.45f ? 0.5f - 0.2f * seg (0.15f, 0.45f) : 0.3f - 0.2f * seg (0.55f, 0.9f);
+                for (int i = 0; i < kN; ++i) d[i] = pulse ((float) i / kN, w);
+                circuit (d, 110.0f, 0.3f);
+                break;
+            }
+        }
+    }
 }
 
 std::unique_ptr<Wavetable> Wavetable::builtin (int index)
@@ -82,6 +241,11 @@ std::unique_ptr<Wavetable> Wavetable::builtin (int index)
     const int F = 64;
     std::vector<float> fr ((size_t) F * N);
     const float twoPi = juce::MathConstants<float>::twoPi;
+    if (index >= 10)   // 1.1.57 : tables analogiques
+    {
+        for (int f = 0; f < F; ++f) analogFrame (index, (float) f / (float) (F - 1), fr.data() + (size_t) f * N);
+        return fromFrames (fr, F, names[index], "builtin:" + juce::String (index));
+    }
 
     // sinus precalcules : sin (2 pi h i / N) = sinTab[(h * i) % N] (1.1.25 : ~20 fois plus rapide)
     static const std::vector<float> sinTab = []

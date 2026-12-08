@@ -295,20 +295,31 @@ private:
 // Reverb : premieres reflexions (lignes a prises, motif propre a chaque modele),
 // diffusion (4 passe-tout), puis reseau de 8 lignes a retour (matrice de Householder)
 // avec amorti (passe-bas dans chaque ligne). TAILLE etire les reflexions et les lignes.
+// 1.1.57 : reverb refaite (l'ancienne sonnait metallique : 8 lignes a espacement presque
+// regulier, sans modulation, diffuseurs courts et forts). Nouveau moteur, methodes publiques :
+//  - Room, Hall, Chamber, Early Ref., Reflective, Stage : diffuseur stereo a 8 canaux en
+//    plusieurs etages (retards au hasard, melange Hadamard, inversions de signe : la queue est
+//    dense tout de suite), puis reseau de 16 lignes a retour (Householder), longueurs reparties
+//    sans regularite, chacune modulee lentement a sa propre vitesse (aucun mode ne reste fige),
+//    amortissement des aigus dans la boucle ;
+//  - Plate : la plaque de J. Dattorro (Effect Design part 1, JAES 1997).
+// Memes reglages qu'avant (modele, send, mix, taille, decay, pre-delay, amorti, largeur, coupes).
 class Reverb
 {
 public:
-    struct Model { int erCount; float erSpanMs, erGain; bool slap, flutter; float diffusion, tail, lenScale; };
+    // erCount..lenScale : lus par le graphe de la fenetre ; diffSteps..modMs : moteur 1.1.57
+    struct Model { int erCount; float erSpanMs, erGain; bool slap, flutter; float diffusion, tail, lenScale;
+                   int diffSteps; float diffMs, lMinMs, lMaxMs, modMs; };
     static const Model& model (int m)
     {
         static const Model M[] {
-            { 9,  22.0f, 0.80f, false, false, 0.62f, 0.80f, 0.60f },   // Room
-            { 7,  60.0f, 0.55f, false, false, 0.70f, 1.00f, 1.30f },   // Hall
-            { 0,  10.0f, 0.00f, false, false, 0.78f, 1.10f, 0.85f },   // Plate
-            { 12, 35.0f, 0.70f, false, false, 0.72f, 0.90f, 0.80f },   // Chamber
-            { 10, 45.0f, 1.00f, false, false, 0.50f, 0.12f, 0.70f },   // Early Ref.
-            { 14, 50.0f, 1.00f, false, true,  0.45f, 0.90f, 1.00f },   // Reflective
-            { 5,  80.0f, 0.75f, true,  false, 0.65f, 0.85f, 1.10f } }; // Stage
+            { 9,  22.0f, 0.80f, false, false, 0.62f, 0.80f, 0.60f, 3, 14.0f, 14.0f, 48.0f, 0.18f },    // Room
+            { 7,  60.0f, 0.55f, false, false, 0.70f, 1.00f, 1.30f, 4, 38.0f, 52.0f, 140.0f, 0.45f },   // Hall
+            { 0,  10.0f, 0.00f, false, false, 0.78f, 1.10f, 0.85f, 0, 0.0f,  0.0f,  0.0f,  0.0f },     // Plate (Dattorro)
+            { 12, 35.0f, 0.70f, false, false, 0.72f, 0.90f, 0.80f, 4, 26.0f, 28.0f, 85.0f, 0.30f },    // Chamber
+            { 10, 45.0f, 1.00f, false, false, 0.50f, 0.12f, 0.70f, 2, 10.0f, 18.0f, 55.0f, 0.15f },    // Early Ref.
+            { 14, 50.0f, 1.00f, false, true,  0.45f, 0.90f, 1.00f, 2, 12.0f, 30.0f, 95.0f, 0.10f },    // Reflective
+            { 5,  80.0f, 0.75f, true,  false, 0.65f, 0.85f, 1.10f, 4, 32.0f, 40.0f, 120.0f, 0.35f } }; // Stage
         return M[juce::jlimit (0, 6, m)];
     }
     struct P { int model = 1; float send = 1, mix = 0.3f, size = 0.8f, decay = 2.4f, preMs = 24, damp = 0.35f, width = 1, lowHz = 120, highHz = 7000; };
@@ -316,82 +327,102 @@ public:
     void prepare (double sr)
     {
         fs = sr;
-        pre.prepare ((int) (sr * 0.25));
+        pre[0].prepare ((int) (sr * 0.26)); pre[1].prepare ((int) (sr * 0.26));
         er.prepare ((int) (sr * 0.35));
-        for (auto& l : lines) l.prepare ((int) (sr * 0.25));
-        for (auto& a : ap) a.prepare ((int) (sr * 0.04));
+        for (auto& st : diff) for (auto& d : st) d.prepare ((int) (sr * 0.06));
+        for (auto& l : lines) l.prepare ((int) (sr * 0.32));
+        for (auto& a : pl.in) a.prepare ((int) (sr * 0.03));
+        for (auto& a : pl.mod) a.prepare ((int) (sr * 0.06));
+        for (auto& a : pl.ap) a.prepare ((int) (sr * 0.12));
+        for (auto& d : pl.dl) d.prepare ((int) (sr * 0.25));
         tail.prepare (sr);
+        // longueurs et vitesses fixes (graine fixe : le meme son a chaque fois)
+        juce::Random rnd (0x41786f6e);
+        for (int k = 0; k < kL; ++k) { lineJit[k] = rnd.nextFloat(); lfoRate[k] = 0.07f + 0.85f * rnd.nextFloat(); lfoPh[k] = rnd.nextFloat() * 6.2831853f; }
+        for (int st = 0; st < kSteps; ++st)
+            for (int c = 0; c < kC; ++c) { diffJit[st][c] = rnd.nextFloat(); flip[st][c] = rnd.nextBool(); }
         reset();
     }
     TailMeter tail;
     void reset()
     {
-        pre.reset(); er.reset();
+        pre[0].reset(); pre[1].reset(); er.reset();
+        for (auto& st : diff) for (auto& d : st) d.reset();
         for (auto& l : lines) l.reset();
-        for (auto& a : ap) a.reset();
-        for (auto& s : lpState) s = 0.0f;
-        inHp.reset(); inLp.reset();
-        lastModel = -1;
+        for (auto& v : lp) v = 0.0f;
+        for (auto& a : pl.in) a.reset();
+        for (auto& a : pl.mod) a.reset();
+        for (auto& a : pl.ap) a.reset();
+        for (auto& d : pl.dl) d.reset();
+        pl.lp[0] = pl.lp[1] = pl.fbL = pl.fbR = 0.0f;
+        for (int c = 0; c < 2; ++c) { inHp[c].reset(); inLp[c].reset(); }
+        lastModel = -1; lenInit = false;
     }
 
     void process (float* L, float* R, int n, const P& p)
     {
         const auto& md = model (p.model);
-        inHp.set (Biquad::HighPass, fs, p.lowHz, 0, 0.707);
-        inLp.set (Biquad::LowPass, fs, p.highHz, 0, 0.707);
-        if (p.model != lastModel || p.size != lastSize) buildTaps (p);
-        static const float base[kN] { 23.3f, 28.9f, 33.7f, 39.1f, 43.9f, 49.3f, 54.1f, 61.7f };
-        static const float apMs[4] { 4.77f, 3.59f, 12.73f, 9.31f };
-        float len[kN], g[kN];
-        const float scale = (0.35f + 1.3f * p.size) * md.lenScale;
-        for (int k = 0; k < kN; ++k)
-        {
-            len[k] = juce::jmin ((float) fs * 0.24f, base[k] * scale * (float) fs * 0.001f);
-            g[k] = std::pow (10.0f, -3.0f * len[k] / (juce::jmax (0.05f, p.decay) * (float) fs));
-        }
-        float apD[4];
-        for (int k = 0; k < 4; ++k) apD[k] = apMs[k] * (0.5f + 0.5f * p.size) * (float) fs * 0.001f;
-        const float a = juce::jlimit (0.0f, 0.9f, p.damp * 0.88f);
+        for (int c = 0; c < 2; ++c) { inHp[c].set (Biquad::HighPass, fs, p.lowHz, 0, 0.707); inLp[c].set (Biquad::LowPass, fs, p.highHz, 0, 0.707); }
+        if (p.model != lastModel || p.size != lastSize) build (p);
         const float preS = juce::jmax (1.0f, p.preMs * (float) fs * 0.001f);
-        const float gd = md.diffusion;
+        const float a = juce::jlimit (0.0f, 0.9f, p.damp * 0.88f);   // amorti des aigus dans la boucle (comme avant)
+        const bool plate = p.model == 2;
+        const float rt = juce::jmax (0.1f, p.decay);
+        // gains de boucle : -60 dB en DECAY secondes
+        float g[kL];
+        if (! plate) for (int k = 0; k < kL; ++k) g[k] = std::pow (10.0f, -3.0f * lenTarget[k] / (rt * (float) fs));
+        const float plateG = std::pow (10.0f, -3.0f * pl.loopS / (4.0f * rt));   // 4 passages par tour de plaque
+        const float twoPi = 6.2831853f;
+
         for (int i = 0; i < n; ++i)
         {
-            float x = 0.5f * (L[i] + R[i]) * p.send;
-            x = inLp.process (inHp.process (x, 0), 0);
-            const float pd = pre.read (preS);
-            pre.push (x);
-            // premieres reflexions
+            float xl = inLp[0].process (inHp[0].process (L[i] * p.send, 0), 0);
+            float xr = inLp[1].process (inHp[1].process (R[i] * p.send, 0), 0);
+            pre[0].push (xl); pre[1].push (xr);
+            const float pdl = pre[0].read (preS), pdr = pre[1].read (preS);
+            // premieres reflexions (comme avant)
             float eL = 0.0f, eR = 0.0f;
-            for (int t = 0; t < nTaps; ++t) { const float s = er.readInt (tapS[t]); eL += s * tapL[t]; eR += s * tapR[t]; }
-            er.push (pd);
-            // diffusion
-            float d = pd;
-            for (int k = 0; k < 4; ++k)
+            for (int t = 0; t < nTaps; ++t) { const float sv = er.readInt (tapS[t]); eL += sv * tapL[t]; eR += sv * tapR[t]; }
+            er.push (0.5f * (pdl + pdr));
+
+            float oL, oR;
+            if (plate) plateSample (0.5f * (pdl + pdr), a, plateG, oL, oR);
+            else
             {
-                const float v = ap[k].read (apD[k]);
-                const float u = d + gd * v;
-                ap[k].push (u);
-                d = v - gd * u;
+                // diffuseur : 8 canaux, chaque etage = retards au hasard -> Hadamard -> inversions
+                float ch[kC];
+                for (int c = 0; c < kC; ++c) ch[c] = (c & 1) ? pdr : pdl;
+                for (int st = 0; st < nSteps; ++st)
+                {
+                    for (int c = 0; c < kC; ++c) { diff[st][c].push (ch[c]); ch[c] = diff[st][c].readInt (diffS[st][c]); }
+                    hadamard8 (ch);
+                    for (int c = 0; c < kC; ++c) if (flip[st][c]) ch[c] = -ch[c];
+                }
+                // reseau a retour : 16 lignes modulees, amorti, Householder
+                float y[kL], sum = 0.0f;
+                for (int k = 0; k < kL; ++k)
+                {
+                    lenCur[k] += 0.0005f * (lenTarget[k] - lenCur[k]);   // TAILLE qui bouge : glissement, pas de saut
+                    lfoPh[k] += twoPi * lfoRate[k] / (float) fs;
+                    if (lfoPh[k] > twoPi) lfoPh[k] -= twoPi;
+                    const float d = lenCur[k] + modS * (1.0f + std::sin (lfoPh[k]));
+                    const float r = lines[k].readCubic (d);
+                    lp[k] += (1.0f - a) * (r - lp[k]);
+                    y[k] = lp[k] * g[k];
+                    sum += y[k];
+                }
+                sum *= 2.0f / (float) kL;
+                oL = 0.0f; oR = 0.0f;
+                for (int k = 0; k < kL; ++k)
+                {
+                    lines[k].push (y[k] - sum + 0.5f * ch[k & 7] * ((k >> 3) ? -1.0f : 1.0f));
+                    oL += (kSignL >> k & 1) ? y[k] : -y[k];
+                    oR += (kSignR >> k & 1) ? y[k] : -y[k];
+                }
+                oL *= 0.3f; oR *= 0.3f;
             }
-            // reseau a retour
-            float y[kN], s = 0.0f;
-            for (int k = 0; k < kN; ++k)
-            {
-                const float r = lines[k].read (len[k]);
-                lpState[k] += (1.0f - a) * (r - lpState[k]);
-                y[k] = lpState[k] * g[k];
-                s += y[k];
-            }
-            s *= 2.0f / (float) kN;
-            float oL = 0.0f, oR = 0.0f;
-            for (int k = 0; k < kN; ++k)
-            {
-                lines[k].push (y[k] - s + d * ((k & 1) ? 0.5f : -0.5f));
-                oL += (k & 2) ? y[k] : -y[k];
-                oR += (k & 4) ? y[k] : -y[k];
-            }
-            float wl = eL * md.erGain + oL * 0.32f * md.tail;
-            float wr = eR * md.erGain + oR * 0.32f * md.tail;
+            float wl = eL * md.erGain + oL * md.tail;
+            float wr = eR * md.erGain + oR * md.tail;
             const float mid = 0.5f * (wl + wr), side = 0.5f * (wl - wr) * p.width;
             wl = mid + side; wr = mid - side;
             tail.add (wl * p.mix, wr * p.mix);
@@ -401,13 +432,116 @@ public:
     }
 
 private:
-    static constexpr int kN = 8, kMaxTaps = 16;
-    void buildTaps (const P& p)
+    static constexpr int kC = 8, kL = 16, kSteps = 5, kMaxTaps = 16;
+    static constexpr unsigned kSignL = 0xA5C3u, kSignR = 0x3C5Au;   // motifs de signes orthogonaux (decorrelation G / D)
+
+    struct Ring
+    {
+        std::vector<float> b;
+        int w = 0, mask = 0;
+        void prepare (int len) { int sz = 16; while (sz < len + 8) sz <<= 1; b.assign ((size_t) sz, 0.0f); mask = sz - 1; w = 0; }
+        void reset() { std::fill (b.begin(), b.end(), 0.0f); w = 0; }
+        inline void push (float x) noexcept { b[(size_t) w] = x; w = (w + 1) & mask; }
+        inline float at (int d) const noexcept { return b[(size_t) ((w - 1 - d) & mask)]; }   // d = 0 : le plus recent
+        inline float readInt (int d) const noexcept { return at (juce::jlimit (0, mask - 4, d - 1)); }
+        inline float readCubic (float d) const noexcept   // Hermite (pas de perte d'aigus quand la longueur bouge)
+        {
+            d = juce::jlimit (2.0f, (float) (mask - 4), d - 1.0f);
+            const int i = (int) d;
+            const float f = d - (float) i;
+            const float y0 = at (i - 1), y1 = at (i), y2 = at (i + 1), y3 = at (i + 2);
+            const float c1 = 0.5f * (y2 - y0), c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3, c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+            return ((c3 * f + c2) * f + c1) * f + y1;
+        }
+    };
+
+    static inline void hadamard8 (float* x) noexcept
+    {
+        for (int h = 1; h < 8; h <<= 1)
+            for (int i = 0; i < 8; i += h * 2)
+                for (int j = i; j < i + h; ++j) { const float u = x[j], v = x[j + h]; x[j] = u + v; x[j + h] = u - v; }
+        constexpr float sc = 0.35355339f;   // 1 / racine (8)
+        for (int i = 0; i < 8; ++i) x[i] *= sc;
+    }
+
+    // allpass a treillis : v = x - g z ; y = z + g v
+    struct Ap { Ring r; void prepare (int l) { r.prepare (l); } void reset() { r.reset(); }
+        inline float run (float x, float d, float gain) noexcept { const float z = r.readCubic (d); const float v = x - gain * z; r.push (v); return z + gain * v; }
+        inline float runInt (float x, int d, float gain) noexcept { const float z = r.readInt (d); const float v = x - gain * z; r.push (v); return z + gain * v; } };
+
+    // plaque de Dattorro (longueurs donnees a 29 761 Hz, mises a l'echelle de fs et de la TAILLE)
+    struct Plate
+    {
+        Ap in[4], mod[2], ap[2];
+        Ring dl[4];
+        float lp[2] {}, fbL = 0.0f, fbR = 0.0f, ph = 0.0f, loopS = 0.7f;
+        int inS[4] {}, apS[2] {}, dlS[4] {}, tapS[14] {};
+        float modS[2] {}, exc = 16.0f;
+    } pl;
+
+    void plateSample (float x, float a, float gdec, float& outL, float& outR) noexcept
+    {
+        auto& q = pl;
+        static const float inG[4] { 0.75f, 0.75f, 0.625f, 0.625f };
+        for (int k = 0; k < 4; ++k) x = q.in[k].runInt (x, q.inS[k], inG[k]);
+        q.ph += 6.2831853f * 0.9f / (float) fs;
+        if (q.ph > 6.2831853f) q.ph -= 6.2831853f;
+        const float e0 = q.exc * (1.0f + std::sin (q.ph)), e1 = q.exc * (1.0f + std::cos (q.ph * 1.13f));
+        const float dd2 = juce::jlimit (0.25f, 0.5f, gdec + 0.15f);
+        // branche gauche
+        float l = q.mod[0].run (x + q.fbR, q.modS[0] + e0, -0.70f);
+        q.dl[0].push (l); l = q.dl[0].readInt (q.dlS[0]);
+        q.lp[0] += (1.0f - a) * (l - q.lp[0]); l = q.lp[0] * gdec;
+        l = q.ap[0].runInt (l, q.apS[0], dd2);
+        q.dl[1].push (l); l = q.dl[1].readInt (q.dlS[1]) * gdec;
+        // branche droite
+        float r = q.mod[1].run (x + q.fbL, q.modS[1] + e1, -0.70f);
+        q.dl[2].push (r); r = q.dl[2].readInt (q.dlS[2]);
+        q.lp[1] += (1.0f - a) * (r - q.lp[1]); r = q.lp[1] * gdec;
+        r = q.ap[1].runInt (r, q.apS[1], dd2);
+        q.dl[3].push (r); r = q.dl[3].readInt (q.dlS[3]) * gdec;
+        q.fbL = l; q.fbR = r;
+        // sorties : prises de Dattorro (dl[0]=4453, ap[0]=1800, dl[1]=3720, dl[2]=4217, ap[1]=2656, dl[3]=3163)
+        const int* t = q.tapS;
+        outL = 0.6f * ( q.dl[2].readInt (t[0]) + q.dl[2].readInt (t[1]) - q.ap[1].r.readInt (t[2]) + q.dl[3].readInt (t[3])
+                       - q.dl[0].readInt (t[4]) - q.ap[0].r.readInt (t[5]) - q.dl[1].readInt (t[6]));
+        outR = 0.6f * ( q.dl[0].readInt (t[7]) + q.dl[0].readInt (t[8]) - q.ap[0].r.readInt (t[9]) + q.dl[1].readInt (t[10])
+                       - q.dl[2].readInt (t[11]) - q.ap[1].r.readInt (t[12]) - q.dl[3].readInt (t[13]));
+    }
+
+    void build (const P& p)
     {
         const auto& md = model (p.model);
         lastModel = p.model; lastSize = p.size;
-        auto hash = [] (int i) { const double s = std::sin (i * 12.9898 + 78.233) * 43758.5453; return (float) (s - std::floor (s)); };
-        const float span = md.erSpanMs * (0.4f + 1.2f * p.size) * (float) fs * 0.001f;
+        const float sc = 0.5f + p.size;                      // TAILLE : 0,5 a 1,5 fois les longueurs du modele
+        const float ms = (float) fs * 0.001f;
+        // diffuseur : chaque etage plus long que le precedent, retards au hasard dans l'etage
+        nSteps = juce::jmin (kSteps, md.diffSteps);
+        float stepLen = md.diffMs * sc / (float) juce::jmax (1, (1 << nSteps) - 1);
+        for (int st = 0; st < nSteps; ++st, stepLen *= 2.0f)
+            for (int c = 0; c < kC; ++c)
+                diffS[st][c] = juce::jlimit (1, (int) (fs * 0.055), (int) (stepLen * ms * ((float) c + diffJit[st][c]) / (float) kC) + 1);
+        // lignes : reparties en exponentielle entre lMin et lMax, decalees au hasard (pas de longueurs regulieres)
+        for (int k = 0; k < kL; ++k)
+        {
+            const float u = ((float) k + lineJit[k]) / (float) kL;
+            lenTarget[k] = juce::jmin ((float) fs * 0.29f, md.lMinMs * sc * std::pow (md.lMaxMs / juce::jmax (1.0f, md.lMinMs), u) * ms);
+            if (! lenInit) lenCur[k] = lenTarget[k];
+        }
+        lenInit = true;
+        modS = md.modMs * ms;
+        // plaque
+        const float r = (float) fs / 29761.0f * (0.6f + 0.6f * p.size);
+        static const int inL[4] { 142, 107, 379, 277 }, dlL[4] { 4453, 3720, 4217, 3163 }, apL[2] { 1800, 2656 }, modL[2] { 672, 908 };
+        static const int tp[14] { 266, 2974, 1913, 1996, 1990, 187, 1066, 353, 3627, 1228, 2673, 2111, 335, 121 };
+        for (int k = 0; k < 4; ++k) { pl.inS[k] = juce::jmax (1, (int) (inL[k] * r)); pl.dlS[k] = juce::jmax (1, (int) (dlL[k] * r)); }
+        for (int k = 0; k < 2; ++k) { pl.apS[k] = juce::jmax (1, (int) (apL[k] * r)); pl.modS[k] = (float) modL[k] * r; }
+        for (int k = 0; k < 14; ++k) pl.tapS[k] = juce::jmax (1, (int) (tp[k] * r));
+        pl.exc = 16.0f * r;
+        pl.loopS = (float) (dlL[0] + dlL[1] + dlL[2] + dlL[3] + apL[0] + apL[1] + modL[0] + modL[1]) * r / (float) fs;
+        // premieres reflexions (inchangees)
+        auto hash = [] (int i) { const double sv = std::sin (i * 12.9898 + 78.233) * 43758.5453; return (float) (sv - std::floor (sv)); };
+        const float span = md.erSpanMs * (0.4f + 1.2f * p.size) * ms;
         nTaps = juce::jmin (kMaxTaps, md.erCount);
         for (int i = 0; i < nTaps; ++i)
         {
@@ -421,10 +555,14 @@ private:
             tapR[i] = gain * std::sqrt (0.5f * (1.0f + pan)) * 0.6f;
         }
     }
+
     double fs = 48000.0;
-    DelayLine pre, er, lines[kN], ap[4];
-    float lpState[kN] {};
-    Biquad inHp, inLp;
+    DelayLine pre[2], er;
+    Ring diff[kSteps][kC], lines[kL];
+    Biquad inHp[2], inLp[2];
+    float lp[kL] {}, lenTarget[kL] {}, lenCur[kL] {}, lineJit[kL] {}, lfoRate[kL] {}, lfoPh[kL] {}, diffJit[kSteps][kC] {}, modS = 0.0f;
+    bool flip[kSteps][kC] {}, lenInit = false;
+    int diffS[kSteps][kC] {}, nSteps = 0;
     int tapS[kMaxTaps] {}, nTaps = 0, lastModel = -1;
     float tapL[kMaxTaps] {}, tapR[kMaxTaps] {}, lastSize = -1.0f;
 };
