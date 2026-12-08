@@ -55,6 +55,7 @@
       <FILE id="AxgLinkUi" name="LinkUi.h" compile="0" resource="0" file="Source/LinkUi.h"/>
       <FILE id="AxgStudioGen" name="StudioGen.h" compile="0" resource="0" file="Source/StudioGen.h"/>
       <FILE id="AxgTableStudio" name="TableStudio.h" compile="0" resource="0" file="Source/TableStudio.h"/>
+      <FILE id="AxgFastShadow" name="FastShadow.h" compile="0" resource="0" file="Source/FastShadow.h"/>
       <FILE id="AxgLoadSplash" name="LoadSplash.h" compile="0" resource="0" file="Source/LoadSplash.h"/>
       <FILE id="AxgFxGh" name="FxGl.h" compile="0" resource="0" file="Source/FxGl.h"/>
       <FILE id="AxgFxGc" name="FxGl.cpp" compile="1" resource="0" file="Source/FxGl.cpp"/>

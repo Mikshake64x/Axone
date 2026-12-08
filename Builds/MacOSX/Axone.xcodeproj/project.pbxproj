@@ -275,6 +275,7 @@
 		B064A298FCEF323D9CE9E243 /* Bass__Liquid bass.axpreset */ /* Bass__Liquid bass.axpreset */ = {isa = PBXFileReference; lastKnownFileType = file.axpreset; name = "Bass__Liquid bass.axpreset"; path = "../../Source/PresetsFactory/Bass__Liquid bass.axpreset"; sourceTree = SOURCE_ROOT; };
 		B10995FAFBF2E8CFF4C19EE0 /* GpuWaveView.cpp */ /* GpuWaveView.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = GpuWaveView.cpp; path = ../../Source/GpuWaveView.cpp; sourceTree = SOURCE_ROOT; };
 		B22BCEB65750690F9706C683 /* include_juce_gui_basics_3.cpp */ /* include_juce_gui_basics_3.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = include_juce_gui_basics_3.cpp; path = ../../JuceLibraryCode/include_juce_gui_basics_3.cpp; sourceTree = SOURCE_ROOT; };
+		B2DDEC2375CCCF8585E36855 /* FastShadow.h */ /* FastShadow.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FastShadow.h; path = ../../Source/FastShadow.h; sourceTree = SOURCE_ROOT; };
 		B37E1B83032AC737D0A65C90 /* Widgets.h */ /* Widgets.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = Widgets.h; path = ../../Source/Widgets.h; sourceTree = SOURCE_ROOT; };
 		B504392EDFFD04D950C72C9C /* BinaryData.cpp */ /* BinaryData.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = BinaryData.cpp; path = ../../JuceLibraryCode/BinaryData.cpp; sourceTree = SOURCE_ROOT; };
 		B5E632EA77A86F7A1C30F4CA /* include_juce_audio_formats_flac_1.c */ /* include_juce_audio_formats_flac_1.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = include_juce_audio_formats_flac_1.c; path = ../../JuceLibraryCode/include_juce_audio_formats_flac_1.c; sourceTree = SOURCE_ROOT; };
@@ -457,6 +458,7 @@
 				C31C3210B4CDC4634DBD353F,
 				5C4EE6080AE2E8E3D6734EA7,
 				A35AE4BADDAB00331A408E06,
+				B2DDEC2375CCCF8585E36855,
 				5FD6AEF02FD61956CB83FD21,
 				953579FEBA81278F3245927F,
 				E661B1036D1EE1452DD6F93B,
