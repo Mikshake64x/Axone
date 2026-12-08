@@ -302,6 +302,32 @@ namespace Params
         l.add (std::make_unique<APF> (juce::ParameterID { "ds_mix", 1 }, "Distorsion Mix", juce::NormalisableRange<float> (0.0f, 1.0f), 1.0f, fmt (pct)));
         l.add (std::make_unique<APC> (juce::ParameterID { "ds_os", 1 }, U8 ("Distorsion Sur\xc3\xa9" "chantillonnage"),
                                       juce::StringArray { U8 ("\xc3\x97" "1"), U8 ("\xc3\x97" "2"), U8 ("\xc3\x97" "4") }, 1));
+        // 1.1.54 : Compresseur du multi-effet = moteur du Suppressor (FeedbackCompressor), memes plages.
+        // L'expansion suit le ratio, le coude, l'attaque et le release de la compression (mode Comp du Suppressor).
+        auto msFine = [] (float v) { return juce::String (v, v < 1.0f ? 2 : v < 10.0f ? 1 : 0).replaceCharacter ('.', ',') + " ms"; };
+        auto msLong = [] (float v) { return v >= 1000.0f ? juce::String (v / 1000.0f, 2).replaceCharacter ('.', ',') + " s" : juce::String (juce::roundToInt (v)) + " ms"; };
+        auto FU = [&l] (const char* id, const char* utf8Name, juce::NormalisableRange<float> r, float def, Attr a)
+        {
+            l.add (std::make_unique<APF> (juce::ParameterID { id, 1 }, U8 (utf8Name), r, def, a));
+        };
+        l.add (std::make_unique<APB> (juce::ParameterID { "cp_on", 1 }, "Compresseur On", false));
+        l.add (std::make_unique<APC> (juce::ParameterID { "cp_ratio", 1 }, "Compresseur Ratio",
+                                      juce::StringArray { "2:1", "3:1", "4:1", "6:1", "10:1", "20:1", "NUKE" }, 3));
+        l.add (std::make_unique<APC> (juce::ParameterID { "cp_char", 1 }, U8 ("Compresseur Caract\xc3\xa8re"),
+                                      juce::StringArray { "Normal", "Optical", "Overkill" }, 0));
+        F ("cp_input", "Compresseur Input", juce::NormalisableRange<float> (-30.0f, 30.0f), 0.0f, fmt (dbv));
+        F ("cp_attack", "Compresseur Attack", juce::NormalisableRange<float> (0.05f, 40.0f, 0.001f, 0.3f), 5.6f, fmt (msFine));
+        F ("cp_release", "Compresseur Release", juce::NormalisableRange<float> (50.0f, 3000.0f, 0.1f, 0.3f), 260.0f, fmt (msLong));
+        F ("cp_knee", "Compresseur Knee", juce::NormalisableRange<float> (0.0f, 24.0f), 9.0f, fmt (dbv));
+        F ("cp_expand", "Compresseur Expansion", juce::NormalisableRange<float> (0.0f, 5.0f), 0.0f, fmt (dbv));
+        F ("cp_output", "Compresseur Output", juce::NormalisableRange<float> (-24.0f, 24.0f), 0.0f, fmt (dbv));
+        F ("cp_mix", "Compresseur Mix", juce::NormalisableRange<float> (0.0f, 1.0f), 1.0f, fmt (pct));
+        l.add (std::make_unique<APB> (juce::ParameterID { "cp_hp", 1 }, U8 ("Compresseur D\xc3\xa9tecteur HP"), false));
+        FU ("cp_hpf", "Compresseur D\xc3\xa9tecteur HP fr\xc3\xa9quence", juce::NormalisableRange<float> (20.0f, 2000.0f, 0.1f, 0.3f), 100.0f, fmt (hz));
+        l.add (std::make_unique<APB> (juce::ParameterID { "cp_bell", 1 }, U8 ("Compresseur D\xc3\xa9tecteur Bell"), false));
+        FU ("cp_bellf", "Compresseur D\xc3\xa9tecteur Bell fr\xc3\xa9quence", juce::NormalisableRange<float> (20.0f, 2000.0f, 0.1f, 0.3f), 650.0f, fmt (hz));
+        FU ("cp_bellg", "Compresseur D\xc3\xa9tecteur Bell gain", juce::NormalisableRange<float> (0.0f, 18.0f), 6.0f, fmt (dbv));
+        l.add (std::make_unique<APB> (juce::ParameterID { "cp_link", 1 }, "Compresseur Link", true));
         return l;
     }
 

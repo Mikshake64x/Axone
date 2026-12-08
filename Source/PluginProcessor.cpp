@@ -205,7 +205,7 @@ void AxoneProcessor::migrateLink (const juce::String& savedVersion)
 }
 
 // ordre du multi-effet en texte (etat, presets) : "eq,cho,dly,rev"
-namespace { const char* const kFxKeys[] { "eq", "cho", "dly", "rev", "dist" }; }
+namespace { const char* const kFxKeys[] { "eq", "cho", "dly", "rev", "dist", "comp" }; }
 juce::String AxoneProcessor::fxOrderString() const
 {
     juce::StringArray a;

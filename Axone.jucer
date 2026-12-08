@@ -3,7 +3,7 @@
 <JUCERPROJECT id="AxnPrj" name="Axone" projectType="audioplug" useAppConfig="0"
               addUsingNamespaceToJuceHeader="0" jucerFormatVersion="1" companyName="Side Key System"
               companyEmail="https://sidekey.fr" companyWebsite="https://sidekey.fr"
-              version="1.1.53" bundleIdentifier="com.SideKeySystem.Axone"
+              version="1.1.54" bundleIdentifier="com.SideKeySystem.Axone"
               displaySplashScreen="0" pluginFormats="buildVST3,buildStandalone" pluginName="Axone"
               pluginDesc="Wavetable Synth" pluginManufacturer="Side Key System"
               pluginManufacturerCode="SdKy" pluginCode="Axne"
@@ -24,6 +24,9 @@
       <FILE id="Axf010" name="SoftLook.h" compile="0" resource="0" file="Source/SoftLook.h"/>
       <FILE id="Axf011" name="Widgets.cpp" compile="1" resource="0" file="Source/Widgets.cpp"/>
       <FILE id="Axf012" name="Widgets.h" compile="0" resource="0" file="Source/Widgets.h"/>
+      <FILE id="AxcFc1" name="FeedbackCompressor.h" compile="0" resource="0" file="Source/FeedbackCompressor.h"/>
+      <FILE id="AxcFc2" name="SidechainEQ.h" compile="0" resource="0" file="Source/SidechainEQ.h"/>
+      <FILE id="AxcFc3" name="AnalogColour.h" compile="0" resource="0" file="Source/AnalogColour.h"/>
       <FILE id="Axg000" name="ScopeHost.h" compile="0" resource="0" file="Source/ScopeHost.h"/>
       <FILE id="Axg001" name="AppMode.h" compile="0" resource="0" file="Source/AppMode.h"/>
       <FILE id="Axg002" name="ColourPresets.h" compile="0" resource="0" file="Source/ColourPresets.h"/>

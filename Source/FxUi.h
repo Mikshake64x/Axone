@@ -16,18 +16,18 @@ namespace FxUi
 {
 inline juce::Colour colour (int id)
 {
-    static const juce::uint32 light[] { 0xff0e8c83, 0xffa23bc9, 0xffc27a00, 0xff1c7ed6, 0xffd23a40 };
-    static const juce::uint32 dark[]  { 0xff3cc6ba, 0xffc77dff, 0xfff0a83a, 0xff5aa9f0, 0xffff7a7f };
+    static const juce::uint32 light[] { 0xff0e8c83, 0xffa23bc9, 0xffc27a00, 0xff1c7ed6, 0xffd23a40, 0xff2b8a4e };
+    static const juce::uint32 dark[]  { 0xff3cc6ba, 0xffc77dff, 0xfff0a83a, 0xff5aa9f0, 0xffff7a7f, 0xff5fd38a };
     return juce::Colour ((Soft::dark ? dark : light)[juce::jlimit (0, Fx::kCount - 1, id)]);
 }
 inline juce::String name (int id)
 {
-    static const char* n[] { "EQ 3 bandes", "Chorus", "Delay", "Reverb", "Distorsion" };
+    static const char* n[] { "EQ 3 bandes", "Chorus", "Delay", "Reverb", "Distorsion", "Compresseur" };
     return n[juce::jlimit (0, Fx::kCount - 1, id)];
 }
 inline juce::String shortName (int id)   // cases du panneau (1.1.47 : 5 colonnes, plus etroites)
 {
-    static const char* n[] { "EQ", "CHORUS", "DELAY", "REVERB", "DISTO" };
+    static const char* n[] { "EQ", "CHORUS", "DELAY", "REVERB", "DISTO", "COMP" };
     return n[juce::jlimit (0, Fx::kCount - 1, id)];
 }
 inline const char* onId (int id) { return Fx::onParamId (id); }
@@ -63,6 +63,7 @@ inline juce::String summary (AxoneProcessor& p, int id)
         case 1: return txt (p, "ch_voices") + U8 (" \xc2\xb7 ") + txt (p, "ch_rate");
         case 2: return txt (p, "dl_mode") + U8 (" \xc2\xb7 ") + (pv (p, "dl_mode") > 3.5f ? txt (p, "dl_haas") : pv (p, "dl_sync") > 0.5f ? txt (p, "dl_nl") : txt (p, "dl_tl"));
         case 4: return txt (p, "ds_type") + U8 (" \xc2\xb7 ") + txt (p, "ds_drive");
+        case 5: return txt (p, "cp_ratio") + U8 (" \xc2\xb7 ") + txt (p, "cp_char");
         default: return txt (p, "rv_model") + U8 (" \xc2\xb7 ") + txt (p, "rv_decay");
     }
 }
@@ -91,6 +92,10 @@ inline juce::Path icon (int id, juce::Rectangle<float> r)
     else if (id == 4)   // distorsion : une courbe de saturation
     {
         s.startNewSubPath (4, 34); s.cubicTo (22, 34, 34, 32, 46, 22); s.cubicTo (58, 12, 72, 6, 106, 6);
+    }
+    else if (id == 5)   // compresseur : la courbe, droite puis aplatie au-dessus du seuil
+    {
+        s.startNewSubPath (4, 36); s.lineTo (50, 15); s.quadraticTo (60, 11, 106, 7);
     }
     else
     {
@@ -221,6 +226,7 @@ private:
         m.addSectionHeader ("Ajouter un effet");
         const std::vector<std::pair<juce::String, std::vector<int>>> groups {
             { "Saturation", { Fx::DISTORTION } },
+            { "Dynamique", { Fx::COMP } },
             { U8 ("\xc3\x89galisation"), { Fx::EQ } },
             { "Modulation", { Fx::CHORUS } },
             { "Espace", { Fx::DELAY, Fx::REVERB } } };
@@ -362,17 +368,21 @@ public:
     juce::Colour accent;
     std::function<void (int)> onPicked;
 
+    // 1.1.54 : le bouton choisi est ENFONCE (creux), les autres en relief. Avant : l'inverse,
+    // le choix actif avait l'air relache.
+    static constexpr float kGap = 7.0f;
+    float cellW() const { const int n = juce::jmax (1, items.size()); return ((float) getWidth() - 6.0f - kGap * (float) (n - 1)) / (float) n; }
     void paint (juce::Graphics& g) override
     {
         const auto b = getLocalBounds().toFloat();
-        Soft::inset (g, b, 14.0f, 3);
         const int n = juce::jmax (1, items.size());
-        const float w = (b.getWidth() - 8.0f) / (float) n;
+        const float w = cellW();
         for (int i = 0; i < n; ++i)
         {
-            auto c = juce::Rectangle<float> (b.getX() + 4.0f + w * (float) i, b.getY() + 4.0f, w, b.getHeight() - 8.0f).reduced (2.0f, 0.0f);
+            auto c = juce::Rectangle<float> (b.getX() + 3.0f + (w + kGap) * (float) i, b.getY() + 4.0f, w, b.getHeight() - 8.0f);
             const bool on = i == cur;
-            if (on)
+            if (on) Soft::inset (g, c, 11.0f, 3);
+            else
             {
                 juce::Path p; p.addRoundedRectangle (c, 11.0f);
                 juce::DropShadow (Soft::shadow, 6, { 2, 2 }).drawForPath (g, p);
@@ -394,7 +404,7 @@ public:
     void mouseUp (const juce::MouseEvent& e) override
     {
         const int n = juce::jmax (1, items.size());
-        const int i = juce::jlimit (0, n - 1, (int) ((float) (e.x - 4) / ((float) (getWidth() - 8) / (float) n)));
+        const int i = juce::jlimit (0, n - 1, (int) (((float) e.x - 3.0f + kGap * 0.5f) / (cellW() + kGap)));
         att.setValueAsCompleteGesture ((float) i);
         if (onPicked) onPicked (i);
     }
@@ -822,6 +832,189 @@ public:
 };
 
 //==============================================================================
+// 1.1.54 : Compresseur. Courbe fixe (sortie selon l'entree) : compression au-dessus du seuil,
+// remontee de l'expansion en dessous (en bleu). Elle ne bouge que si un reglage change.
+inline juce::Colour expansionColour() { return juce::Colour (Soft::dark ? 0xff5aa9f0 : 0xff1c7ed6); }
+inline juce::Colour reductionColour() { return juce::Colour (Soft::dark ? 0xffffb347 : 0xffd9800b); }
+
+class CompGraph : public Graph
+{
+public:
+    using Graph::Graph;
+    juce::String sig() override
+    {
+        juce::String s;
+        for (auto* id : { "cp_ratio", "cp_char", "cp_input", "cp_knee", "cp_expand", "cp_output", "cp_mix", "cp_on" }) s << pv (proc, id) << ";";
+        return s;
+    }
+    static float magnitude (float over, float r, float k)   // meme courbe que FeedbackCompressor, en regime etabli
+    {
+        if (k > 0.0f && over > -k * 0.5f && over < k * 0.5f) { const float t = (over + k * 0.5f) / k; return t * t * k * 0.5f * (r - 1.0f) / r; }
+        return over > 0.0f ? over * (r - 1.0f) / r : 0.0f;
+    }
+    void content (juce::Graphics& g, juce::Rectangle<float> r) override
+    {
+        r.removeFromRight (150.0f);   // place des diodes (composant pose par-dessus)
+        static constexpr float ratios[7] { 2.0f, 3.0f, 4.0f, 6.0f, 10.0f, 20.0f, 100.0f };
+        const float ratio = ratios[juce::jlimit (0, 6, (int) pv (proc, "cp_ratio"))];
+        const bool overkill = (int) pv (proc, "cp_char") == 2;
+        const float knee = pv (proc, "cp_knee"), input = pv (proc, "cp_input"), output = pv (proc, "cp_output");
+        const float expand = pv (proc, "cp_expand"), mix = pv (proc, "cp_mix");
+        const float rUp = overkill ? juce::jmax (ratio, 20.0f) : ratio, kUp = overkill ? knee * 0.4f : knee;
+        constexpr float thr = -24.0f, lo = -60.0f, hi = 6.0f;
+        auto out = [&] (float x)
+        {
+            const float xi = x + input;
+            const float wet = xi - magnitude (xi - thr, rUp, kUp) + juce::jmin (magnitude (thr - xi, ratio, knee), expand) + output;
+            return juce::Decibels::gainToDecibels (mix * juce::Decibels::decibelsToGain (wet, -200.0f) + (1.0f - mix) * juce::Decibels::decibelsToGain (x, -200.0f), -200.0f);
+        };
+        auto area = r.withTrimmedLeft (34.0f).withTrimmedBottom (18.0f);
+        auto X = [&] (float db) { return area.getX() + (db - lo) / (hi - lo) * area.getWidth(); };
+        auto Y = [&] (float db) { return area.getBottom() - (juce::jlimit (lo, hi, db) - lo) / (hi - lo) * area.getHeight(); };
+        for (float db : { -48.0f, -36.0f, -24.0f, -12.0f, 0.0f })
+        {
+            g.setColour (Soft::track.withAlpha (0.35f));
+            g.drawVerticalLine (juce::roundToInt (X (db)), area.getY(), area.getBottom());
+            g.drawHorizontalLine (juce::roundToInt (Y (db)), area.getX(), area.getRight());
+            const juce::String t = db < 0.0f ? U8 ("\xe2\x88\x92") + juce::String ((int) -db) : juce::String ((int) db);
+            gridText (g, t, { X (db) - 20.0f, area.getBottom() + 3.0f, 40.0f, 14.0f }, juce::Justification::centred);
+            gridText (g, t, { r.getX(), Y (db) - 7.0f, 30.0f, 14.0f }, juce::Justification::centredRight);
+        }
+        const float dash[] { 5.0f, 5.0f };
+        g.setColour (Soft::track);
+        g.drawDashedLine (juce::Line<float> (X (lo), Y (lo), X (hi), Y (hi)), dash, 2, 1.3f);
+        const float tIn = thr - input;
+        if (tIn > lo && tIn < hi)
+        {
+            g.setColour (colour (Fx::COMP).withAlpha (0.35f));
+            g.drawVerticalLine (juce::roundToInt (X (tIn)), area.getY(), area.getBottom());
+        }
+        juce::Path curve, fill;
+        constexpr int N = 160;
+        std::vector<juce::Point<float>> below;
+        for (int i = 0; i <= N; ++i)
+        {
+            const float x = lo + (hi - lo) * (float) i / (float) N;
+            const juce::Point<float> pt (X (x), Y (out (x)));
+            if (i == 0) curve.startNewSubPath (pt); else curve.lineTo (pt);
+            if (x <= tIn) below.push_back (pt);
+        }
+        if (expand > 0.01f && below.size() > 1)
+        {
+            fill.startNewSubPath (below.front());
+            for (auto& q : below) fill.lineTo (q);
+            for (int i = (int) below.size() - 1; i >= 0; --i)
+            {
+                const float x = lo + (hi - lo) * (float) i / (float) N;
+                fill.lineTo (below[(size_t) i].x, juce::jmin (area.getBottom(), Y (x + input + output)));
+            }
+            fill.closeSubPath();
+            g.setColour (expansionColour().withAlpha (0.18f));
+            g.fillPath (fill);
+        }
+        g.setColour (colour (Fx::COMP));
+        g.strokePath (curve, juce::PathStrokeType (2.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+};
+
+// Deux colonnes de diodes, comme le Tripressor : GR a gauche (haut -> bas, 0-2-4-6-8-10-15-20-25-30 dB),
+// EXP a droite (bas -> haut, 0,2 dB par diode, 5 dB). Jamais les deux a la fois. Valeur en dB dessous.
+class GrLeds : public juce::Component, private juce::Timer
+{
+public:
+    explicit GrLeds (AxoneProcessor& p) : proc (p) { setInterceptsMouseClicks (false, false); startTimerHz (30); }
+    void paint (juce::Graphics& g) override
+    {
+        static constexpr float marks[] { 0.0f, 2.0f, 4.0f, 6.0f, 8.0f, 10.0f, 15.0f, 20.0f, 25.0f, 30.0f };
+        constexpr int nG = 27, nE = 25, nSeg = 9;
+        const auto b = getLocalBounds().toFloat();
+        const float xG = b.getX() + b.getWidth() * 0.36f, xE = b.getX() + b.getWidth() * 0.68f;
+        const float top = b.getY() + 26.0f, bot = b.getBottom() - 30.0f;
+        const float pG = (bot - top) / (float) (nG - 1), pE = (bot - top) / (float) (nE - 1);
+        const float rad = juce::jmin (4.2f, pG * 0.46f);
+        auto frac = [=] (float db)
+        {
+            db = juce::jlimit (0.0f, 30.0f, db);
+            for (int i = 0; i < nSeg; ++i)
+                if (db <= marks[i + 1]) return ((float) i + (db - marks[i]) / (marks[i + 1] - marks[i])) / (float) nSeg;
+            return 1.0f;
+        };
+        auto grad = [] (const std::initializer_list<std::pair<float, juce::uint32>>& st, float t)
+        {
+            auto prev = *st.begin();
+            for (auto& s2 : st)
+            {
+                if (t <= s2.first)
+                {
+                    const float u = s2.first > prev.first ? (t - prev.first) / (s2.first - prev.first) : 0.0f;
+                    return juce::Colour (prev.second).interpolatedWith (juce::Colour (s2.second), u);
+                }
+                prev = s2;
+            }
+            return juce::Colour (prev.second);
+        };
+        const juce::Colour off (Soft::dark ? 0xff20232a : 0xffc9ced6), ring (Soft::dark ? 0xff0e1013 : 0xffaeb4be);
+        auto led = [&] (float x, float y, bool on, juce::Colour c)
+        {
+            const juce::Rectangle<float> e (x - rad, y - rad, rad * 2.0f, rad * 2.0f);
+            g.setColour (on ? c : off); g.fillEllipse (e);
+            g.setColour (ring); g.drawEllipse (e, 0.6f);
+            if (on) { g.setColour (juce::Colours::white.withAlpha (0.55f)); g.fillEllipse (x - rad * 0.55f, y - rad * 0.6f, rad * 0.7f, rad * 0.7f); }
+        };
+        const float litG = red > 0.0f ? frac (red) * (float) nG : 0.0f, litE = up > 0.0f ? juce::jmin ((float) nE, up / 0.2f) : 0.0f;
+        for (int i = 0; i < nG; ++i)
+            led (xG, top + (float) i * pG, litG > (float) i + 0.5f,
+                 grad ({ { 0.0f, 0xff39ff6a }, { 0.35f, 0xff39ff6a }, { 0.6f, 0xfff5e642 }, { 0.8f, 0xffff8c1a }, { 1.0f, 0xffff3b30 } }, (float) i / (float) (nG - 1)));
+        for (int i = 0; i < nE; ++i)
+            led (xE, bot - (float) i * pE, litE > (float) i + 0.5f,
+                 grad ({ { 0.0f, 0xff2fb6ff }, { 0.5f, 0xff00e5ff }, { 1.0f, 0xffb46cff } }, (float) i / (float) (nE - 1)));
+
+        const auto f = Soft::mono (12.5f).boldened();
+        g.setFont (f);
+        for (int j = 1; j <= nSeg; ++j)   // graduations GR : a la fin de chaque groupe de 3 diodes
+        {
+            const float y = top + (float) (j * 3 - 1) * pG;
+            g.setColour (Soft::muted); g.drawHorizontalLine (juce::roundToInt (y), xG - rad - 7.0f, xG - rad - 2.0f);
+            g.setColour (Soft::ink); g.drawText (juce::String ((int) marks[j]), juce::Rectangle<float> (b.getX(), y - 8.0f, xG - rad - 9.0f - b.getX(), 16.0f), juce::Justification::centredRight);
+        }
+        for (int k = 1; k <= 5; ++k)      // graduations EXP : tous les 1 dB (5 diodes)
+        {
+            const float y = bot - (float) (k * 5 - 1) * pE;
+            g.setColour (Soft::muted); g.drawHorizontalLine (juce::roundToInt (y), xE + rad + 2.0f, xE + rad + 7.0f);
+            g.setColour (Soft::ink); g.drawText ("+" + juce::String (k), juce::Rectangle<float> (xE + rad + 9.0f, y - 8.0f, b.getRight() - xE - rad - 9.0f, 16.0f), juce::Justification::centredLeft);
+        }
+        g.setFont (Soft::font (12.0f, true));
+        g.setColour (reductionColour()); g.drawText ("GR", juce::Rectangle<float> (xG - 20.0f, b.getY(), 40.0f, 18.0f), juce::Justification::centred);
+        g.setColour (expansionColour()); g.drawText ("EXP", juce::Rectangle<float> (xE - 20.0f, b.getY(), 40.0f, 18.0f), juce::Justification::centred);
+        g.setFont (Soft::mono (14.0f).boldened());
+        auto val = [] (float v) { return juce::String (v, 1).replaceCharacter ('.', ','); };
+        g.setColour (red > 0.05f ? reductionColour() : Soft::muted);
+        g.drawText (red > 0.05f ? U8 ("\xe2\x88\x92") + val (red) : juce::String ("0,0"), juce::Rectangle<float> (xG - 30.0f, b.getBottom() - 20.0f, 60.0f, 18.0f), juce::Justification::centred);
+        g.setColour (up > 0.05f ? expansionColour() : Soft::muted);
+        g.drawText (up > 0.05f ? "+" + val (up) : juce::String ("0,0"), juce::Rectangle<float> (xE - 30.0f, b.getBottom() - 20.0f, 60.0f, 18.0f), juce::Justification::centred);
+    }
+private:
+    void timerCallback() override
+    {
+        if (! isShowing()) return;
+        // attaque immediate, retombee douce (comme le GRMeter du Tripressor)
+        static const juce::String forced = juce::SystemStats::getEnvironmentVariable ("AXONE_GRTEST", {});   // verification : valeur imposee
+        const float v = forced.isNotEmpty() ? forced.getFloatValue() : proc.fx.cmp.meterDb.load();
+        const float r = juce::jmax (0.0f, v), u = juce::jmax (0.0f, -v);
+        const float nr = r >= red ? r : red * 0.82f, nu = u >= up ? u : up * 0.82f;
+        const float newRed = nr < 0.02f ? 0.0f : nr, newUp = nu < 0.02f ? 0.0f : nu;
+        if (std::abs (newRed - red) > 0.01f || std::abs (newUp - up) > 0.01f || Soft::dark != wasDark)
+        {
+            red = newRed; up = newUp; wasDark = Soft::dark;
+            repaint();
+        }
+    }
+    AxoneProcessor& proc;
+    float red = 0.0f, up = 0.0f;
+    bool wasDark = Soft::dark;
+};
+
+//==============================================================================
 // Fenetre d'un effet
 class Window : public juce::Component, private juce::Timer
 {
@@ -849,7 +1042,7 @@ public:
     {
         stopTimer();
         batts.clear(); knobs.clear(); segs.clear(); btns.clear(); gl.clear();
-        graph = nullptr; tailView = nullptr;
+        graph = nullptr; tailView = nullptr; meter = nullptr;
         parts.clear();          // les ecrans OpenGL sont detruits avec la fenetre
         onAtt.reset();
         fxId = -1;
@@ -871,9 +1064,12 @@ public:
         g.drawText (name (fxId), juce::Rectangle<float> (52.0f, 22.0f, 300.0f, 34.0f), juce::Justification::centredLeft);
         int slot = 0;
         for (int s = 0; s < Fx::kCount; ++s) if (proc.fxAt (s) == fxId) slot = s;
-        g.setColour (Soft::muted);
-        g.setFont (Soft::font (13.0f));
-        g.drawText (U8 ("Multi-effet \xc2\xb7 case ") + juce::String (slot + 1) + U8 (" \xc2\xb7 st\xc3\xa9r\xc3\xa9o"), juce::Rectangle<float> (260.0f, 22.0f, 420.0f, 34.0f), juce::Justification::centredLeft);
+        if (fxId != Fx::COMP)   // 1.1.54 : le compresseur n'a que son nom
+        {
+            g.setColour (Soft::muted);
+            g.setFont (Soft::font (13.0f));
+            g.drawText (U8 ("Multi-effet \xc2\xb7 case ") + juce::String (slot + 1) + U8 (" \xc2\xb7 st\xc3\xa9r\xc3\xa9o"), juce::Rectangle<float> (260.0f, 22.0f, 420.0f, 34.0f), juce::Justification::centredLeft);
+        }
         for (auto& c : cards) Soft::raised (g, c.toFloat(), 18.0f, 6);
         for (auto& t : titles)
         {
@@ -934,6 +1130,26 @@ public:
                 row ({ knobs[(size_t) (b * 3)], knobs[(size_t) (b * 3 + 1)], knobs[(size_t) (b * 3 + 2)] }, juce::Rectangle<int> (cards[(size_t) b].getX() + 6, y + 96, cw - 12, 140));
             row ({ knobs[9] }, juce::Rectangle<int> (cards[3].getX() + 6, y + 46, cw - 12, 120));
             helpRect = juce::Rectangle<int> (cards[3].getX() + 18, y + 170, cw - 36, 76);
+        }
+        else if (fxId == Fx::COMP)
+        {
+            titles.push_back ({ "RATIO", { x0 + 4, 72, 66, 48 }, 9 });
+            segs[0]->setBounds (x0 + 70, 72, w - 70, 48);
+            const int rw = 300, top = 136, gh = 344, gw = w - rw - 16;
+            graph->setBounds (x0, top, gw, gh);
+            if (meter != nullptr) meter->setBounds (x0 + gw - 160, top + 10, 146, gh - 20);
+            const juce::Rectangle<int> charCard (x0 + gw + 16, top, rw, 96);
+            cards.push_back (charCard);
+            titles.push_back ({ U8 ("Caract\xc3\xa8re"), charCard.reduced (18, 0).withHeight (34).translated (0, 4), 9 });
+            segs[1]->setBounds (charCard.getX() + 12, charCard.getY() + 40, rw - 24, 46);
+            const juce::Rectangle<int> detCard (charCard.getX(), top + 96 + 14, rw, gh - 96 - 14);
+            cards.push_back (detCard);
+            titles.push_back ({ U8 ("D\xc3\xa9tecteur"), detCard.reduced (18, 0).withHeight (34).translated (0, 6), 9 });
+            int bx = detCard.getRight() - 14;
+            for (int i = 2; i >= 0; --i) { btns[(size_t) i]->setBounds (bx - 56, detCard.getY() + 10, 56, 30); bx -= 62; }
+            row ({ knobs[7], knobs[8], knobs[9] }, juce::Rectangle<int> (detCard.getX() + 4, detCard.getY() + 46, rw - 8, detCard.getHeight() - 50));
+            cards.push_back ({ x0, top + gh + 16, w, 176 });
+            row ({ knobs[0], knobs[1], knobs[2], knobs[3], knobs[4], knobs[5], knobs[6] }, cards.back().reduced (8));
         }
         else if (fxId == Fx::DISTORTION)
         {
@@ -1022,7 +1238,7 @@ private:
     {
         batts.clear();
         knobs.clear(); segs.clear(); btns.clear(); gl.clear();
-        graph = nullptr; tailView = nullptr;
+        graph = nullptr; tailView = nullptr; meter = nullptr;
         parts.clear();
         onAtt.reset();
         onAtt = std::make_unique<juce::ButtonParameterAttachment> (*proc.apvts.getParameter (onId (fxId)), onBtn);
@@ -1059,6 +1275,18 @@ private:
             knob ("dl_low", "LOW CUT", 56); knob ("dl_high", "HIGH CUT", 56); knob ("dl_haas", "HAAS", 56);
             help = U8 ("SYNC : temps en valeurs de note, cal\xc3\xa9" "es sur le tempo. G = D : les deux c\xc3\xb4t\xc3\xa9s bougent ensemble. LOW / HIGH CUT : les r\xc3\xa9p\xc3\xa9titions s'assombrissent ou s'all\xc3\xa8gent.");
         }
+        else if (fxId == Fx::COMP)
+        {
+            graph = new CompGraph (proc);
+            seg ("cp_ratio");
+            seg ("cp_char");
+            toggle ("cp_hp", "HP"); toggle ("cp_bell", "BELL"); toggle ("cp_link", "LINK");
+            knob ("cp_input", "INPUT", 64); knob ("cp_attack", "ATTACK", 64); knob ("cp_release", "RELEASE", 64); knob ("cp_knee", "KNEE", 64);
+            knob ("cp_expand", "EXPANSION", 64); knob ("cp_output", "OUTPUT", 64); knob ("cp_mix", "MIX", 64);
+            knob ("cp_hpf", "HP", 50); knob ("cp_bellf", "BELL", 50); knob ("cp_bellg", "GAIN", 50);
+            help = {};
+            meter = new GrLeds (proc);
+        }
         else if (fxId == Fx::DISTORTION)
         {
             graph = new DistGraph (proc);
@@ -1083,6 +1311,7 @@ private:
         parts.add (graph);
         addAndMakeVisible (graph);
         graph->toBack();
+        if (meter != nullptr) { parts.add (meter); addAndMakeVisible (meter); meter->toFront (false); }
         if (tailView != nullptr)
         {
             parts.add (tailView);
@@ -1138,6 +1367,11 @@ private:
     // delay : notes ou ms selon SYNC, TEMPS D grise si inutile, HAAS seulement en mode Haas
     void updateStates()
     {
+        if (fxId == Fx::COMP && knobs.size() >= 10)   // reglages du detecteur grises si leur filtre est coupe
+        {
+            const float hp = pv (proc, "cp_hp") > 0.5f ? 1.0f : 0.4f, bell = pv (proc, "cp_bell") > 0.5f ? 1.0f : 0.4f;
+            knobs[7]->setAlpha (hp); knobs[8]->setAlpha (bell); knobs[9]->setAlpha (bell);
+        }
         if (fxId == 2 && knobs.size() >= 11)
         {
             const bool sync = pv (proc, "dl_sync") > 0.5f, link = pv (proc, "dl_link") > 0.5f;
@@ -1168,6 +1402,7 @@ private:
     std::vector<ChoiceSeg*> segs;
     std::vector<juce::TextButton*> btns;
     juce::Component* graph = nullptr;
+    juce::Component* meter = nullptr;   // diodes du compresseur
     FxGl::TailView* tailView = nullptr;
     std::vector<FxGl::LineView*> gl;
     std::vector<juce::Rectangle<int>> cards;

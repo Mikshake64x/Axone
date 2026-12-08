@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cmath>
 #include <vector>
+#include "FeedbackCompressor.h"   // 1.1.54 : moteur du Suppressor
 
 //==============================================================================
 // Multi-effet d'Axone (1.1.23) : EQ 3 bandes, Chorus, Delay stereo (5 modes),
@@ -15,10 +16,10 @@
 namespace Fx
 {
 constexpr double kPi = 3.14159265358979323846;
-enum Id { EQ = 0, CHORUS, DELAY, REVERB, DISTORTION, kCount };   // 1.1.47 : + Distorsion
+enum Id { EQ = 0, CHORUS, DELAY, REVERB, DISTORTION, COMP, kCount };   // 1.1.47 : + Distorsion, 1.1.54 : + Compresseur
 inline const char* onParamId (int id)
 {
-    static const char* n[] { "eq_on", "ch_on", "dl_on", "rv_on", "ds_on" };
+    static const char* n[] { "eq_on", "ch_on", "dl_on", "rv_on", "ds_on", "cp_on" };
     return n[id < 0 ? 0 : id >= kCount ? kCount - 1 : id];
 }
 
@@ -580,11 +581,87 @@ private:
 };
 
 //------------------------------------------------------------------------------
+// 1.1.54 : Compresseur = le FeedbackCompressor du Suppressor, sans changement (un par canal).
+// Reglages pilotes comme le Suppressor en mode Comp : compression et expansion tournent
+// ensemble (AboveBelowMode::Both), l'expansion reprend ratio, coude, attaque et release de
+// la compression, sa plage (EXPANSION) a 0 = pas d'expansion. Caractere : Optical / Overkill
+// (British). NUKE : coloration minimale de 30 %, comme le Suppressor. LINK : les deux canaux
+// partagent le niveau du detecteur. Ajouts pour Axone : coude (KNEE) reglable, MIX parallele.
+class Compressor
+{
+public:
+    struct P { int ratio, character; float input, attack, release, knee, expand, output, mix; bool hp; float hpf; bool bell; float bellf, bellg; bool link; };
+    std::atomic<float> meterDb { 0.0f };   // > 0 : reduction, < 0 : expansion (jamais les deux)
+
+    void prepare (double rate) { for (auto& c : comp) c.prepare (rate); mixS = -1.0f; meterDb.store (0.0f); }
+    void reset() { for (auto& c : comp) c.reset(); meterDb.store (0.0f); }
+
+    void process (float* L, float* R, int n, const P& p)
+    {
+        static constexpr float ratios[7] { 2.0f, 3.0f, 4.0f, 6.0f, 10.0f, 20.0f, 100.0f };
+        const int ri = juce::jlimit (0, 6, p.ratio);
+        const float colour = ri == 6 ? 30.0f : 0.0f;
+        for (auto& c : comp)
+        {
+            c.setInputDriveDb (p.input);
+            c.setRatio (ratios[ri]);
+            c.setKneeDb (p.knee);
+            c.setAttackMs (p.attack);
+            c.setReleaseMs (p.release);
+            c.setOutputDb (p.output);
+            c.setOptoCharacter (p.character == 1);
+            c.setBritishMode (p.character == 2);
+            c.setBelowRatio (ratios[ri]);
+            c.setBelowKneeDb (p.knee);
+            c.setBelowAttackMs (p.attack);
+            c.setBelowReleaseMs (p.release);
+            c.setAboveBelowMode (FeedbackCompressor::AboveBelowMode::Both);
+            c.setExpandRangeDb (p.expand);
+            c.setDetectorHpEngaged (p.hp);
+            c.setDetectorHpFrequency (p.hpf);
+            c.setDetectorHpSlopeSteps (2);
+            c.setDetectorBandEmphasis (p.bell);
+            c.setDetectorBellFrequency (p.bellf);
+            c.setDetectorBellGainDb (p.bellg);
+            c.setAudioHpEngaged (false);
+            c.setColourAmount (colour);
+            c.setColourHarmonicBias (0.0f);
+        }
+        const float mix = juce::jlimit (0.0f, 1.0f, p.mix);
+        if (mixS < 0.0f) mixS = mix;
+        const float mStep = (mix - mixS) / (float) juce::jmax (1, n);
+        for (int i = 0; i < n; ++i)
+        {
+            const float dl = L[i], dr = R[i];
+            const float yl = comp[0].processSample (dl);
+            const float yr = comp[1].processSample (dr);
+            if (p.link)
+            {
+                const float combined = 0.5f * (comp[0].getFeedbackTapLevel() + comp[1].getFeedbackTapLevel());
+                comp[0].setFeedbackTapLevel (combined);
+                comp[1].setFeedbackTapLevel (combined);
+            }
+            mixS += mStep;
+            L[i] = dl + (yl - dl) * mixS;
+            R[i] = dr + (yr - dr) * mixS;
+        }
+        mixS = mix;
+        const float eL = comp[0].getGainReductionDb(), eR = comp[1].getGainReductionDb();
+        const float red = juce::jmax (0.0f, eL, eR), up = juce::jmax (0.0f, -eL, -eR);
+        meterDb.store (red > 0.0f ? red : -up);
+    }
+
+private:
+    FeedbackCompressor comp[2];
+    float mixS = -1.0f;
+};
+
+//------------------------------------------------------------------------------
 // La chaine : lit les parametres, applique les effets dans l'ordre choisi.
 class Chain
 {
 public:
-    std::atomic<int> orderPacked { 0 | (1 << 4) | (2 << 8) | (3 << 12) | (4 << 16) };   // effet de la case 1..5
+    std::atomic<int> orderPacked { 0 | (1 << 4) | (2 << 8) | (3 << 12) | (4 << 16) | (5 << 20) };   // effet de la case 1..6
     static int unpack (int packed, int slot) { return (packed >> (slot * 4)) & 15; }
     static int pack (const int* o) { int v = 0; for (int i = 0; i < kCount; ++i) v |= (o[i] & 15) << (i * 4); return v; }
 
@@ -603,11 +680,14 @@ public:
         dlWidth = r ("dl_width"); dlLow = r ("dl_low"); dlHigh = r ("dl_high"); dlHaas = r ("dl_haas");
         rvModel = r ("rv_model"); rvSend = r ("rv_send"); rvMix = r ("rv_mix"); rvSize = r ("rv_size"); rvDecay = r ("rv_decay");
         rvPre = r ("rv_pre"); rvDamp = r ("rv_damp"); rvWidth = r ("rv_width"); rvLow = r ("rv_low"); rvHigh = r ("rv_high");
+        cpRatio = r ("cp_ratio"); cpChar = r ("cp_char"); cpInput = r ("cp_input"); cpAttack = r ("cp_attack"); cpRelease = r ("cp_release");
+        cpKnee = r ("cp_knee"); cpExpand = r ("cp_expand"); cpOutput = r ("cp_output"); cpMix = r ("cp_mix");
+        cpHp = r ("cp_hp"); cpHpf = r ("cp_hpf"); cpBell = r ("cp_bell"); cpBellf = r ("cp_bellf"); cpBellg = r ("cp_bellg"); cpLink = r ("cp_link");
     }
 
     void prepare (double sr, int block)
     {
-        eq.prepare (sr); cho.prepare (sr); dly.prepare (sr); rev.prepare (sr); dist.prepare (sr, block);
+        eq.prepare (sr); cho.prepare (sr); dly.prepare (sr); rev.prepare (sr); dist.prepare (sr, block); cmp.prepare (sr);
         // Lot 3 (audit) : marge pour un hote qui envoie plus que prevu -> pas d'allocation dans process()
         tmpL.assign ((size_t) juce::jmax (8192, block * 2), 0.0f);
         tmpR.assign ((size_t) juce::jmax (8192, block * 2), 0.0f);
@@ -626,12 +706,12 @@ public:
             const float target = on[id] != nullptr && on[id]->load() > 0.5f ? 1.0f : 0.0f;
             if (target == 0.0f && amt[id] <= 0.0f)                    // eteint : le son passe tel quel
             {
-                if (id == DELAY) dly.tail.addSilence (n); else if (id == REVERB) rev.tail.addSilence (n);
+                if (id == DELAY) dly.tail.addSilence (n); else if (id == REVERB) rev.tail.addSilence (n); else if (id == COMP) cmp.meterDb.store (0.0f);
                 continue;
             }
             if (amt[id] <= 0.0f)                                        // rallume : on repart d'un effet vide
             {
-                if (id == EQ) eq.reset(); else if (id == CHORUS) cho.reset(); else if (id == DELAY) dly.reset(); else if (id == DISTORTION) dist.reset(); else rev.reset();
+                if (id == EQ) eq.reset(); else if (id == CHORUS) cho.reset(); else if (id == DELAY) dly.reset(); else if (id == DISTORTION) dist.reset(); else if (id == COMP) cmp.reset(); else rev.reset();
             }
             const bool full = target == 1.0f && amt[id] >= 1.0f;
             float* pl = full ? L : tmpL.data();
@@ -677,6 +757,13 @@ private:
             Distortion::P p { (int) v (dsType, 1.0f), v (dsDrive), v (dsTone, 20000.0f), v (dsLevel), v (dsMix, 1.0f), (int) v (dsOs, 1.0f) };
             dist.process (L, R, n, p);
         }
+        else if (id == COMP)
+        {
+            Compressor::P p { (int) v (cpRatio, 3.0f), (int) v (cpChar), v (cpInput), v (cpAttack, 5.6f), v (cpRelease, 260.0f), v (cpKnee, 9.0f),
+                              v (cpExpand), v (cpOutput), v (cpMix, 1.0f), v (cpHp) > 0.5f, v (cpHpf, 100.0f), v (cpBell) > 0.5f, v (cpBellf, 650.0f),
+                              v (cpBellg, 6.0f), v (cpLink, 1.0f) > 0.5f };
+            cmp.process (L, R, n, p);
+        }
         else
         {
             Reverb::P p { (int) v (rvModel), v (rvSend), v (rvMix), v (rvSize), v (rvDecay), v (rvPre), v (rvDamp), v (rvWidth), v (rvLow), v (rvHigh) };
@@ -686,6 +773,7 @@ private:
 
     Eq eq; Chorus cho; Delay dly; Reverb rev; Distortion dist;
 public:
+    Compressor cmp;   // public : les diodes de sa fenetre lisent cmp.meterDb
     const TailMeter& tail (int id) const { return id == DELAY ? dly.tail : rev.tail; }
 private:
     std::vector<float> tmpL, tmpR;
@@ -696,5 +784,7 @@ private:
     std::atomic<float>* dlMode {}, * dlSync {}, * dlLink {}, * dlNl {}, * dlNr {}, * dlTl {}, * dlTr {}, * dlFb {}, * dlSend {}, * dlMix {}, * dlWidth {}, * dlLow {}, * dlHigh {}, * dlHaas {};
     std::atomic<float>* dsType {}, * dsDrive {}, * dsTone {}, * dsLevel {}, * dsMix {}, * dsOs {};
     std::atomic<float>* rvModel {}, * rvSend {}, * rvMix {}, * rvSize {}, * rvDecay {}, * rvPre {}, * rvDamp {}, * rvWidth {}, * rvLow {}, * rvHigh {};
+    std::atomic<float>* cpRatio {}, * cpChar {}, * cpInput {}, * cpAttack {}, * cpRelease {}, * cpKnee {}, * cpExpand {}, * cpOutput {}, * cpMix {};
+    std::atomic<float>* cpHp {}, * cpHpf {}, * cpBell {}, * cpBellf {}, * cpBellg {}, * cpLink {};
 };
 } // namespace Fx
