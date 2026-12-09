@@ -503,7 +503,7 @@ std::shared_ptr<Wavetable> Wavetable::shared (const juce::String& source)
 {
     static std::mutex m;
     static std::map<juce::String, std::pair<juce::int64, std::shared_ptr<Wavetable>>> cache;
-    const bool isBuiltin = source.startsWith ("builtin:") || source.startsWith ("premium:");
+    const bool isBuiltin = source.startsWith ("builtin:") || source.startsWith ("premium:") || source.startsWith ("analog:");
     const juce::int64 stamp = isBuiltin ? 0 : juce::File (source).getLastModificationTime().toMilliseconds();
     {
         const std::lock_guard<std::mutex> l (m);
@@ -516,7 +516,7 @@ std::shared_ptr<Wavetable> Wavetable::shared (const juce::String& source)
     if (! isBuiltin)
     {
         int files = 0;
-        auto isFile = [] (const juce::String& k) { return ! k.startsWith ("builtin:") && ! k.startsWith ("premium:"); };
+        auto isFile = [] (const juce::String& k) { return ! k.startsWith ("builtin:") && ! k.startsWith ("premium:") && ! k.startsWith ("analog:"); };
         for (auto& e : cache) if (isFile (e.first)) ++files;
         if (files >= 8)   // pas plus de 8 fichiers gardes
             for (auto it = cache.begin(); it != cache.end(); ++it)
@@ -526,8 +526,30 @@ std::shared_ptr<Wavetable> Wavetable::shared (const juce::String& source)
     return t;
 }
 
+// 1.1.63 : oscillateurs analogiques. Le son est calcule par le moteur (vrai signal) ; ces images
+// (forme selon POSITION) servent seulement aux ecrans.
+juce::StringArray Wavetable::analogNames()
+{
+    return { "Sinus", "Triangle", "Requin", "Scie", U8 ("Carr\xc3\xa9"), "Pulse" };
+}
+
+std::unique_ptr<Wavetable> Wavetable::analogOsc (int shape)
+{
+    shape = juce::jlimit (0, (int) kAnalogShapes - 1, shape);
+    constexpr int F = 33;
+    std::vector<float> fr ((size_t) F * N);
+    for (int f = 0; f < F; ++f)
+        for (int i = 0; i < N; ++i)
+            fr[(size_t) f * N + (size_t) i] = analogNaive (shape, (float) f / (float) (F - 1), (float) i / (float) N);
+    auto t = fromFrames (fr, F, analogNames()[shape], "analog:" + juce::String (shape));
+    if (t != nullptr) t->analog = shape;
+    return t;
+}
+
 std::unique_ptr<Wavetable> Wavetable::fromSource (const juce::String& source)
 {
+    if (source.startsWith ("analog:"))
+        return analogOsc (source.fromFirstOccurrenceOf (":", false, false).getIntValue());
     if (source.startsWith ("builtin:"))
         return builtin (source.fromFirstOccurrenceOf (":", false, false).getIntValue());
     if (source.startsWith ("premium:"))

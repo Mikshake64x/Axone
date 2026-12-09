@@ -347,6 +347,7 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
             const int id = ui.table.getSelectedId();
             if (id >= 1 && id <= 50) proc.loadTable (slotOf (o), "builtin:" + juce::String (id - 1));
             else if (id >= 200 && id < 300) proc.loadTable (slotOf (o), "premium:" + Wavetable::premiumFile (id - 200));
+            else if (id >= 400 && id < 400 + Wavetable::kAnalogShapes) proc.loadTable (slotOf (o), "analog:" + juce::String (id - 400));   // 1.1.63
             else if (id >= 1000 && id - 1000 < (int) ui.userFiles.size()) proc.loadTable (slotOf (o), ui.userFiles[(size_t) (id - 1000)].getFullPathName());
             else if (id == 999) chooseWav (o);
             else if (id == 998) Wavetable::userFolder().startAsProcess();
@@ -1011,6 +1012,11 @@ void AxonePanel::fillTableBox (int o)
         const auto pn = Wavetable::premiumNames();
         for (int i : sorted (pn, 0, pn.size())) prem.addItem (200 + i, pn[i]);
         root->addSubMenu ("Premium", prem);
+        // 1.1.63 : vrais signaux (pas des tables), seuls dans leur categorie
+        juce::PopupMenu osca;
+        const auto an = Wavetable::analogNames();
+        for (int i = 0; i < an.size(); ++i) osca.addItem (400 + i, an[i]);
+        root->addSubMenu ("Oscillateurs analogiques", osca);
     }
     u.userFiles.clear();
     auto byName = [] (const juce::File& a, const juce::File& b) { return a.getFileName().compareIgnoreCase (b.getFileName()) < 0; };
@@ -1038,6 +1044,7 @@ void AxonePanel::fillTableBox (int o)
     const auto src = proc.tableSource (slotOf (o));
     int sel = 0;
     if (src.startsWith ("builtin:")) sel = src.fromFirstOccurrenceOf (":", false, false).getIntValue() + 1;
+    else if (src.startsWith ("analog:")) sel = 400 + src.fromFirstOccurrenceOf (":", false, false).getIntValue();
     else if (src.startsWith ("premium:"))
     {
         for (int i = 0; i < Wavetable::premiumNames().size(); ++i)
@@ -1178,8 +1185,9 @@ void AxonePanel::resized()
         for (int k = 0; k < 8; ++k)
             u.knobs[(size_t) k]->setBounds (in.getX() + juce::roundToInt (step * ((float) k + 0.5f)) - 34, in.getY() + 220, 68, u.knobs[(size_t) k]->preferredHeight());
         for (int k = 0; k < 8; ++k) u.knobs2[(size_t) k]->setBounds (u.knobs[(size_t) k]->getBounds());
-        u.send[0].setBounds (in.getX() + 124, in.getBottom() - 22, 146, 22);
-        u.send[1].setBounds (in.getX() + 352, in.getBottom() - 22, 146, 22);
+        // 1.1.63 : rangee ENVOIS 6 px plus bas (place pour la 2e ligne de pastilles des molettes)
+        u.send[0].setBounds (in.getX() + 124, in.getBottom() - 16, 146, 22);
+        u.send[1].setBounds (in.getX() + 352, in.getBottom() - 16, 146, 22);
     }
 
     // sub
@@ -1371,9 +1379,9 @@ void AxonePanel::drawMain (juce::Graphics& g)
         Soft::raised (g, oscPanel[o].toFloat(), 22.0f, 9);
         const auto in = oscPanel[o].reduced (16);
         title ({ in.getX() + 62, in.getY(), 64, 28 }, "OSC " + juce::String (o + 1));
-        small ({ in.getX(), in.getBottom() - 22, 66, 22 }, "ENVOIS");
-        small ({ in.getX() + 58, in.getBottom() - 22, 60, 22 }, "VERS F1", juce::Justification::centredRight);
-        small ({ in.getX() + 280, in.getBottom() - 22, 66, 22 }, "VERS F2", juce::Justification::centredRight);
+        small ({ in.getX(), in.getBottom() - 16, 66, 22 }, "ENVOIS");   // 1.1.63 : 6 px plus bas
+        small ({ in.getX() + 58, in.getBottom() - 16, 60, 22 }, "VERS F1", juce::Justification::centredRight);
+        small ({ in.getX() + 280, in.getBottom() - 16, 66, 22 }, "VERS F2", juce::Justification::centredRight);
     }
     Soft::raised (g, subPanel.toFloat(), 22.0f, 9);
     title ({ subPanel.getX() + 16 + 62, subPanel.getY() + 16, 80, 28 }, "Sub");

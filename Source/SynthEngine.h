@@ -104,7 +104,7 @@ private:
         double subPh = 0.0;
         float noiseLp[2] {};              // couleur du bruit
         juce::uint32 noiseSeed = 1;
-        struct OscState { float fp = 0, k = 1, ph = 0, lvl = 0, lev = 0, fp2 = 0, mo = 0, k2 = 1, phB = 0, lvl2 = 0, lev2 = 0; double offSm = 0; bool fresh = true; const Wavetable* tbl = nullptr; const Wavetable* tbl2 = nullptr; };
+        struct OscState { float fp = 0, k = 1, ph = 0, lvl = 0, lev = 0, fp2 = 0, mo = 0, k2 = 1, phB = 0, lvl2 = 0, lev2 = 0; double offSm = 0; float dr = 0, dT = 0; double dLeft = 0; bool fresh = true; const Wavetable* tbl = nullptr; const Wavetable* tbl2 = nullptr; };
         OscState os[2];
         bool active() const noexcept { return env[0].st != Env::Idle; }
     };
@@ -165,7 +165,8 @@ private:
     float wheelSemis = 0.0f;
     // 1.1.62 : PITCH general lisse (la molette avance par demi-tons, le son glisse)
     double pitchSm = 0.0;
-    juce::Random driftRng { 0x5eed };   // DERIVE des LFO : son propre tirage (les autres hasards ne bougent pas)
+    juce::Random driftRng { 0x5eed };
+    juce::Random anaRng { 0xa7a10 };   // 1.1.63 : derive des oscillateurs analogiques   // DERIVE des LFO : son propre tirage (les autres hasards ne bougent pas)
     bool pitchSmInit = false;
     static constexpr double kPitchSlew = 60.0;   // demi-tons par seconde
     double samplePos = 0.0;

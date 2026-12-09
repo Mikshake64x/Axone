@@ -14,6 +14,44 @@ struct Wavetable
     juce::String name;    // affiche
     juce::String source;  // "builtin:<i>" ou chemin du .wav
     int numFrames = 0;
+    // 1.1.63 : >= 0 : OSCILLATEUR ANALOGIQUE (vrai signal calcule a chaque echantillon par le
+    // moteur, source "analog:<i>") ; ses images ne servent qu'a l'affichage. -1 : vraie table.
+    int analog = -1;
+    enum AnalogShape { aSine = 0, aTri, aShark, aSaw, aSquare, aPulse, kAnalogShapes };
+    // forme sans correction de front (affichage, et base du moteur) ; shp = POSITION (0..1)
+    static float analogPw (int shape, float shp) noexcept { return shape == aSquare ? 0.5f - 0.45f * shp : 0.25f - 0.22f * shp; }
+    static float analogNaive (int shape, float shp, float x) noexcept
+    {
+        constexpr float twoPi = 6.2831853f;
+        switch (shape)
+        {
+            case aSine: return std::sin (twoPi * x);
+            case aTri:   // POSITION : symetrie (triangle -> rampe)
+            {
+                const float pk = 0.5f - 0.45f * shp;
+                return x < pk ? -1.0f + 2.0f * x / pk : 1.0f - 2.0f * (x - pk) / (1.0f - pk);
+            }
+            case aShark:   // "requin" Moog : montee bombee (charge), descente droite
+            {
+                const float pk = 0.85f - 0.3f * shp;
+                float y;
+                if (x < pk) { const float u = 1.0f - x / pk; y = 1.0f - 2.0f * u * u; }
+                else y = 1.0f - 2.0f * (x - pk) / (1.0f - pk);
+                const float dc = pk / 3.0f;
+                return (y - dc) / (1.0f + dc);
+            }
+            case aSaw:   // rampe tres legerement bombee, retour brutal
+                return 2.0f * x - 1.0f + 0.4f * x * (1.0f - x) - 0.0667f;   // bombe 0,1 (parabole), sans continu
+            default:     // carre / pulse : leger affaissement des paliers (couplage)
+            {
+                const float pw = analogPw (shape, shp), d = 0.06f;
+                const float y = x < pw ? 1.0f - d * (x / pw) : -1.0f + d * ((x - pw) / (1.0f - pw));
+                return (y - (2.0f * pw - 1.0f)) / (2.0f - 2.0f * pw);
+            }
+        }
+    }
+    static juce::StringArray analogNames();
+    static std::unique_ptr<Wavetable> analogOsc (int shape);
 
     // lecture (avec un echantillon de garde en fin de frame)
     const float* get (int frame, int level) const noexcept

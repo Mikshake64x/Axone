@@ -308,7 +308,10 @@ namespace
         const float* a0; const float* b0; const float* a1; const float* b1;
         float ff, lf, k, phOff;
         bool bent;
-        static TabRead make (const Wavetable* tb, int nf, float fp, float lv, float k, float phOff) noexcept
+        int ana = -1;                // 1.1.63 : oscillateur analogique (vrai signal)
+        float shp = 0.0f, dt = 0.0f, invDt = 0.0f; // POSITION 0..1, increment de phase (largeur des corrections de front)
+        float hUp = 0.0f, hDown = 0.0f, xDown = 0.0f;   // sauts (hauteurs saturees, phase de la descente) : une fois pour toutes les voix
+        static TabRead make (const Wavetable* tb, int nf, float fp, float lv, float k, float phOff, double dtIn = 0.0) noexcept
         {
             TabRead r;
             const int f0 = juce::jlimit (0, nf - 1, (int) fp);
@@ -321,12 +324,98 @@ namespace
             r.a1 = tb->get (f0, l1); r.b1 = tb->get (f1, l1);
             r.k = k; r.phOff = phOff;
             r.bent = std::abs (k - 1.0f) > 1.0e-4f;
+            r.ana = tb->analog;
+            if (r.ana >= 0)
+            {
+                r.shp = nf > 1 ? juce::jlimit (0.0f, 1.0f, fp / (float) (nf - 1)) : 0.0f;
+                r.dt = (float) juce::jlimit (1.0e-6, 0.25, dtIn);
+                r.invDt = 1.0f / r.dt;
+                if (r.ana == Wavetable::aSaw) r.hUp = sat (-1.0667f) - sat (0.9333f);
+                else if (r.ana == Wavetable::aSquare || r.ana == Wavetable::aPulse)
+                {
+                    const float pw = Wavetable::analogPw (r.ana, r.shp), d = 0.06f, dc = 2.0f * pw - 1.0f, nrm = 1.0f / (2.0f - 2.0f * pw);
+                    r.hUp   = sat ((1.0f - dc) * nrm) - sat ((-1.0f + d - dc) * nrm);
+                    r.hDown = sat ((-1.0f - dc) * nrm) - sat ((1.0f - d - dc) * nrm);
+                    r.xDown = r.bent ? pw * k / (1.0f - pw + pw * k) : pw;   // la descente, en phase d'origine
+                }
+            }
             return r;
+        }
+        // 1.1.63 : marche a bande limitee (sinus cardinal fenetre Kaiser, coupure 0,85 de Nyquist,
+        // +-16 echantillons, table x64), calculee une fois. Repliement mesure : -89 dB (C4),
+        // -77 dB (C6), -97 dB (C8), comme les vraies tables.
+        static constexpr int kBlHalf = 16, kBlOs = 64;
+        static const float* blStep() noexcept
+        {
+            static const std::vector<float> tab = []
+            {
+                const int n = 2 * kBlHalf * kBlOs + 1;
+                auto i0 = [] (double x) { double s = 1.0, t = 1.0; for (int k = 1; k < 40; ++k) { t *= (x / (2.0 * k)) * (x / (2.0 * k)); s += t; } return s; };
+                const double beta = 10.0, cut = 0.85, ib = i0 (beta);
+                std::vector<double> c ((size_t) n);
+                double acc = 0.0;
+                for (int k = 0; k < n; ++k)
+                {
+                    const double tt = (double) (k - kBlHalf * kBlOs) / kBlOs;
+                    const double r = (double) (k - (n - 1) / 2) / ((n - 1) / 2.0);
+                    const double w = i0 (beta * std::sqrt (juce::jmax (0.0, 1.0 - r * r))) / ib;
+                    const double x = juce::MathConstants<double>::pi * cut * tt;
+                    acc += w * (std::abs (x) < 1.0e-12 ? 1.0 : std::sin (x) / x);
+                    c[(size_t) k] = acc;
+                }
+                std::vector<float> f ((size_t) n);
+                for (int k = 0; k < n; ++k) f[(size_t) k] = (float) (c[(size_t) k] / acc);
+                return f;
+            }();
+            return tab.data();
+        }
+        // ecart entre la marche lisse et la marche brute, ds echantillons apres le saut
+        static float blRes (float ds) noexcept
+        {
+            if (ds <= -(float) kBlHalf || ds >= (float) kBlHalf) return 0.0f;
+            const float u = (ds + (float) kBlHalf) * (float) kBlOs;
+            const int k = (int) u;
+            const float fr = u - (float) k;
+            const float* t = blStep();
+            const float st = t[k] + fr * (t[k + 1] - t[k]);
+            return st - (ds >= 0.0f ? 1.0f : 0.0f);
+        }
+        // saut de hauteur h a la phase xd (phase d'origine) : corrections des sauts proches (cycles voisins compris)
+        float jump (float x0, float xd, float h) const noexcept
+        {
+            const float reach = (float) kBlHalf * dt;
+            const float rel = x0 - xd;
+            if (reach < 0.5f && std::abs (rel - std::round (rel)) >= reach) return 0.0f;   // aucun saut assez proche (le cas courant)
+            float c = 0.0f;
+            for (int m = (int) std::floor (rel - reach); m <= (int) std::ceil (rel + reach); ++m)
+                c += blRes ((rel - (float) m) * invDt);
+            return h * c;
+        }
+        static float sat (float v) noexcept   // saturation douce (caractere analogique), sans tanh
+        {
+            const float z = 1.2f * v, z2 = z * z;
+            return z * (27.0f + z2) / (27.0f + 9.0f * z2) * 1.1712f;
+        }
+        // 1.1.63 : vrai signal. BEND plie la phase comme sur les tables ; la forme est saturee
+        // puis ses sauts (scie, carre, pulse) sont lisses la ou ils tombent dans le temps.
+        float analogAt (float x0) const noexcept
+        {
+            const float x = bent ? x0 / (x0 + k * (1.0f - x0)) : x0;
+            float y = sat (Wavetable::analogNaive (ana, shp, x));
+            if (ana == Wavetable::aSaw)
+                y += jump (x0, 0.0f, hUp);
+            else if (ana == Wavetable::aSquare || ana == Wavetable::aPulse)
+            {
+                y += jump (x0, 0.0f, hUp);
+                y += jump (x0, xDown, hDown);
+            }
+            return y;
         }
         float at (double p) const noexcept
         {
             float x = (float) p + phOff;
             x -= std::floor (x);
+            if (ana >= 0) return analogAt (x);
             if (bent) x = x / (x + k * (1.0f - x));
             const float idx = x * (float) Wavetable::N;
             int i0 = (int) idx;
@@ -409,7 +498,7 @@ namespace
     // les nUni premieres voix lues dans out (paquets de 8 en AVX2, sinon voix par voix)
     inline void tabAtUni (const TabRead& r, const double* ph, int nUni, float* out) noexcept
     {
-        if (hasAvx2 && nUni >= 4)
+        if (hasAvx2 && nUni >= 4 && r.ana < 0)   // 1.1.63 : les oscillateurs analogiques voix par voix
             for (int j = 0; j < nUni; j += 8) tabAt8 (r, ph + j, out + j);
         else
             for (int j = 0; j < nUni; ++j) out[j] = r.at (ph[j]);
@@ -740,7 +829,15 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
             else os.offSm += juce::jlimit (-slewSt, slewSt, base - os.offSm);
             const double lag = (os.offSm - base) + pitchLag;
             const double st = v.pitch + 12.0 * oct + semi + fine * 0.01 + wheelSemis + (double) modNorm (tg.pitch, vm) + lag;
-            const double f = tune * std::pow (2.0, (st - 69.0) / 12.0);
+            double f = tune * std::pow (2.0, (st - 69.0) / 12.0);
+            if (tbl->analog >= 0)   // 1.1.63 : petite derive de hauteur propre a chaque voix (+-3 cents, lente)
+            {
+                if (fresh) { os.dr = anaRng.nextFloat() * 2.0f - 1.0f; os.dT = os.dr; os.dLeft = 0.0; }
+                os.dLeft -= dt;
+                if (os.dLeft <= 0.0) { os.dT = anaRng.nextFloat() * 2.0f - 1.0f; os.dLeft = 0.2 + anaRng.nextDouble() * 0.6; }
+                os.dr += (os.dT - os.dr) * (float) (1.0 - std::exp (-dt / 0.25));
+                f *= std::exp2 ((double) os.dr * 3.0 / 1200.0);
+            }
             os.fresh = false;
             os.tbl = tbl;
 
@@ -920,7 +1017,7 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
                 auto& r = run[ri];
                 double* ph = v.ph[r.oi];
                 const TabRead A = TabRead::make (r.tbl, r.nf, r.fpA + (r.fpB - r.fpA) * t, r.levA + (r.levB - r.levA) * t,
-                                                 r.kA + (r.kB - r.kA) * t, r.phA + (r.phB - r.phA) * t);
+                                                 r.kA + (r.kB - r.kA) * t, r.phA + (r.phB - r.phA) * t, r.inc[kMaxUni]);
                 const float g = r.lvA + (r.lvB - r.lvA) * t;
                 const bool capThis = ri == capRun;
                 const size_t ui = (size_t) ((uw + (juce::uint32) i) & (juce::uint32) (kUniRing - 1));
@@ -955,7 +1052,7 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
                 {
                     // table 2 : ses reglages (niveau, pan, bend, phase, hauteur), fondue par le morph
                     const TabRead B = TabRead::make (r.tbl2, r.nf2, r.fp2A + (r.fp2B - r.fp2A) * t, r.lev2A + (r.lev2B - r.lev2A) * t,
-                                                     r.k2A + (r.k2B - r.k2A) * t, r.o2A + (r.o2B - r.o2A) * t);
+                                                     r.k2A + (r.k2B - r.k2A) * t, r.o2A + (r.o2B - r.o2A) * t, r.inc2[kMaxUni]);
                     const float mo = r.moA + (r.moB - r.moA) * t;
                     const float gA = g * (1.0f - mo), gB = (r.lv2A + (r.lv2B - r.lv2A) * t) * mo;
                     double* q = r.same ? ph : v.ph2[r.oi];
