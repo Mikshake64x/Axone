@@ -104,6 +104,7 @@ public:
         setSize (360, 168);
     }
     ~NamePanel() override { setLookAndFeel (nullptr); }
+    void setInitialText (const juce::String& t) { name.setText (t, false); name.selectAll(); }   // 1.1.62 : Studio de tables
     std::function<bool (const juce::String&)> onOk;   // faux : nom refuse (deja pris, vide)
     void parentHierarchyChanged() override
     {

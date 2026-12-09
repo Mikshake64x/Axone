@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<AxonePatch name="Init" category="Init" version="1.1.57" table1="builtin:0"
+<AxonePatch name="Init" category="Init" version="1.1.61" table1="builtin:0"
             table2="builtin:0" table1b="premium:M83.wav" table2b="builtin:7"
             fxOrder="eq,cho,dly,rev,dist,comp" fxShown="0">
   <PARAMS>
@@ -10,7 +10,7 @@
     <P id="o1_morph" v="0.0"/>
     <P id="o1_bend" v="0.0"/>
     <P id="o1_phase" v="0.0"/>
-    <P id="o1_level" v="0.75"/>
+    <P id="o1_level" v="1.0"/>
     <P id="o1_oct" v="0.0"/>
     <P id="o1_semi" v="0.0"/>
     <P id="o1_fine" v="0.0"/>
@@ -169,7 +169,7 @@
     <P id="dl_mix" v="0.300000011920929"/>
     <P id="dl_width" v="1.0"/>
     <P id="dl_low" v="150.0"/>
-    <P id="dl_high" v="5999.9990234375"/>
+    <P id="dl_high" v="5999.99853515625"/>
     <P id="dl_haas" v="14.0"/>
     <P id="rv_on" v="0.0"/>
     <P id="rv_model" v="1.0"/>
@@ -192,7 +192,7 @@
     <P id="o1_fine2" v="0.0"/>
     <P id="o1_pan2" v="0.0"/>
     <P id="o1_level2" v="1.0"/>
-    <P id="o2_link" v="1.0"/>
+    <P id="o2_link" v="0.0"/>
     <P id="o2_lkmask" v="254.0"/>
     <P id="o2_bend2" v="0.0"/>
     <P id="o2_phase2" v="0.0"/>
@@ -238,6 +238,6 @@
     <P id="cp_bellg" v="6.0"/>
     <P id="cp_link" v="1.0"/>
   </PARAMS>
-  <MODS srcv="2"/>
+  <MODS srcv="2" pitchv="2"/>
   <MACRONAMES m1="" m2="" m3="" m4="" m5="" m6="" m7="" m8="" m9="" m10=""/>
 </AxonePatch>

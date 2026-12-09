@@ -142,9 +142,15 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
     }
     {   // captures de verification : AXONE_FX=0..3 ouvre la fenetre d'un effet
         const auto fxEnv = juce::SystemStats::getEnvironmentVariable ("AXONE_FX", {});
-        if (fxEnv.isNotEmpty())
+        if (fxEnv.isNotEmpty() || juce::SystemStats::getEnvironmentVariable ("AXONE_FXADD", {}).isNotEmpty())
             juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<AxonePanel> (this), fxEnv]
-            { if (safe != nullptr) safe->openFx (juce::jlimit (0, Fx::kCount - 1, fxEnv.getIntValue())); });
+            {
+                if (safe == nullptr) return;
+                // 1.1.62 : AXONE_FXADD="2,2,3" ajoute ces effets (copies comprises) avant d'ouvrir AXONE_FX (0..17)
+                for (auto& t : juce::StringArray::fromTokens (juce::SystemStats::getEnvironmentVariable ("AXONE_FXADD", {}), ",", ""))
+                    if (t.trim().isNotEmpty()) safe->proc.addFxType (t.getIntValue());
+                if (fxEnv.isNotEmpty()) safe->openFx (juce::jlimit (0, Fx::kIds - 1, fxEnv.getIntValue()));
+            });
     }
     {   // captures de verification : AXONE_TAB="0,1" (OSC 1, onglet Table 2), AXONE_LINKPANEL=0 (panneau LINK de l'OSC 1)
         const auto tabEnv = juce::SystemStats::getEnvironmentVariable ("AXONE_TAB", {});
@@ -296,7 +302,10 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
     undoBtn.onClick = [this] { doUndo (false); };
     redoBtn.onClick = [this] { doUndo (true); };
     for (auto* b : { &undoBtn, &redoBtn }) { b->setWantsKeyboardFocus (false); addAndMakeVisible (b); }
-    setWantsKeyboardFocus (true);
+    // 1.1.62 : Axone ne prend plus le clavier sur un clic (dans Ableton, le clavier MIDI de
+    // l'ordinateur restait coince dans le plugin). Seuls les champs de texte le prennent ;
+    // annuler / retablir : fleches de l'en-tete.
+    setWantsKeyboardFocus (false);
     {   // taille de la fenetre, dans l'en-tete a droite (100 % = l'ancienne taille Auto)
         const auto& pcts = AxoneProcessor::windowPcts();
         for (int i = 0; i < (int) pcts.size(); ++i) sizeBox.addItem (juce::String (pcts[(size_t) i]) + " %", pcts[(size_t) i]);
@@ -515,6 +524,7 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
     polyModeBtn.setTooltip (U8 ("Polyphonique : jusqu'\xc3\xa0 8 notes ensemble"));
     glideKnob = addKnob ("g_time", "TEMPS", 66);
     master = addKnob ("master", "MASTER", 76);
+    master->slider.setDoubleClickReturnValue (true, 1.0);   // 1.1.62 : double-clic = 0 dB (le defaut du parametre reste -6 dB)
     pitchKnob = addKnob ("pitch", "PITCH", 52);   // transpose tout le synthe (modulable) ; suit la molette de pitch du clavier
     vibratoKnob = addKnob ("vibrato", "VIBRATO", 40);   // deuxieme molette des claviers : pas encore branchee
     addToggle (softClipBtn, "sc_on");
@@ -559,7 +569,8 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
     {
         const juce::String pre = "l" + juce::String (l + 1) + "_";
         srcKnobs[Params::kNumEnvs + l] = { addKnob (pre + "rate", "VITESSE", 68), addKnob (pre + "div", "DIVISION", 68), addKnob (pre + "depth", "AMPLITUDE", 68),
-                            addKnob (pre + "phase", "PHASE", 68), addKnob (pre + "smooth", "LISSAGE", 68) };
+                            addKnob (pre + "phase", "PHASE", 68), addKnob (pre + "smooth", "LISSAGE", 68),
+                            addKnob (pre + "drift", U8 ("D\xc3\x89RIVE"), 68) };   // 1.1.62
     }
 
     // ---- Options
@@ -593,7 +604,7 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
             if (auto* prm = proc.apvts.getParameter ("bendrange")) prm->setValueNotifyingHost (prm->convertTo0to1 (r[juce::jlimit (0, 3, i)]));
         };
         o.onTune = [this] (float hz) { proc.tuneA4 = hz; };
-        o.onAuthor = [this] (const juce::String& n, const juce::String& site) { proc.authorName = n; proc.authorSite = site; };
+        o.onAuthor = [this] (const juce::String& n, const juce::String& site) { proc.authorName = n; proc.authorSite = site; proc.saveAuthor(); };
         o.onLearn = [this] (bool b) { setLearn (b); };
         o.onForgetCcs = [this]
         {
@@ -709,9 +720,9 @@ void AxonePanel::layoutSourcePanel()
     placeFixed (&lfoOnBtn, { mx + 192, in.getY() + 60, 66, 32 });
     placeFixed (targets.get(), { mx, lfo ? in.getY() + 98 : in.getY(), mw, lfo ? in.getBottom() - (in.getY() + 98) : in.getHeight() });
     const int kx = mx + mw + 14;
-    const float step = (float) (in.getRight() - kx) / 4.0f;
     for (int s = 0; s < Params::kNumEnvs + Params::kNumLfos; ++s)
     {
+        const float step = (float) (in.getRight() - kx) / (s >= Params::kNumEnvs ? 5.0f : 4.0f);   // LFO : + DERIVE
         int slot = 0;
         for (size_t k = 0; k < srcKnobs[s].size(); ++k)
         {
@@ -1114,6 +1125,7 @@ void AxonePanel::updateSourcePanel()
         const bool sync = proc.apvts.getRawParameterValue (pre + "sync")->load() > 0.5f;
         srcKnobs[selSrc][0]->setVisible (! sync);
         srcKnobs[selSrc][1]->setVisible (sync);
+        srcKnobs[selSrc][5]->setAlpha (sync ? 0.4f : 1.0f);   // 1.1.62 : DERIVE sans effet quand le LFO suit le tempo
         const int shape = (int) proc.apvts.getRawParameterValue (pre + "shape")->load();
         for (auto* b : shapes) b->setToggleState (b->shape == shape, juce::dontSendNotification);
     }
@@ -1261,7 +1273,7 @@ void AxonePanel::resized()
         glideKnob->setBounds (in.getX() + 10, in.getY() + 30, 130, glideKnob->preferredHeight());
         legatoBtn.setBounds (in.getX() + 20, in.getBottom() - 34, 110, 32);
         pitchKnob->setBounds (in.getX() + 170, in.getY() + 18, 110, pitchKnob->preferredHeight());
-        vibratoKnob->setBounds (in.getX() + 170, pitchKnob->getBottom() + 2, 110, vibratoKnob->preferredHeight());
+        vibratoKnob->setBounds (in.getX() + 170, pitchKnob->getY() + pitchKnob->layoutHeight() + 2, 110, vibratoKnob->preferredHeight());
         master->setBounds (in.getX() + 286, in.getY() + 24, 112, master->preferredHeight());
         softClipBtn.setBounds (in.getX() + 282, in.getBottom() - 34, 120, 32);
         meter->setBounds (in.getRight() - 90, in.getY() + 4, 90, in.getHeight() - 4);
@@ -1439,9 +1451,19 @@ void AxonePanel::cacheTickParams()
 }
 
 //==============================================================================
+// 1.1.62 : aucun composant ne prend le clavier sur un clic, sauf les champs de texte
+// (refait a chaque tic : fenetres d'effets, studio, presets... creees en cours de route)
+static void releaseKeyboardGrab (juce::Component& c)
+{
+    if (dynamic_cast<juce::TextEditor*> (&c) != nullptr) return;
+    c.setMouseClickGrabsKeyboardFocus (false);
+    for (auto* ch : c.getChildren()) releaseKeyboardGrab (*ch);
+}
+
 void AxonePanel::timerCallback()
 {
     ++tick;
+    if (auto* top = getTopLevelComponent()) releaseKeyboardGrab (*top);
     if (! auditRendererDone)
     {
         static const auto ren = juce::SystemStats::getEnvironmentVariable ("AXONE_RENDERER", {});
@@ -1489,6 +1511,52 @@ void AxonePanel::timerCallback()
                 if (extra < 0) extra = proc.addMod (SynthEngine::srcLfo0 + 1, Params::modTargetIndex ("o2_pos"), 0.4f);
                 else { proc.removeMod (extra); extra = -1; }
             }
+            else if (modTest == 7 && auditTick == 64)   // 1.1.62 : pastilles sur deux lignes (capture)
+            {
+                const int E1 = 0, E2 = 1, L1 = SynthEngine::srcLfo0, L2 = SynthEngine::srcLfo0 + 1, M3 = Params::kNumEnvs + Params::kNumLfos + 2, M10 = Params::kNumEnvs + Params::kNumLfos + 9;
+                for (auto [src, id, a2] : std::vector<std::tuple<int, const char*, float>> {
+                         { E1, "o1_pos", 0.4f }, { L2, "o1_pos", -0.25f }, { M3, "o1_pos", 0.6f }, { M10, "o1_pos", 0.2f },
+                         { L1, "o1_bend", 0.35f }, { E2, "o1_bend", -0.2f }, { M3, "o1_bend", 0.5f },
+                         { M3, "o1_phase", 0.3f }, { L2, "o1_phase", 0.45f } })
+                    proc.addMod (src, Params::modTargetIndex (id), a2);
+            }
+            else if (modTest == 6 && auditTick % 2 == 0)   // 1.1.62 : effets sous assignations en rafale (recherche des crashs)
+            {
+                static juce::Random rnd (1234);
+                static juce::Array<int> mine;
+                static const juce::StringArray fxT { "eq_f1", "eq_g2", "eq_out", "ch_rate", "ch_depth", "ch_delay", "ch_fb", "ch_mix",
+                                                     "dl_tl", "dl_tr", "dl_fb", "dl_mix", "dl_width", "dl_haas", "rv_size", "rv_decay", "rv_pre",
+                                                     "rv_mix", "ds_drive", "ds_tone", "ds_mix", "cp_input", "cp_attack", "cp_release", "cp_knee",
+                                                     "cp_expand", "cp_output", "cp_mix", "cp_hpf", "cp_bellf", "cp_bellg" };
+                const int a = rnd.nextInt (100);
+                if (a < 30)
+                {
+                    const int src = rnd.nextInt (Params::kNumSources);
+                    const int s = proc.addMod (src, Params::modTargetIndex (Fx::pid (fxT[rnd.nextInt (fxT.size())], rnd.nextInt (Fx::kInst))), rnd.nextFloat() * 2.0f - 1.0f);
+                    if (s >= 0) mine.add (s);
+                }
+                else if (a < 45 && ! mine.isEmpty()) proc.setModAmount (mine[rnd.nextInt (mine.size())], rnd.nextFloat() * 2.0f - 1.0f);
+                else if (a < 55 && ! mine.isEmpty()) { const int i = rnd.nextInt (mine.size()); proc.removeMod (mine[i]); mine.remove (i); }
+                else if (a < 65) { if (proc.fxShown.load() > 0) openFx (proc.fxAt (rnd.nextInt (proc.fxShown.load()))); }
+                else if (a < 70) closeFx();
+                else if (a < 75) proc.addFxType (rnd.nextInt (Fx::kCount));   // 1.1.62 : copies comprises
+                else if (a < 78) { if (proc.fxShown.load() > 0) { const int id = proc.fxAt (rnd.nextInt (proc.fxShown.load())); if (fxOpen() && fxWin->fxId == id) closeFx(); proc.removeFx (id); } }
+                else if (a < 90)
+                {
+                    if (auto* p = proc.apvts.getParameter ("m" + juce::String (1 + rnd.nextInt (Params::kNumMacros))))
+                        p->setValueNotifyingHost (rnd.nextFloat());
+                }
+                else if (a < 93)
+                {
+                    juce::Array<juce::File> fs;
+                    AxoneProcessor::presetRoot().getChildFile ("Usine").findChildFiles (fs, juce::File::findFiles, true, "*.axpreset");
+                    if (! fs.isEmpty()) { proc.loadPreset (fs[rnd.nextInt (fs.size())]); updatePresetLabels(); fillTableBox (0); fillTableBox (1); mine.clear(); }
+                }
+                else if (a < 96) fadePatch (! patchOpen());
+                if (auditTick % 300 == 0)
+                    juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("axone_modtest.txt")
+                        .replaceWithText (juce::String (auditTick) + " tics, toujours vivant\n");
+            }
         }
     }
     static const juce::String tst = juce::SystemStats::getEnvironmentVariable ("AXONE_TEST", {});   // audit : couper une partie
@@ -1508,7 +1576,7 @@ void AxonePanel::timerCallback()
     auto pnow = [] { return juce::Time::getMillisecondCounterHiRes(); };
     double pt = pnow();
     proc.engine.previewMods (liveMods);   // Lot 2 : une fois par tic (avant : une fois par molette)
-    if (! tst.contains ("nolive")) for (auto* k : allKnobs) k->tickLive (liveMods);   // valeurs modulees (macros, LFO) : la bille bouge
+    if (! tst.contains ("nolive")) forEachKnob ([&] (ModKnob* k) { k->tickLive (liveMods); });   // valeurs modulees (macros, LFO) : la bille bouge
     if (prof) { profT[0] += pnow() - pt; pt = pnow(); }
     for (int o = 0; o < 2; ++o)   // LINK change par un preset, l'hote, annuler...
     {
@@ -1530,7 +1598,7 @@ void AxonePanel::timerCallback()
     if (mv != lastModV)
     {
         lastModV = mv;
-        for (auto* k : allKnobs) k->refresh (false);   // Lot 2 : seulement les molettes dont les pastilles changent
+        forEachKnob ([&] (ModKnob* k) { k->refresh (false); });   // Lot 2 : seulement les molettes dont les pastilles changent
         for (auto* t : tabs)
         {
             int n = 0;
@@ -1559,7 +1627,7 @@ void AxonePanel::timerCallback()
     if (av != lastAmtV)
     {
         lastAmtV = av;
-        for (auto* k : allKnobs) if (k->hasChips()) k->repaint();   // Lot 2 : seules les molettes modulees changent
+        forEachKnob ([&] (ModKnob* k) { if (k->hasChips()) k->repaint(); });   // Lot 2 : seules les molettes modulees changent
         targets->repaint();
     }
     const int cv = proc.ccVersion.load(), lp = proc.learnParam.load();
@@ -1567,7 +1635,7 @@ void AxonePanel::timerCallback()
     {
         lastCcV = cv;
         lastLearn = lp;
-        for (auto* k : allKnobs) k->repaint();
+        forEachKnob ([&] (ModKnob* k) { k->repaint(); });
         repaint (370, 58, 520, 20);
         if (options.isVisible()) options.setState (optionsState());
     }
@@ -1619,7 +1687,7 @@ void AxonePanel::timerCallback()
         updatePresetLabels();
         fillTableBox (0);
         fillTableBox (1);
-        for (auto* k : allKnobs) k->refresh();
+        forEachKnob ([&] (ModKnob* k) { k->refresh(); });
     }
     const int poly = proc.engine.activeVoices.load();
     if (poly != lastPoly) { lastPoly = poly; repaint (tempo->getRight(), 18, 110, 44); }
@@ -1662,7 +1730,7 @@ AxoneOptions::State AxonePanel::optionsState() const
 void AxonePanel::setLearn (bool on)
 {
     learnMode = on;
-    for (auto* k : allKnobs) k->setLearnMode (on);
+    forEachKnob ([&] (ModKnob* k) { k->setLearnMode (on); });
     if (! on) proc.learnParam.store (-1);
     repaint();
 }
@@ -1671,7 +1739,7 @@ void AxonePanel::setLearn (bool on)
 void AxonePanel::showAssignments (int src, juce::Component* badge)
 {
     proc.uiHighlightSrc.store (badge != nullptr ? src : -1);
-    for (auto* k : allKnobs) k->repaint();
+    forEachKnob ([&] (ModKnob* k) { k->repaint(); });
     if (badge == nullptr) { assignList.reset(); return; }
     juce::StringArray lines;
     for (auto& sl : proc.engine.slots)

@@ -97,6 +97,7 @@ SynthEngine::SynthEngine (juce::AudioProcessorValueTreeState& s) : apvts (s)
         const juce::String p = "l" + juce::String (l + 1) + "_";
         tg.lfoRate[l] = T (p + "rate"); tg.lfoDepth[l] = T (p + "depth"); tg.lfoPhase[l] = T (p + "phase"); tg.lfoSmooth[l] = T (p + "smooth");
         tg.lfoDivT[l] = T (p + "div");
+        tg.lfoDrift[l] = T (p + "drift");
     }
     tg.master = T ("master");
     tg.pitch = T ("pitch");
@@ -175,12 +176,21 @@ void SynthEngine::sumMods (float* mods, const Voice* v) const noexcept
         const bool bip = s.bip.load (std::memory_order_relaxed);
         if (lfo && ! bip) x = (x + 1.0f) * 0.5f;        // LFO unipolaire : 0..1
         else if (! lfo && bip) x = x * 2.0f - 1.0f;     // ENV / macro bipolaire : -1..1 autour du bouton
-        mods[t] += s.amt.load (std::memory_order_relaxed) * x;
+        const float a = s.amt.load (std::memory_order_relaxed);
+        float c = a * x;
+        // 1.1.62 : une assignation ne depasse jamais la course de la molette : si la molette est
+        // haute, l'envoi retrecit pour finir pile au maximum (plus de quart de tour mort sur la
+        // macro) ; pareil vers le minimum. Dans la course : exactement comme avant.
+        if (c != 0.0f)
+        {
+            const float b = targets[(size_t) t]->getValue();
+            const float room = c > 0.0f ? 1.0f - b : b;
+            if (std::abs (a) > room) c *= juce::jmax (0.0f, room) / std::abs (a);
+        }
+        mods[t] += c;
     }
-    // 1.1.36 : tout ce qui module le PITCH (macros, ENV, LFO) avance par demi-tons entiers
-    // (0..1 couvre -36..+36 demi-tons depuis la 1.1.58 : 72 crans ; avant -24..+24, 48 crans)
-    if (tg.pitch >= 0 && tg.pitch < numTargets && mods[tg.pitch] != 0.0f)
-        mods[tg.pitch] = std::round (mods[tg.pitch] * 72.0f) / 72.0f;
+    // 1.1.62 : le PITCH module glisse (plus d'arrondi au demi-ton : les crans entiers sont ceux
+    // de la molette, pas ceux du son)
 }
 
 //==============================================================================
@@ -516,7 +526,17 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
         }
         else
         {
-            const double hz = sync ? bpm / 60.0 / Params::lfoDivBeats (div) : (double) rate;
+            double hz = sync ? bpm / 60.0 / Params::lfoDivBeats (div) : (double) rate;
+            // 1.1.62 : DERIVE (LFO libre seulement) : la vitesse fluctue doucement au hasard, jusqu'a
+            // +-0,6 octave a 100 % ; une nouvelle cible toutes les 0,3 a 1,2 s, rejointe en douceur
+            const float drift = tg.lfoDrift[k] >= 0 && tg.lfoDrift[k] < numTargets ? modNorm (tg.lfoDrift[k], gm) : 0.0f;
+            if (! sync && drift > 0.0005f)
+            {
+                lf.dLeft -= dt;
+                if (lf.dLeft <= 0.0) { lf.dTarget = driftRng.nextFloat() * 2.0f - 1.0f; lf.dLeft = 0.3 + driftRng.nextDouble() * 0.9; }
+                lf.dn += (lf.dTarget - lf.dn) * (float) (1.0 - std::exp (-dt / 0.35));
+                hz *= std::exp2 (0.6 * (double) drift * (double) lf.dn);
+            }
             lf.ph += dt * hz;
             lf.total = std::fmod (lf.total + dt * hz, 2.0);
             wrapped = lf.ph >= 1.0;
@@ -652,6 +672,20 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
         return y;
     };
 
+    // 1.1.62 : les molettes de hauteur (PITCH, OCTAVE, DEMI-TON, FIN) glissent a 60 demi-tons/s au
+    // lieu de sauter d'un cran a l'autre ; les modulations (LFO, ENV, macros) ne sont pas freinees.
+    // Molette immobile : decalage exactement nul, son identique.
+    static const float zeroMods[kMaxTargets] {};
+    const double slewSt = kPitchSlew * dt;
+    double pitchLag = 0.0;
+    if (tg.pitch >= 0 && tg.pitch < numTargets)
+    {
+        const double pb = targets[(size_t) tg.pitch]->convertFrom0to1 (targets[(size_t) tg.pitch]->getValue());
+        if (! pitchSmInit) { pitchSm = pb; pitchSmInit = true; }
+        else pitchSm += juce::jlimit (-slewSt, slewSt, pb - pitchSm);
+        pitchLag = pitchSm - pb;
+    }
+
     for (auto& v : voices)
     {
         if (! v.active()) continue;
@@ -699,11 +733,14 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
             const float oct   = tableValue (o, 3, 0, vm);
             const float semi  = tableValue (o, 4, 0, vm);
             const float fine  = tableValue (o, 5, 0, vm);
-            const double st = v.pitch + 12.0 * oct + semi + fine * 0.01 + wheelSemis + (double) modNorm (tg.pitch, vm);
-            const double f = tune * std::pow (2.0, (st - 69.0) / 12.0);
-
             auto& os = v.os[o];
             const bool fresh = os.fresh || os.tbl != tbl;
+            const double base = 12.0 * tableValue (o, 3, 0, zeroMods) + tableValue (o, 4, 0, zeroMods) + tableValue (o, 5, 0, zeroMods) * 0.01;
+            if (fresh) os.offSm = base;
+            else os.offSm += juce::jlimit (-slewSt, slewSt, base - os.offSm);
+            const double lag = (os.offSm - base) + pitchLag;
+            const double st = v.pitch + 12.0 * oct + semi + fine * 0.01 + wheelSemis + (double) modNorm (tg.pitch, vm) + lag;
+            const double f = tune * std::pow (2.0, (st - 69.0) / 12.0);
             os.fresh = false;
             os.tbl = tbl;
 
@@ -757,7 +794,7 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
                 if (r.same) std::copy (std::begin (r.inc), std::end (r.inc), std::begin (r.inc2));
                 else
                 {
-                    const double st2 = v.pitch + 12.0 * oct2 + semi2 + fine2 * 0.01 + wheelSemis + (double) modNorm (tg.pitch, vm);
+                    const double st2 = v.pitch + 12.0 * oct2 + semi2 + fine2 * 0.01 + wheelSemis + (double) modNorm (tg.pitch, vm) + lag;
                     const double f2 = tune * std::pow (2.0, (st2 - 69.0) / 12.0);
                     r.inc2[kMaxUni] = f2 / sr;
                     maxInc2 = r.inc2[kMaxUni];
@@ -791,7 +828,7 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
         float subInc = 0.0f, subLvl = 0.0f, subS1 = 0.0f, subS2 = 0.0f, subSo = 0.0f, subL = 1.0f, subR = 1.0f;
         if (subOn)
         {
-            const double st = v.pitch + 12.0 * subOct + wheelSemis + (double) modNorm (tg.pitch, vm);
+            const double st = v.pitch + 12.0 * subOct + wheelSemis + (double) modNorm (tg.pitch, vm) + pitchLag;
             subInc = (float) (tune * std::pow (2.0, (st - 69.0) / 12.0) / sr);
             const float l = modNorm (tg.sLevel, vm);
             subLvl = l * l;

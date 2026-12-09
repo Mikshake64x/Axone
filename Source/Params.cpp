@@ -208,67 +208,74 @@ namespace Params
         auto dbv = [] (float v) { return (v > 0.05f ? "+" : v < -0.05f ? U8 ("\xe2\x88\x92") : "") + juce::String (std::abs (v), 1).replaceCharacter ('.', ',') + " dB"; };
         auto qv  = [] (float v) { return juce::String (v, 2).replaceCharacter ('.', ','); };
         auto sec = [] (float v) { return juce::String (v, v < 1.0f ? 2 : 1).replaceCharacter ('.', ',') + " s"; };
-        auto F = [&l] (const char* id, const char* name, juce::NormalisableRange<float> r, float def, Attr a)
+        auto F = [&l] (const juce::String& id, const juce::String& name, juce::NormalisableRange<float> r, float def, Attr a)
         {
             l.add (std::make_unique<APF> (juce::ParameterID { id, 1 }, name, r, def, a));
         };
+        // 1.1.62 : les reglages d'un exemplaire de l'EQ, du Chorus, du Delay et de la Reverb
+        // (exemplaire 0 ici, a sa place d'origine ; les copies a la fin)
+        auto fxA = [&] (int inst)
+        {
         // EQ 3 bandes
-        l.add (std::make_unique<APB> (juce::ParameterID { "eq_on", 1 }, "EQ On", false));
-        l.add (std::make_unique<APC> (juce::ParameterID { "eq_t1", 1 }, "EQ Grave type", juce::StringArray { "Shelf", "Cloche", "Coupe-bas" }, 0));
-        F ("eq_f1", "EQ Grave freq", skewed (20.0f, 1000.0f, 120.0f), 110.0f, fmt (hz));
-        F ("eq_g1", "EQ Grave gain", juce::NormalisableRange<float> (-18.0f, 18.0f), 0.0f, fmt (dbv));
-        F ("eq_q1", "EQ Grave Q", skewed (0.3f, 10.0f, 1.0f), 0.71f, fmt (qv));
-        F ("eq_f2", "EQ Medium freq", skewed (100.0f, 10000.0f, 1000.0f), 1000.0f, fmt (hz));
-        F ("eq_g2", "EQ Medium gain", juce::NormalisableRange<float> (-18.0f, 18.0f), 0.0f, fmt (dbv));
-        F ("eq_q2", "EQ Medium Q", skewed (0.3f, 10.0f, 1.0f), 1.2f, fmt (qv));
-        l.add (std::make_unique<APC> (juce::ParameterID { "eq_t3", 1 }, "EQ Aigu type", juce::StringArray { "Shelf", "Cloche", "Coupe-haut" }, 0));
-        F ("eq_f3", "EQ Aigu freq", skewed (1000.0f, 20000.0f, 5000.0f), 6500.0f, fmt (hz));
-        F ("eq_g3", "EQ Aigu gain", juce::NormalisableRange<float> (-18.0f, 18.0f), 0.0f, fmt (dbv));
-        F ("eq_q3", "EQ Aigu Q", skewed (0.3f, 10.0f, 1.0f), 0.71f, fmt (qv));
-        F ("eq_out", "EQ Sortie", juce::NormalisableRange<float> (-12.0f, 12.0f), 0.0f, fmt (dbv));
+        l.add (std::make_unique<APB> (juce::ParameterID { Fx::pid ("eq_on", inst), 1 }, Fx::pname ("EQ On", inst), false));
+        l.add (std::make_unique<APC> (juce::ParameterID { Fx::pid ("eq_t1", inst), 1 }, Fx::pname ("EQ Grave type", inst), juce::StringArray { "Shelf", "Cloche", "Coupe-bas" }, 0));
+        F (Fx::pid ("eq_f1", inst), Fx::pname ("EQ Grave freq", inst), skewed (20.0f, 1000.0f, 120.0f), 110.0f, fmt (hz));
+        F (Fx::pid ("eq_g1", inst), Fx::pname ("EQ Grave gain", inst), juce::NormalisableRange<float> (-18.0f, 18.0f), 0.0f, fmt (dbv));
+        F (Fx::pid ("eq_q1", inst), Fx::pname ("EQ Grave Q", inst), skewed (0.3f, 10.0f, 1.0f), 0.71f, fmt (qv));
+        F (Fx::pid ("eq_f2", inst), Fx::pname ("EQ Medium freq", inst), skewed (100.0f, 10000.0f, 1000.0f), 1000.0f, fmt (hz));
+        F (Fx::pid ("eq_g2", inst), Fx::pname ("EQ Medium gain", inst), juce::NormalisableRange<float> (-18.0f, 18.0f), 0.0f, fmt (dbv));
+        F (Fx::pid ("eq_q2", inst), Fx::pname ("EQ Medium Q", inst), skewed (0.3f, 10.0f, 1.0f), 1.2f, fmt (qv));
+        l.add (std::make_unique<APC> (juce::ParameterID { Fx::pid ("eq_t3", inst), 1 }, Fx::pname ("EQ Aigu type", inst), juce::StringArray { "Shelf", "Cloche", "Coupe-haut" }, 0));
+        F (Fx::pid ("eq_f3", inst), Fx::pname ("EQ Aigu freq", inst), skewed (1000.0f, 20000.0f, 5000.0f), 6500.0f, fmt (hz));
+        F (Fx::pid ("eq_g3", inst), Fx::pname ("EQ Aigu gain", inst), juce::NormalisableRange<float> (-18.0f, 18.0f), 0.0f, fmt (dbv));
+        F (Fx::pid ("eq_q3", inst), Fx::pname ("EQ Aigu Q", inst), skewed (0.3f, 10.0f, 1.0f), 0.71f, fmt (qv));
+        F (Fx::pid ("eq_out", inst), Fx::pname ("EQ Sortie", inst), juce::NormalisableRange<float> (-12.0f, 12.0f), 0.0f, fmt (dbv));
         // Chorus
-        l.add (std::make_unique<APB> (juce::ParameterID { "ch_on", 1 }, "Chorus On", false));
-        l.add (std::make_unique<APC> (juce::ParameterID { "ch_voices", 1 }, "Chorus Voix", juce::StringArray { "2 voix", "3 voix", "4 voix" }, 1));
-        F ("ch_rate", "Chorus Rate", skewed (0.05f, 5.0f, 0.6f), 0.6f, fmt (hz));
-        F ("ch_depth", "Chorus Depth", juce::NormalisableRange<float> (0.0f, 1.0f), 0.45f, fmt (pct));
-        F ("ch_delay", "Chorus Delay", skewed (2.0f, 30.0f, 9.0f), 9.0f, fmt (ms));
-        F ("ch_spread", "Chorus Ecart", juce::NormalisableRange<float> (0.0f, 1.0f), 0.8f, fmt (pct));
-        F ("ch_fb", "Chorus Feedback", juce::NormalisableRange<float> (0.0f, 0.7f), 0.1f, fmt (pct));
-        F ("ch_send", "Chorus Send", juce::NormalisableRange<float> (0.0f, 1.0f), 1.0f, fmt (pct));
-        F ("ch_mix", "Chorus Mix", juce::NormalisableRange<float> (0.0f, 1.0f), 0.4f, fmt (pct));
-        F ("ch_low", "Chorus Low cut", skewed (20.0f, 500.0f, 150.0f), 150.0f, fmt (hz));
+        l.add (std::make_unique<APB> (juce::ParameterID { Fx::pid ("ch_on", inst), 1 }, Fx::pname ("Chorus On", inst), false));
+        l.add (std::make_unique<APC> (juce::ParameterID { Fx::pid ("ch_voices", inst), 1 }, Fx::pname ("Chorus Voix", inst), juce::StringArray { "2 voix", "3 voix", "4 voix" }, 1));
+        F (Fx::pid ("ch_rate", inst), Fx::pname ("Chorus Rate", inst), skewed (0.05f, 5.0f, 0.6f), 0.6f, fmt (hz));
+        F (Fx::pid ("ch_depth", inst), Fx::pname ("Chorus Depth", inst), juce::NormalisableRange<float> (0.0f, 1.0f), 0.45f, fmt (pct));
+        F (Fx::pid ("ch_delay", inst), Fx::pname ("Chorus Delay", inst), skewed (2.0f, 30.0f, 9.0f), 9.0f, fmt (ms));
+        F (Fx::pid ("ch_spread", inst), Fx::pname ("Chorus Ecart", inst), juce::NormalisableRange<float> (0.0f, 1.0f), 0.8f, fmt (pct));
+        F (Fx::pid ("ch_fb", inst), Fx::pname ("Chorus Feedback", inst), juce::NormalisableRange<float> (0.0f, 0.7f), 0.1f, fmt (pct));
+        F (Fx::pid ("ch_send", inst), Fx::pname ("Chorus Send", inst), juce::NormalisableRange<float> (0.0f, 1.0f), 1.0f, fmt (pct));
+        F (Fx::pid ("ch_mix", inst), Fx::pname ("Chorus Mix", inst), juce::NormalisableRange<float> (0.0f, 1.0f), 0.4f, fmt (pct));
+        F (Fx::pid ("ch_low", inst), Fx::pname ("Chorus Low cut", inst), skewed (20.0f, 500.0f, 150.0f), 150.0f, fmt (hz));
         // Delay stereo
         juce::StringArray notes;
         for (auto& nv : Fx::noteValues()) notes.add (nv.first);
-        l.add (std::make_unique<APB> (juce::ParameterID { "dl_on", 1 }, "Delay On", false));
-        l.add (std::make_unique<APC> (juce::ParameterID { "dl_mode", 1 }, "Delay Mode",
+        l.add (std::make_unique<APB> (juce::ParameterID { Fx::pid ("dl_on", inst), 1 }, Fx::pname ("Delay On", inst), false));
+        l.add (std::make_unique<APC> (juce::ParameterID { Fx::pid ("dl_mode", inst), 1 }, Fx::pname ("Delay Mode", inst),
                                       juce::StringArray { U8 ("St\xc3\xa9r\xc3\xa9o"), "Ping-pong", "Cross", "Mono", "Haas" }, 1));
-        l.add (std::make_unique<APB> (juce::ParameterID { "dl_sync", 1 }, "Delay Sync", true));
-        l.add (std::make_unique<APB> (juce::ParameterID { "dl_link", 1 }, "Delay G=D", false));
-        l.add (std::make_unique<APC> (juce::ParameterID { "dl_nl", 1 }, "Delay Note G", notes, 6));
-        l.add (std::make_unique<APC> (juce::ParameterID { "dl_nr", 1 }, "Delay Note D", notes, 8));
-        F ("dl_tl", "Delay Temps G", skewed (1.0f, 2000.0f, 300.0f), 375.0f, fmt (ms));
-        F ("dl_tr", "Delay Temps D", skewed (1.0f, 2000.0f, 300.0f), 500.0f, fmt (ms));
-        F ("dl_fb", "Delay Feedback", juce::NormalisableRange<float> (0.0f, 0.95f), 0.45f, fmt (pct));
-        F ("dl_send", "Delay Send", juce::NormalisableRange<float> (0.0f, 1.0f), 1.0f, fmt (pct));
-        F ("dl_mix", "Delay Mix", juce::NormalisableRange<float> (0.0f, 1.0f), 0.3f, fmt (pct));
-        F ("dl_width", "Delay Largeur", juce::NormalisableRange<float> (0.0f, 1.0f), 1.0f, fmt (pct));
-        F ("dl_low", "Delay Low cut", skewed (20.0f, 1000.0f, 150.0f), 150.0f, fmt (hz));
-        F ("dl_high", "Delay High cut", skewed (1000.0f, 20000.0f, 6000.0f), 6000.0f, fmt (hz));
-        F ("dl_haas", "Delay Haas", juce::NormalisableRange<float> (1.0f, 30.0f), 14.0f, fmt (ms));
+        l.add (std::make_unique<APB> (juce::ParameterID { Fx::pid ("dl_sync", inst), 1 }, Fx::pname ("Delay Sync", inst), true));
+        l.add (std::make_unique<APB> (juce::ParameterID { Fx::pid ("dl_link", inst), 1 }, Fx::pname ("Delay G=D", inst), false));
+        l.add (std::make_unique<APC> (juce::ParameterID { Fx::pid ("dl_nl", inst), 1 }, Fx::pname ("Delay Note G", inst), notes, 6));
+        l.add (std::make_unique<APC> (juce::ParameterID { Fx::pid ("dl_nr", inst), 1 }, Fx::pname ("Delay Note D", inst), notes, 8));
+        F (Fx::pid ("dl_tl", inst), Fx::pname ("Delay Temps G", inst), skewed (1.0f, 2000.0f, 300.0f), 375.0f, fmt (ms));
+        F (Fx::pid ("dl_tr", inst), Fx::pname ("Delay Temps D", inst), skewed (1.0f, 2000.0f, 300.0f), 500.0f, fmt (ms));
+        F (Fx::pid ("dl_fb", inst), Fx::pname ("Delay Feedback", inst), juce::NormalisableRange<float> (0.0f, 0.95f), 0.45f, fmt (pct));
+        F (Fx::pid ("dl_send", inst), Fx::pname ("Delay Send", inst), juce::NormalisableRange<float> (0.0f, 1.0f), 1.0f, fmt (pct));
+        F (Fx::pid ("dl_mix", inst), Fx::pname ("Delay Mix", inst), juce::NormalisableRange<float> (0.0f, 1.0f), 0.3f, fmt (pct));
+        F (Fx::pid ("dl_width", inst), Fx::pname ("Delay Largeur", inst), juce::NormalisableRange<float> (0.0f, 1.0f), 1.0f, fmt (pct));
+        F (Fx::pid ("dl_low", inst), Fx::pname ("Delay Low cut", inst), skewed (20.0f, 1000.0f, 150.0f), 150.0f, fmt (hz));
+        F (Fx::pid ("dl_high", inst), Fx::pname ("Delay High cut", inst), skewed (1000.0f, 20000.0f, 6000.0f), 6000.0f, fmt (hz));
+        F (Fx::pid ("dl_haas", inst), Fx::pname ("Delay Haas", inst), juce::NormalisableRange<float> (1.0f, 30.0f), 14.0f, fmt (ms));
         // Reverb
-        l.add (std::make_unique<APB> (juce::ParameterID { "rv_on", 1 }, "Reverb On", false));
-        l.add (std::make_unique<APC> (juce::ParameterID { "rv_model", 1 }, "Reverb Modele",
+        l.add (std::make_unique<APB> (juce::ParameterID { Fx::pid ("rv_on", inst), 1 }, Fx::pname ("Reverb On", inst), false));
+        l.add (std::make_unique<APC> (juce::ParameterID { Fx::pid ("rv_model", inst), 1 }, Fx::pname ("Reverb Modele", inst),
                                       juce::StringArray { "Room", "Hall", "Plate", "Chamber", "Early Ref.", "Reflective", "Stage" }, 1));
-        F ("rv_send", "Reverb Send", juce::NormalisableRange<float> (0.0f, 1.0f), 1.0f, fmt (pct));
-        F ("rv_mix", "Reverb Mix", juce::NormalisableRange<float> (0.0f, 1.0f), 0.3f, fmt (pct));
-        F ("rv_size", "Reverb Taille", juce::NormalisableRange<float> (0.0f, 1.0f), 0.8f, fmt (pct));
-        F ("rv_decay", "Reverb Decay", skewed (0.1f, 10.0f, 1.5f), 2.4f, fmt (sec));
-        F ("rv_pre", "Reverb Pre-delay", skewed (0.0f, 200.0f, 30.0f), 24.0f, fmt (ms));
-        F ("rv_damp", "Reverb Amorti", juce::NormalisableRange<float> (0.0f, 1.0f), 0.35f, fmt (pct));
-        F ("rv_width", "Reverb Largeur", juce::NormalisableRange<float> (0.0f, 1.0f), 1.0f, fmt (pct));
-        F ("rv_low", "Reverb Low cut", skewed (20.0f, 1000.0f, 120.0f), 120.0f, fmt (hz));
-        F ("rv_high", "Reverb High cut", skewed (1000.0f, 20000.0f, 7000.0f), 7000.0f, fmt (hz));
+        F (Fx::pid ("rv_send", inst), Fx::pname ("Reverb Send", inst), juce::NormalisableRange<float> (0.0f, 1.0f), 1.0f, fmt (pct));
+        F (Fx::pid ("rv_mix", inst), Fx::pname ("Reverb Mix", inst), juce::NormalisableRange<float> (0.0f, 1.0f), 0.3f, fmt (pct));
+        F (Fx::pid ("rv_size", inst), Fx::pname ("Reverb Taille", inst), juce::NormalisableRange<float> (0.0f, 1.0f), 0.8f, fmt (pct));
+        F (Fx::pid ("rv_decay", inst), Fx::pname ("Reverb Decay", inst), skewed (0.1f, 10.0f, 1.5f), 2.4f, fmt (sec));
+        F (Fx::pid ("rv_pre", inst), Fx::pname ("Reverb Pre-delay", inst), skewed (0.0f, 200.0f, 30.0f), 24.0f, fmt (ms));
+        F (Fx::pid ("rv_damp", inst), Fx::pname ("Reverb Amorti", inst), juce::NormalisableRange<float> (0.0f, 1.0f), 0.35f, fmt (pct));
+        F (Fx::pid ("rv_width", inst), Fx::pname ("Reverb Largeur", inst), juce::NormalisableRange<float> (0.0f, 1.0f), 1.0f, fmt (pct));
+        F (Fx::pid ("rv_low", inst), Fx::pname ("Reverb Low cut", inst), skewed (20.0f, 1000.0f, 120.0f), 120.0f, fmt (hz));
+        F (Fx::pid ("rv_high", inst), Fx::pname ("Reverb High cut", inst), skewed (1000.0f, 20000.0f, 7000.0f), 7000.0f, fmt (hz));
+
+        };
+        fxA (0);
 
         // molette VIBRATO (1.1.35) : seulement le bouton pour l'instant, pas encore branchee au son
         l.add (std::make_unique<APF> (juce::ParameterID { "vibrato", 1 }, "Vibrato", juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, fmt (pct)));
@@ -292,42 +299,52 @@ namespace Params
         for (int e = kLegacyEnvs + 1; e <= kNumEnvs; ++e) addEnv (l, e);
         for (int k = kLegacyLfos + 1; k <= kNumLfos; ++k) addLfo (l, k);
 
+        auto fxB = [&] (int inst)
+        {
         // 1.1.47 : Distorsion du multi-effet (5 courbes, filtre, niveau, mix, surechantillonnage)
-        l.add (std::make_unique<APB> (juce::ParameterID { "ds_on", 1 }, "Distorsion On", false));
-        l.add (std::make_unique<APC> (juce::ParameterID { "ds_type", 1 }, "Distorsion Courbe",
+        l.add (std::make_unique<APB> (juce::ParameterID { Fx::pid ("ds_on", inst), 1 }, Fx::pname ("Distorsion On", inst), false));
+        l.add (std::make_unique<APC> (juce::ParameterID { Fx::pid ("ds_type", inst), 1 }, Fx::pname ("Distorsion Courbe", inst),
                                       juce::StringArray { "Tube", "Diode", "Douce", "Dure", "Asym." }, 1));
-        l.add (std::make_unique<APF> (juce::ParameterID { "ds_drive", 1 }, "Distorsion Drive", juce::NormalisableRange<float> (-12.0f, 36.0f), 0.0f, fmt (dbv)));
-        l.add (std::make_unique<APF> (juce::ParameterID { "ds_tone", 1 }, "Distorsion Ton", skewed (200.0f, 20000.0f, 3000.0f), 20000.0f, fmt (hz)));
-        l.add (std::make_unique<APF> (juce::ParameterID { "ds_level", 1 }, "Distorsion Niveau", juce::NormalisableRange<float> (-36.0f, 12.0f), 0.0f, fmt (dbv)));
-        l.add (std::make_unique<APF> (juce::ParameterID { "ds_mix", 1 }, "Distorsion Mix", juce::NormalisableRange<float> (0.0f, 1.0f), 1.0f, fmt (pct)));
-        l.add (std::make_unique<APC> (juce::ParameterID { "ds_os", 1 }, U8 ("Distorsion Sur\xc3\xa9" "chantillonnage"),
+        l.add (std::make_unique<APF> (juce::ParameterID { Fx::pid ("ds_drive", inst), 1 }, Fx::pname ("Distorsion Drive", inst), juce::NormalisableRange<float> (-12.0f, 36.0f), 0.0f, fmt (dbv)));
+        l.add (std::make_unique<APF> (juce::ParameterID { Fx::pid ("ds_tone", inst), 1 }, Fx::pname ("Distorsion Ton", inst), skewed (200.0f, 20000.0f, 3000.0f), 20000.0f, fmt (hz)));
+        l.add (std::make_unique<APF> (juce::ParameterID { Fx::pid ("ds_level", inst), 1 }, Fx::pname ("Distorsion Niveau", inst), juce::NormalisableRange<float> (-36.0f, 12.0f), 0.0f, fmt (dbv)));
+        l.add (std::make_unique<APF> (juce::ParameterID { Fx::pid ("ds_mix", inst), 1 }, Fx::pname ("Distorsion Mix", inst), juce::NormalisableRange<float> (0.0f, 1.0f), 1.0f, fmt (pct)));
+        l.add (std::make_unique<APC> (juce::ParameterID { Fx::pid ("ds_os", inst), 1 }, Fx::pname (U8 ("Distorsion Sur\xc3\xa9" "chantillonnage"), inst),
                                       juce::StringArray { U8 ("\xc3\x97" "1"), U8 ("\xc3\x97" "2"), U8 ("\xc3\x97" "4") }, 1));
         // 1.1.54 : Compresseur du multi-effet = moteur du Suppressor (FeedbackCompressor), memes plages.
         // L'expansion suit le ratio, le coude, l'attaque et le release de la compression (mode Comp du Suppressor).
         auto msFine = [] (float v) { return juce::String (v, v < 1.0f ? 2 : v < 10.0f ? 1 : 0).replaceCharacter ('.', ',') + " ms"; };
         auto msLong = [] (float v) { return v >= 1000.0f ? juce::String (v / 1000.0f, 2).replaceCharacter ('.', ',') + " s" : juce::String (juce::roundToInt (v)) + " ms"; };
-        auto FU = [&l] (const char* id, const char* utf8Name, juce::NormalisableRange<float> r, float def, Attr a)
+        auto FU = [&l] (const juce::String& id, const juce::String& name, juce::NormalisableRange<float> r, float def, Attr a)
         {
-            l.add (std::make_unique<APF> (juce::ParameterID { id, 1 }, U8 (utf8Name), r, def, a));
+            l.add (std::make_unique<APF> (juce::ParameterID { id, 1 }, name, r, def, a));
         };
-        l.add (std::make_unique<APB> (juce::ParameterID { "cp_on", 1 }, "Compresseur On", false));
-        l.add (std::make_unique<APC> (juce::ParameterID { "cp_ratio", 1 }, "Compresseur Ratio",
+        l.add (std::make_unique<APB> (juce::ParameterID { Fx::pid ("cp_on", inst), 1 }, Fx::pname ("Compresseur On", inst), false));
+        l.add (std::make_unique<APC> (juce::ParameterID { Fx::pid ("cp_ratio", inst), 1 }, Fx::pname ("Compresseur Ratio", inst),
                                       juce::StringArray { "2:1", "3:1", "4:1", "6:1", "10:1", "20:1", "NUKE" }, 3));
-        l.add (std::make_unique<APC> (juce::ParameterID { "cp_char", 1 }, U8 ("Compresseur Caract\xc3\xa8re"),
+        l.add (std::make_unique<APC> (juce::ParameterID { Fx::pid ("cp_char", inst), 1 }, Fx::pname (U8 ("Compresseur Caract\xc3\xa8re"), inst),
                                       juce::StringArray { "Normal", "Optical", "Overkill" }, 0));
-        F ("cp_input", "Compresseur Input", juce::NormalisableRange<float> (-30.0f, 30.0f), 0.0f, fmt (dbv));
-        F ("cp_attack", "Compresseur Attack", juce::NormalisableRange<float> (0.05f, 40.0f, 0.001f, 0.3f), 5.6f, fmt (msFine));
-        F ("cp_release", "Compresseur Release", juce::NormalisableRange<float> (50.0f, 3000.0f, 0.1f, 0.3f), 260.0f, fmt (msLong));
-        F ("cp_knee", "Compresseur Knee", juce::NormalisableRange<float> (0.0f, 24.0f), 9.0f, fmt (dbv));
-        F ("cp_expand", "Compresseur Expansion", juce::NormalisableRange<float> (0.0f, 5.0f), 0.0f, fmt (dbv));
-        F ("cp_output", "Compresseur Output", juce::NormalisableRange<float> (-24.0f, 24.0f), 0.0f, fmt (dbv));
-        F ("cp_mix", "Compresseur Mix", juce::NormalisableRange<float> (0.0f, 1.0f), 1.0f, fmt (pct));
-        l.add (std::make_unique<APB> (juce::ParameterID { "cp_hp", 1 }, U8 ("Compresseur D\xc3\xa9tecteur HP"), false));
-        FU ("cp_hpf", "Compresseur D\xc3\xa9tecteur HP fr\xc3\xa9quence", juce::NormalisableRange<float> (20.0f, 2000.0f, 0.1f, 0.3f), 100.0f, fmt (hz));
-        l.add (std::make_unique<APB> (juce::ParameterID { "cp_bell", 1 }, U8 ("Compresseur D\xc3\xa9tecteur Bell"), false));
-        FU ("cp_bellf", "Compresseur D\xc3\xa9tecteur Bell fr\xc3\xa9quence", juce::NormalisableRange<float> (20.0f, 2000.0f, 0.1f, 0.3f), 650.0f, fmt (hz));
-        FU ("cp_bellg", "Compresseur D\xc3\xa9tecteur Bell gain", juce::NormalisableRange<float> (0.0f, 18.0f), 6.0f, fmt (dbv));
-        l.add (std::make_unique<APB> (juce::ParameterID { "cp_link", 1 }, "Compresseur Link", true));
+        F (Fx::pid ("cp_input", inst), Fx::pname ("Compresseur Input", inst), juce::NormalisableRange<float> (-30.0f, 30.0f), 0.0f, fmt (dbv));
+        F (Fx::pid ("cp_attack", inst), Fx::pname ("Compresseur Attack", inst), juce::NormalisableRange<float> (0.05f, 40.0f, 0.001f, 0.3f), 5.6f, fmt (msFine));
+        F (Fx::pid ("cp_release", inst), Fx::pname ("Compresseur Release", inst), juce::NormalisableRange<float> (50.0f, 3000.0f, 0.1f, 0.3f), 260.0f, fmt (msLong));
+        F (Fx::pid ("cp_knee", inst), Fx::pname ("Compresseur Knee", inst), juce::NormalisableRange<float> (0.0f, 24.0f), 9.0f, fmt (dbv));
+        F (Fx::pid ("cp_expand", inst), Fx::pname ("Compresseur Expansion", inst), juce::NormalisableRange<float> (0.0f, 5.0f), 0.0f, fmt (dbv));
+        F (Fx::pid ("cp_output", inst), Fx::pname ("Compresseur Output", inst), juce::NormalisableRange<float> (-24.0f, 24.0f), 0.0f, fmt (dbv));
+        F (Fx::pid ("cp_mix", inst), Fx::pname ("Compresseur Mix", inst), juce::NormalisableRange<float> (0.0f, 1.0f), 1.0f, fmt (pct));
+        l.add (std::make_unique<APB> (juce::ParameterID { Fx::pid ("cp_hp", inst), 1 }, Fx::pname (U8 ("Compresseur D\xc3\xa9tecteur HP"), inst), false));
+        FU (Fx::pid ("cp_hpf", inst), Fx::pname (U8 ("Compresseur D\xc3\xa9tecteur HP fr\xc3\xa9quence"), inst), juce::NormalisableRange<float> (20.0f, 2000.0f, 0.1f, 0.3f), 100.0f, fmt (hz));
+        l.add (std::make_unique<APB> (juce::ParameterID { Fx::pid ("cp_bell", inst), 1 }, Fx::pname (U8 ("Compresseur D\xc3\xa9tecteur Bell"), inst), false));
+        FU (Fx::pid ("cp_bellf", inst), Fx::pname (U8 ("Compresseur D\xc3\xa9tecteur Bell fr\xc3\xa9quence"), inst), juce::NormalisableRange<float> (20.0f, 2000.0f, 0.1f, 0.3f), 650.0f, fmt (hz));
+        FU (Fx::pid ("cp_bellg", inst), Fx::pname (U8 ("Compresseur D\xc3\xa9tecteur Bell gain"), inst), juce::NormalisableRange<float> (0.0f, 18.0f), 6.0f, fmt (dbv));
+        l.add (std::make_unique<APB> (juce::ParameterID { Fx::pid ("cp_link", inst), 1 }, Fx::pname ("Compresseur Link", inst), true));
+        };
+        fxB (0);
+        // 1.1.62 : DERIVE des LFO (a la fin : les anciens sons ne bougent pas, 0 = vitesse fixe)
+        for (int k = 1; k <= kNumLfos; ++k)
+            l.add (std::make_unique<APF> (juce::ParameterID { "l" + juce::String (k) + "_drift", 1 }, "LFO " + juce::String (k) + U8 (" D\xc3\xa9rive"),
+                                          juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, fmt (pct)));
+        // 1.1.62 : exemplaires 2 et 3 de chaque effet du multi-effet (a la fin : rien ne bouge avant)
+        for (int inst = 1; inst < Fx::kInst; ++inst) { fxA (inst); fxB (inst); }
         return l;
     }
 
@@ -392,13 +409,16 @@ namespace Params
                 a.add ("l" + juce::String (l) + "_div");
             }
             // 1.1.58 : reglages tournants du multi-effet (macros, LFO, enveloppe de la derniere note)
-            for (auto* k : { "eq_f1", "eq_g1", "eq_q1", "eq_f2", "eq_g2", "eq_q2", "eq_f3", "eq_g3", "eq_q3", "eq_out",
+            static const char* const fxMods[] { "eq_f1", "eq_g1", "eq_q1", "eq_f2", "eq_g2", "eq_q2", "eq_f3", "eq_g3", "eq_q3", "eq_out",
                              "ch_rate", "ch_depth", "ch_delay", "ch_spread", "ch_fb", "ch_send", "ch_mix", "ch_low",
                              "dl_tl", "dl_tr", "dl_fb", "dl_send", "dl_mix", "dl_width", "dl_low", "dl_high", "dl_haas",
                              "rv_send", "rv_mix", "rv_size", "rv_decay", "rv_pre", "rv_damp", "rv_width", "rv_low", "rv_high",
                              "ds_drive", "ds_tone", "ds_level", "ds_mix",
-                             "cp_input", "cp_attack", "cp_release", "cp_knee", "cp_expand", "cp_output", "cp_mix", "cp_hpf", "cp_bellf", "cp_bellg" })
-                a.add (k);
+                             "cp_input", "cp_attack", "cp_release", "cp_knee", "cp_expand", "cp_output", "cp_mix", "cp_hpf", "cp_bellf", "cp_bellg" };
+            for (auto* k : fxMods) a.add (k);
+            for (int l = 1; l <= kNumLfos; ++l) a.add ("l" + juce::String (l) + "_drift");   // 1.1.62
+            for (int inst = 1; inst < Fx::kInst; ++inst)                                    // 1.1.62 : copies des effets
+                for (auto* k : fxMods) a.add (Fx::pid (k, inst));
             return a;
         }();
         return t;
@@ -464,11 +484,23 @@ namespace Params
         // reglages de la table 2 (o1_bend2...) : comme ceux de la table 1
         const juce::String id = (pid.startsWith ("o1_") || pid.startsWith ("o2_")) && pid.endsWithChar ('2') ? pid.dropLastCharacters (1) : pid;
         return id.endsWith ("_bend") || id.endsWith ("_oct") || id.endsWith ("_semi") || id.endsWith ("_fine") || id.endsWith ("_pan") || id == "n_color" || id == "pitch"
-            || id == "eq_g1" || id == "eq_g2" || id == "eq_g3" || id == "eq_out";
+            || id == "eq_g1" || id == "eq_g2" || id == "eq_g3" || id == "eq_out"
+            || id == "eq2_g1" || id == "eq2_g2" || id == "eq2_g3" || id == "eq2_out"      // 1.1.62 : copies de l'EQ
+            || id == "eq3_g1" || id == "eq3_g2" || id == "eq3_g3" || id == "eq3_out";
     }
 
     juce::String displayName (const juce::String& id)
     {
+        // 1.1.62 : CRASH corrige. "eq_f1" ressemblait a une enveloppe ("e1_a" : e, ?, _) et
+        // map::at("f1") levait une exception : assigner une modulation sur l'EQ faisait planter
+        // Axone (a l'ouverture de la fenetre de l'effet). Le 2e caractere doit etre un chiffre,
+        // et aucune recherche ne peut plus lever d'exception (nom inconnu : l'identifiant).
+        auto look = [] (const std::map<juce::String, const char*>& m, const juce::String& k) -> const char*
+        {
+            auto it = m.find (k);
+            return it != m.end() ? it->second : nullptr;
+        };
+        const bool digit1 = id.length() >= 4 && juce::CharacterFunctions::isDigit (id[1]) && id[2] == '_';
         if (id.startsWith ("o1_") || id.startsWith ("o2_"))
         {
             static const std::map<juce::String, const char*> o { { "pos", "Position" }, { "pos2", "Position T2" }, { "morph", "Morph" }, { "bend", "Bend" }, { "phase", "Phase" }, { "level", "Niveau" },
@@ -476,17 +508,20 @@ namespace Params
                                                                  { "bend2", "Bend T2" }, { "phase2", "Phase T2" }, { "level2", "Niveau T2" }, { "oct2", "Octave T2" },
                                                                  { "semi2", "Demi-ton T2" }, { "fine2", "Fin T2" }, { "pan2", "Pan T2" }, { "link", "Link" }, { "lkmask", "Link" },
                                                                  { "f1", "\xe2\x86\x92 F1" }, { "f2", "\xe2\x86\x92 F2" } };
-            return "OSC " + id.substring (1, 2) + " " + U8 (o.at (id.substring (3)));
+            if (auto* n = look (o, id.substring (3))) return "OSC " + id.substring (1, 2) + " " + U8 (n);
+            return id;
         }
-        if (id.length() >= 4 && id[0] == 'e' && id[2] == '_')
+        if (digit1 && id[0] == 'e')
         {
             static const std::map<juce::String, const char*> e { { "a", "Attaque" }, { "d", "D\xc3\xa9" "clin" }, { "s", "Maintien" }, { "r", "Rel\xc3\xa2" "che" } };
-            return "ENV " + id.substring (1, 2) + " " + U8 (e.at (id.substring (3)));
+            if (auto* n = look (e, id.substring (3))) return "ENV " + id.substring (1, 2) + " " + U8 (n);
+            return id;
         }
-        if (id.length() >= 4 && id[0] == 'l' && id[2] == '_')
+        if (digit1 && id[0] == 'l')
         {
-            static const std::map<juce::String, const char*> f { { "rate", "Vitesse" }, { "depth", "Amplitude" }, { "phase", "Phase" }, { "smooth", "Lissage" }, { "div", "Division" } };
-            return "LFO " + id.substring (1, 2) + " " + U8 (f.at (id.substring (3)));
+            static const std::map<juce::String, const char*> f { { "rate", "Vitesse" }, { "depth", "Amplitude" }, { "phase", "Phase" }, { "smooth", "Lissage" }, { "div", "Division" }, { "drift", "D\xc3\xa9rive" } };
+            if (auto* n = look (f, id.substring (3))) return "LFO " + id.substring (1, 2) + " " + U8 (n);
+            return id;
         }
         static const std::map<juce::String, const char*> names {
             { "s_level", "Sub Niveau" }, { "s_pan", "Sub Pan" }, { "s_f1", "Sub \xe2\x86\x92 F1" }, { "s_f2", "Sub \xe2\x86\x92 F2" },
@@ -513,12 +548,15 @@ namespace Params
             { "ds", { "Disto", { { "drive", "Drive" }, { "tone", "Ton" }, { "level", "Niveau" }, { "mix", "Mix" } } } },
             { "cp", { "Comp", { { "input", "Input" }, { "attack", "Attack" }, { "release", "Release" }, { "knee", "Knee" }, { "expand", "Expansion" },
                                 { "output", "Output" }, { "mix", "Mix" }, { "hpf", "D\xc3\xa9tecteur HP" }, { "bellf", "D\xc3\xa9tecteur Bell" }, { "bellg", "D\xc3\xa9tecteur Gain" } } } } };
-        const auto pre = id.upToFirstOccurrenceOf ("_", false, false), key = id.fromFirstOccurrenceOf ("_", false, false);
+        auto pre = id.upToFirstOccurrenceOf ("_", false, false);
+        const auto key = id.fromFirstOccurrenceOf ("_", false, false);
+        juce::String copy;   // 1.1.62 : "dl2_fb" -> Delay 2 Feedback
+        if (pre.length() == 3 && juce::CharacterFunctions::isDigit (pre[2])) { copy = " " + pre.substring (2); pre = pre.substring (0, 2); }
         auto f = fx.find (pre);
         if (f != fx.end())
         {
             auto k = f->second.second.find (key);
-            if (k != f->second.second.end()) return juce::String (f->second.first) + " " + U8 (k->second);
+            if (k != f->second.second.end()) return juce::String (f->second.first) + copy + " " + U8 (k->second);
         }
         return id;
     }

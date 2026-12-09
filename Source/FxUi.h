@@ -39,30 +39,53 @@ inline juce::Colour colour (int id)
 {
     static const juce::uint32 light[] { 0xff0e8c83, 0xffa23bc9, 0xffc27a00, 0xff1c7ed6, 0xffd23a40, 0xff2b8a4e };
     static const juce::uint32 dark[]  { 0xff3cc6ba, 0xffc77dff, 0xfff0a83a, 0xff5aa9f0, 0xffff7a7f, 0xff5fd38a };
-    return juce::Colour ((Soft::dark ? dark : light)[juce::jlimit (0, Fx::kCount - 1, id)]);
+    return juce::Colour ((Soft::dark ? dark : light)[Fx::typeOf (id)]);
 }
+// 1.1.62 : les copies portent leur numero ("Delay 2")
+inline juce::String instSuffix (int id) { return Fx::instOf (id) > 0 ? " " + juce::String (Fx::instOf (id) + 1) : juce::String(); }
 inline juce::String name (int id)
 {
     static const char* n[] { "EQ 3 bandes", "Chorus", "Delay", "Reverb", "Distorsion", "Compresseur" };
-    return n[juce::jlimit (0, Fx::kCount - 1, id)];
+    return n[Fx::typeOf (id)] + instSuffix (id);
 }
 inline juce::String shortName (int id)   // cases du panneau (1.1.47 : 5 colonnes, plus etroites)
 {
     static const char* n[] { "EQ", "CHORUS", "DELAY", "REVERB", "DISTO", "COMP" };
-    return n[juce::jlimit (0, Fx::kCount - 1, id)];
+    return n[Fx::typeOf (id)] + instSuffix (id);
 }
-inline const char* onId (int id) { return Fx::onParamId (id); }
-inline float pv (AxoneProcessor& p, const char* id)
+inline juce::String onId (int id) { return Fx::onPid (id); }
+// 1.1.62 : exemplaire de la fenetre d'effet ouverte. Ses graphes et ses ecrans lisent les reglages
+// par leur nom de base ("dl_fb") : pv / txt / setParam les redirigent vers la copie ("dl2_fb").
+inline std::atomic<int> winInst { 0 };
+inline juce::String mapId (const juce::String& id)
+{
+    const int k = winInst.load (std::memory_order_relaxed);
+    if (k <= 0 || id.length() < 4 || id[2] != '_') return id;
+    static const juce::StringArray fxPre { "eq", "ch", "dl", "rv", "ds", "cp" };
+    return fxPre.contains (id.substring (0, 2)) ? Fx::pid (id, k) : id;
+}
+inline float pvRaw (AxoneProcessor& p, const juce::String& id)
 {
     auto* a = p.apvts.getRawParameterValue (id);
     return a != nullptr ? a->load() : 0.0f;
 }
-inline juce::String txt (AxoneProcessor& p, const char* id)
+inline juce::String txtRaw (AxoneProcessor& p, const juce::String& id)
 {
     auto* q = p.apvts.getParameter (id);
     return q != nullptr ? q->getCurrentValueAsText() : juce::String();
 }
-inline void setParam (AxoneProcessor& p, const char* id, float v)
+inline float pv (AxoneProcessor& p, const juce::String& id) { return pvRaw (p, mapId (id)); }
+inline juce::String txt (AxoneProcessor& p, const juce::String& id) { return txtRaw (p, mapId (id)); }
+inline void setParam (AxoneProcessor& p, const juce::String& id, float v)
+{
+    if (auto* q = p.apvts.getParameter (mapId (id)))
+    {
+        q->beginChangeGesture();
+        q->setValueNotifyingHost (q->convertTo0to1 (v));
+        q->endChangeGesture();
+    }
+}
+inline void setParamRaw (AxoneProcessor& p, const juce::String& id, float v)   // 1.1.62 : sans redirection
 {
     if (auto* q = p.apvts.getParameter (id))
     {
@@ -73,24 +96,29 @@ inline void setParam (AxoneProcessor& p, const char* id, float v)
 }
 inline juce::String summary (AxoneProcessor& p, int id)
 {
-    if (pv (p, onId (id)) < 0.5f) return U8 ("\xc3\xa9teint \xc2\xb7 son direct");
-    switch (id)
+    // 1.1.62 : les reglages de CET exemplaire (pas ceux de la fenetre ouverte)
+    const int k = Fx::instOf (id);
+    auto pq = [&p, k] (const char* b) { return pvRaw (p, Fx::pid (b, k)); };
+    auto tq = [&p, k] (const char* b) { return txtRaw (p, Fx::pid (b, k)); };
+    if (pvRaw (p, onId (id)) < 0.5f) return U8 ("\xc3\xa9teint \xc2\xb7 son direct");
+    switch (Fx::typeOf (id))
     {
         case 0:
         {
-            auto g = [&p] (const char* k) { const float v = pv (p, k); return std::abs (v) < 0.05f ? juce::String ("0") : (v > 0 ? juce::String ("+") : U8 ("\xe2\x88\x92")) + juce::String (std::abs (v), 1).replaceCharacter ('.', ','); };
+            auto g = [&pq] (const char* key) { const float v = pq (key); return std::abs (v) < 0.05f ? juce::String ("0") : (v > 0 ? juce::String ("+") : U8 ("\xe2\x88\x92")) + juce::String (std::abs (v), 1).replaceCharacter ('.', ','); };
             return "G " + g ("eq_g1") + U8 (" \xc2\xb7 M ") + g ("eq_g2") + U8 (" \xc2\xb7 A ") + g ("eq_g3");
         }
-        case 1: return txt (p, "ch_voices") + U8 (" \xc2\xb7 ") + txt (p, "ch_rate");
-        case 2: return txt (p, "dl_mode") + U8 (" \xc2\xb7 ") + (pv (p, "dl_mode") > 3.5f ? txt (p, "dl_haas") : pv (p, "dl_sync") > 0.5f ? txt (p, "dl_nl") : txt (p, "dl_tl"));
-        case 4: return txt (p, "ds_type") + U8 (" \xc2\xb7 ") + txt (p, "ds_drive");
-        case 5: return txt (p, "cp_ratio") + U8 (" \xc2\xb7 ") + txt (p, "cp_char");
-        default: return txt (p, "rv_model") + U8 (" \xc2\xb7 ") + txt (p, "rv_decay");
+        case 1: return tq ("ch_voices") + U8 (" \xc2\xb7 ") + tq ("ch_rate");
+        case 2: return tq ("dl_mode") + U8 (" \xc2\xb7 ") + (pq ("dl_mode") > 3.5f ? tq ("dl_haas") : pq ("dl_sync") > 0.5f ? tq ("dl_nl") : tq ("dl_tl"));
+        case 4: return tq ("ds_type") + U8 (" \xc2\xb7 ") + tq ("ds_drive");
+        case 5: return tq ("cp_ratio") + U8 (" \xc2\xb7 ") + tq ("cp_char");
+        default: return tq ("rv_model") + U8 (" \xc2\xb7 ") + tq ("rv_decay");
     }
 }
 // petit dessin de chaque effet (trace dans une boite de 110 x 40)
 inline juce::Path icon (int id, juce::Rectangle<float> r)
 {
+    id = Fx::typeOf (id);   // 1.1.62 : meme dessin pour les copies
     juce::Path s;
     if (id == 0)
     {
@@ -138,11 +166,11 @@ public:
     std::function<void (int)> onOpen;
     int openFx = -1;
 
-    int shown() const { return juce::jlimit (0, (int) Fx::kCount, proc.fxShown.load()); }
+    int shown() const { return juce::jlimit (0, (int) Fx::kSlots, proc.fxShown.load()); }
     void openAddMenu() { showAddMenu(); }   // verification (AXONE_FXMENU)
     juce::Rectangle<float> cardRect (int slot) const
     {
-        const float gap = 8.0f, w = ((float) getWidth() - (float) (Fx::kCount - 1) * gap) / (float) Fx::kCount;
+        const float gap = 8.0f, w = ((float) getWidth() - (float) (Fx::kSlots - 1) * gap) / (float) Fx::kSlots;
         return juce::Rectangle<float> ((float) slot * (w + gap), 0.0f, w, (float) getHeight()).reduced (3.0f);
     }
     static juce::Rectangle<float> ledRect (juce::Rectangle<float> c) { return { c.getRight() - 28.0f, c.getY() + 5.0f, 22.0f, 22.0f }; }
@@ -159,7 +187,7 @@ public:
         const int n = shown();
         for (int s = 0; s < n; ++s)
             if (! (dragging && s == dragFrom)) drawCard (g, s, cardRect (s), false);
-        if (n < Fx::kCount) drawPlus (g, cardRect (n));
+        if (n < Fx::kSlots) drawPlus (g, cardRect (n));
         if (n == 0)
         {
             const auto c1 = cardRect (1);
@@ -186,7 +214,7 @@ public:
         const int n = shown();
         dragging = false;
         downSlot = -1;
-        plusDown = n < Fx::kCount && cardRect (n).contains (e.position);
+        plusDown = n < Fx::kSlots && cardRect (n).contains (e.position);
         if (plusDown || n == 0) return;
         downSlot = slotAt ((float) e.x);
         grabDx = (float) e.x - cardRect (downSlot).getX();
@@ -203,7 +231,7 @@ public:
         if (plusDown)
         {
             plusDown = false;
-            if (shown() < Fx::kCount && cardRect (shown()).contains (e.position)) showAddMenu();
+            if (shown() < Fx::kSlots && cardRect (shown()).contains (e.position)) showAddMenu();
             return;
         }
         if (downSlot < 0 || shown() == 0) return;
@@ -214,7 +242,7 @@ public:
             if (to != dragFrom)
             {
                 std::vector<int> o;
-                for (int s = 0; s < Fx::kCount; ++s) o.push_back (proc.fxAt (s));
+                for (int s = 0; s < Fx::kSlots; ++s) o.push_back (proc.fxAt (s));
                 const int moved = o[(size_t) dragFrom];
                 o.erase (o.begin() + dragFrom);
                 o.insert (o.begin() + to, moved);
@@ -227,7 +255,7 @@ public:
         const auto c = cardRect (downSlot);
         if (removeRect (c).expanded (3.0f).contains (e.position)) removeEffect (id);
         else if (ledRect (c).expanded (4.0f).contains (e.position))
-            setParam (proc, onId (id), pv (proc, onId (id)) > 0.5f ? 0.0f : 1.0f);
+            setParamRaw (proc, onId (id), pvRaw (proc, onId (id)) > 0.5f ? 0.0f : 1.0f);
         else if (onOpen)
             onOpen (id);
         repaint();
@@ -254,11 +282,12 @@ private:
         for (auto& gr : groups)
         {
             m.addSectionHeader (gr.first);
-            for (int id : gr.second)
+            for (int type : gr.second)
             {
-                const bool used = proc.isFxShown (id);
-                if (used) m.addItem (100 + id, name (id) + U8 ("  \xc2\xb7 d\xc3\xa9j\xc3\xa0 ajout\xc3\xa9"), false);
-                else m.addColouredItem (100 + id, name (id), colour (id));   // la couleur de l'effet
+                // 1.1.62 : jusqu'a 3 exemplaires du meme effet
+                const int used = proc.fxTypeCount (type);
+                if (used >= Fx::kInst) m.addItem (100 + type, name (type) + U8 ("  \xc2\xb7 3 sur 3"), false);
+                else m.addColouredItem (100 + type, name (type) + (used > 0 ? U8 ("  \xc2\xb7 ") + juce::String (used + 1) + U8 ("e") : juce::String()), colour (type));
             }
         }
         m.setLookAndFeel (&getLookAndFeel());
@@ -267,8 +296,8 @@ private:
                          [safe] (int r)
                          {
                              if (safe == nullptr || r < 100) return;
-                             const int id = r - 100;
-                             safe->proc.addFx (id);
+                             const int id = safe->proc.addFxType (r - 100);
+                             if (id < 0) return;
                              if (safe->onOpen && safe->openFx != id) safe->onOpen (id);   // sa fenetre s'ouvre
                              safe->repaint();
                          });
@@ -278,7 +307,7 @@ private:
         juce::PopupMenu m;
         m.addSectionHeader (name (id));
         m.addItem (1, "Ouvrir");
-        m.addItem (2, pv (proc, onId (id)) > 0.5f ? U8 ("\xc3\x89teindre") : juce::String ("Allumer"));
+        m.addItem (2, pvRaw (proc, onId (id)) > 0.5f ? U8 ("\xc3\x89teindre") : juce::String ("Allumer"));
         m.addSeparator();
         m.addItem (3, "Retirer " + name (id));
         m.setLookAndFeel (&getLookAndFeel());
@@ -287,7 +316,7 @@ private:
         {
             if (safe == nullptr) return;
             if (r == 1 && safe->onOpen && safe->openFx != id) safe->onOpen (id);
-            else if (r == 2) setParam (safe->proc, onId (id), pv (safe->proc, onId (id)) > 0.5f ? 0.0f : 1.0f);
+            else if (r == 2) setParamRaw (safe->proc, onId (id), pvRaw (safe->proc, onId (id)) > 0.5f ? 0.0f : 1.0f);
             else if (r == 3) safe->removeEffect (id);
             safe->repaint();
         });
@@ -319,7 +348,7 @@ private:
     void drawCard (juce::Graphics& g, int slot, juce::Rectangle<float> r, bool lifted)
     {
         const int id = proc.fxAt (slot);
-        const bool on = pv (proc, onId (id)) > 0.5f;
+        const bool on = pvRaw (proc, onId (id)) > 0.5f;
         const auto col = colour (id);
         juce::Path p; p.addRoundedRectangle (r, 14.0f);
         FastShadow::draw (g, juce::DropShadow (Soft::shadow, lifted ? 14 : 8, { lifted ? 5 : 3, lifted ? 5 : 3 }), p);
@@ -333,7 +362,12 @@ private:
         g.drawText (juce::String (slot + 1), juce::Rectangle<float> (r.getX() + 8.0f, r.getY() + 5.0f, 14.0f, 24.0f), juce::Justification::centredLeft);
         g.setColour (col.withMultipliedAlpha (a));
         g.setFont (Soft::font (13.0f, true));
-        g.drawFittedText (shortName (id), juce::Rectangle<float> (r.getX() + 21.0f, r.getY() + 5.0f, r.getWidth() - 50.0f, 24.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.75f);
+        {
+            // 1.1.62 : copie = nom de l'effet + pastille de son numero (le nom ne deborde pas)
+            const auto nameR = juce::Rectangle<float> (r.getX() + 21.0f, r.getY() + 5.0f, r.getWidth() - 50.0f, 24.0f);
+            const auto base = shortName (Fx::typeOf (id));
+            g.drawFittedText (base, nameR.toNearestInt(), juce::Justification::centredLeft, 1, 0.75f);
+        }
         // rond marche / arret
         const auto led = ledRect (r);
         juce::Path lp; lp.addEllipse (led);
@@ -347,6 +381,15 @@ private:
         Soft::inset (g, box, 9.0f, 3);
         g.setColour (col.withMultipliedAlpha (a));
         g.strokePath (icon (id, box.reduced (8.0f, 4.0f)), juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        if (Fx::instOf (id) > 0)   // 1.1.62 : numero de la copie, sur la droite du dessin
+        {
+            const auto bb = juce::Rectangle<float> (16.0f, 16.0f).withCentre ({ box.getRight() - 11.0f, box.getCentreY() });
+            g.setColour (col.withMultipliedAlpha (a));
+            g.fillEllipse (bb);
+            g.setColour (Soft::bg);
+            g.setFont (Soft::font (10.0f, true));
+            g.drawText (juce::String (Fx::instOf (id) + 1), bb, juce::Justification::centred, false);
+        }
         g.setColour (Soft::muted);
         g.setFont (Soft::font (11.0f));
         g.drawFittedText (summary (proc, id), juce::Rectangle<float> (r.getX() + 5.0f, r.getBottom() - 26.0f, r.getWidth() - 30.0f, 22.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.7f);
@@ -359,12 +402,13 @@ private:
     }
     void timerCallback() override
     {
-        // un effet allume ailleurs (hote, MIDI, annuler) entre dans le panneau
-        for (int s = shown(); s < Fx::kCount; ++s)
-            if (pv (proc, onId (proc.fxAt (s))) > 0.5f) { proc.addFx (proc.fxAt (s), false); break; }
+        // un effet allume ailleurs (hote, MIDI, annuler) entre dans le panneau (s'il reste une case)
+        if (shown() < Fx::kSlots)
+            for (int id = 0; id < Fx::kIds; ++id)
+                if (! proc.isFxShown (id) && pvRaw (proc, onId (id)) > 0.5f) { proc.addFx (id, false); break; }
         juce::String s (proc.fx.orderPacked.load());
         s << "/" << shown() << (Soft::dark ? "d" : "l") << openFx;
-        for (int id = 0; id < Fx::kCount; ++id) s << "|" << summary (proc, id);
+        for (int i = 0; i < shown(); ++i) s << "|" << summary (proc, proc.fxAt (i));
         if (s != sig) { sig = s; repaint(); }
     }
     AxoneProcessor& proc;
@@ -379,7 +423,7 @@ private:
 class ChoiceSeg : public juce::Component
 {
 public:
-    ChoiceSeg (AxoneProcessor& p, const char* id)
+    ChoiceSeg (AxoneProcessor& p, const juce::String& id)
         : att (*p.apvts.getParameter (id), [this] (float v) { cur = juce::roundToInt (v); repaint(); })
     {
         if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (p.apvts.getParameter (id))) items = c->choices;
@@ -1020,7 +1064,7 @@ private:
         if (! isShowing()) return;
         // attaque immediate, retombee douce (comme le GRMeter du Tripressor)
         static const juce::String forced = juce::SystemStats::getEnvironmentVariable ("AXONE_GRTEST", {});   // verification : valeur imposee
-        const float v = forced.isNotEmpty() ? forced.getFloatValue() : proc.fx.cmp.meterDb.load();
+        const float v = forced.isNotEmpty() ? forced.getFloatValue() : proc.fx.cmp[juce::jlimit (0, Fx::kInst - 1, winInst.load())].meterDb.load();
         const float r = juce::jmax (0.0f, v), u = juce::jmax (0.0f, -v);
         const float nr = r >= red ? r : red * 0.82f, nu = u >= up ? u : up * 0.82f;
         const float newRed = nr < 0.02f ? 0.0f : nr, newUp = nu < 0.02f ? 0.0f : nu;
@@ -1040,6 +1084,9 @@ private:
 class Window : public juce::Component, private juce::Timer
 {
 public:
+    // 1.1.62 : molettes de la fenetre ouverte (le panneau les rafraichit comme les siennes :
+    // pastilles, valeur modulee, MIDI Learn)
+    const std::vector<ModKnob*>& modKnobs() const { return knobs; }
     explicit Window (AxoneProcessor& p) : proc (p)
     {
         closeBtn.onClick = [this] { if (onClose) onClose(); };
@@ -1049,11 +1096,13 @@ public:
     }
     std::function<void()> onClose;
     int fxId = -1;
+    int type() const { return fxId < 0 ? -1 : Fx::typeOf (fxId); }   // 1.1.62 : type de l'effet (sans l'exemplaire)
     juce::Component& crossButton() { return closeBtn; }   // verification (AXONE_CLICKS)
 
     void open (int id)
     {
         fxId = id;
+        winInst.store (Fx::instOf (id));   // 1.1.62 : les reglages de cet exemplaire
         build();
         resized();
         repaint();
@@ -1085,8 +1134,8 @@ public:
         g.setFont (Soft::font (20.0f, true));
         g.drawText (name (fxId), juce::Rectangle<float> (52.0f, 22.0f, 300.0f, 34.0f), juce::Justification::centredLeft);
         int slot = 0;
-        for (int s = 0; s < Fx::kCount; ++s) if (proc.fxAt (s) == fxId) slot = s;
-        if (fxId != Fx::COMP)   // 1.1.54 : le compresseur n'a que son nom
+        for (int s = 0; s < Fx::kSlots; ++s) if (proc.fxAt (s) == fxId) slot = s;
+        if (type() != Fx::COMP)   // 1.1.54 : le compresseur n'a que son nom
         {
             g.setColour (Soft::muted);
             g.setFont (Soft::font (13.0f));
@@ -1132,10 +1181,10 @@ public:
             {
                 const int kw = juce::jmin ((int) cw, 130);
                 const int cx = r.getX() + juce::roundToInt (cw * ((float) i + 0.5f));
-                ks[(size_t) i]->setBounds (cx - kw / 2, r.getY() + juce::jmax (0, (r.getHeight() - ks[(size_t) i]->preferredHeight()) / 2), kw, ks[(size_t) i]->preferredHeight());
+                ks[(size_t) i]->setBounds (cx - kw / 2, r.getY() + juce::jmax (0, (r.getHeight() - ks[(size_t) i]->layoutHeight()) / 2), kw, ks[(size_t) i]->preferredHeight());
             }
         };
-        if (fxId == 0)
+        if (type() == 0)
         {
             graph->setBounds (x0, 72, w, 420);
             const int cw = (w - 3 * 16) / 4, y = 510, h = 250;
@@ -1153,7 +1202,7 @@ public:
             row ({ knobs[9] }, juce::Rectangle<int> (cards[3].getX() + 6, y + 46, cw - 12, 120));
             helpRect = juce::Rectangle<int> (cards[3].getX() + 18, y + 170, cw - 36, 76);
         }
-        else if (fxId == Fx::COMP)
+        else if (type() == Fx::COMP)
         {
             titles.push_back ({ "RATIO", { x0 + 4, 72, 66, 48 }, 9 });
             segs[0]->setBounds (x0 + 70, 72, w - 70, 48);
@@ -1173,7 +1222,7 @@ public:
             cards.push_back ({ x0, top + gh + 16, w, 176 });
             row ({ knobs[0], knobs[1], knobs[2], knobs[3], knobs[4], knobs[5], knobs[6] }, cards.back().reduced (8));
         }
-        else if (fxId == Fx::DISTORTION)
+        else if (type() == Fx::DISTORTION)
         {
             segs[0]->setBounds (x0, 72, w, 56);
             graph->setBounds (x0, 144, w, 330);
@@ -1186,7 +1235,7 @@ public:
             segs[1]->setBounds (osCard.getX() + 14, osCard.getY() + 48, osCard.getWidth() - 28, 44);
             helpRect = osCard.reduced (18).withTrimmedTop (86);
         }
-        else if (fxId == 3 || fxId == 2)
+        else if (type() == 3 || type() == 2)
         {
             segs[0]->setBounds (x0, 72, w, 56);
             const int gw = w - 380;
@@ -1195,7 +1244,7 @@ public:
             descRect = { x0, 486, gw, 50 };
             const juce::Rectangle<int> side (x0 + gw + 20, 144, 360, 392);
             cards.push_back (side);
-            if (fxId == 3)
+            if (type() == 3)
             {
                 row ({ knobs[0], knobs[1], knobs[2] }, side.reduced (8).withHeight (160).translated (0, 10));
                 helpRect = side.reduced (20).withTrimmedTop (184);
@@ -1230,7 +1279,7 @@ private:
 
     ModKnob* knob (const char* id, const juce::String& label, int size)
     {
-        auto* k = new ModKnob (proc, id, label, size);
+        auto* k = new ModKnob (proc, mapId (id), label, size);
         parts.add (k);
         addAndMakeVisible (k);
         knobs.push_back (k);
@@ -1238,7 +1287,7 @@ private:
     }
     ChoiceSeg* seg (const char* id)
     {
-        auto* s = new ChoiceSeg (proc, id);
+        auto* s = new ChoiceSeg (proc, mapId (id));
         s->accent = colour (fxId);
         parts.add (s);
         addAndMakeVisible (s);
@@ -1251,7 +1300,7 @@ private:
         b->setClickingTogglesState (true);
         parts.add (b);
         addAndMakeVisible (b);
-        batts.push_back (std::make_unique<juce::ButtonParameterAttachment> (*proc.apvts.getParameter (id), *b));
+        batts.push_back (std::make_unique<juce::ButtonParameterAttachment> (*proc.apvts.getParameter (mapId (id)), *b));
         btns.push_back (b);
         return b;
     }
@@ -1264,7 +1313,7 @@ private:
         parts.clear();
         onAtt.reset();
         onAtt = std::make_unique<juce::ButtonParameterAttachment> (*proc.apvts.getParameter (onId (fxId)), onBtn);
-        if (fxId == 0)
+        if (type() == 0)
         {
             graph = new EqGraph (proc);
             knob ("eq_f1", U8 ("FR\xc3\x89QUENCE"), 54); knob ("eq_g1", "GAIN", 54); knob ("eq_q1", "LARGEUR Q", 54);
@@ -1274,7 +1323,7 @@ private:
             seg ("eq_t1"); seg ("eq_t3");
             help = U8 ("Tire les pastilles 1, 2, 3 du graphe : fr\xc3\xa9quence et gain. Molette sur une pastille : largeur (Q).");
         }
-        else if (fxId == 1)
+        else if (type() == 1)
         {
             auto* cv = new FxGl::ChorusView (proc);   // OpenGL, 60 i/s
             graph = cv;
@@ -1284,10 +1333,10 @@ private:
             knob ("ch_fb", "FEEDBACK", 56); knob ("ch_send", "SEND", 56); knob ("ch_mix", "MIX", 56); knob ("ch_low", "LOW CUT", 56);
             help = U8 ("Chaque voix est une copie retard\xc3\xa9" "e dont le retard ondule. LOW CUT : les graves restent hors du chorus, nets et au centre. FEEDBACK au-del\xc3\xa0 de 30 % : on part vers le flanger.");
         }
-        else if (fxId == 2)
+        else if (type() == 2)
         {
             graph = new DlyGraph (proc);
-            tailView = new FxGl::TailView (proc, Fx::DELAY);
+            tailView = new FxGl::TailView (proc, fxId);
             auto* s = seg ("dl_mode");
             s->subs = { "G et D " + U8 ("s\xc3\xa9par\xc3\xa9s"), "G, D, G, D...", "G nourrit D", U8 ("m\xc3\xaame \xc3\xa9" "cho"), U8 ("\xc3\xa9largisseur") };
             toggle ("dl_sync", "SYNC tempo"); toggle ("dl_link", "G = D");
@@ -1297,7 +1346,7 @@ private:
             knob ("dl_low", "LOW CUT", 56); knob ("dl_high", "HIGH CUT", 56); knob ("dl_haas", "HAAS", 56);
             help = U8 ("SYNC : temps en valeurs de note, cal\xc3\xa9" "es sur le tempo. G = D : les deux c\xc3\xb4t\xc3\xa9s bougent ensemble. LOW / HIGH CUT : les r\xc3\xa9p\xc3\xa9titions s'assombrissent ou s'all\xc3\xa8gent.");
         }
-        else if (fxId == Fx::COMP)
+        else if (type() == Fx::COMP)
         {
             graph = new CompGraph (proc);
             seg ("cp_ratio");
@@ -1309,7 +1358,7 @@ private:
             help = {};
             meter = new GrLeds (proc);
         }
-        else if (fxId == Fx::DISTORTION)
+        else if (type() == Fx::DISTORTION)
         {
             graph = new DistGraph (proc);
             auto* s = seg ("ds_type");
@@ -1321,7 +1370,7 @@ private:
         else
         {
             graph = new RevGraph (proc);
-            tailView = new FxGl::TailView (proc, Fx::REVERB);
+            tailView = new FxGl::TailView (proc, fxId);
             auto* s = seg ("rv_model");
             s->subs = { U8 ("petite pi\xc3\xa8" "ce"), "grande salle", "plaque", U8 ("chambre d'\xc3\xa9" "cho"), U8 ("r\xc3\xa9" "flexions seules"), "murs durs", U8 ("sc\xc3\xa8ne") };
             s->onPicked = [this] (int m) { applyReverbModel (m); };
@@ -1355,7 +1404,7 @@ private:
 
     juce::String description()
     {
-        if (fxId == Fx::DISTORTION)
+        if (type() == Fx::DISTORTION)
         {
             static const char* t[] {
                 "Tube \xe2\x80\x94 saturation chaude et d\xc3\xa9" "cal\xc3\xa9" "e : le haut de l'onde passe, le bas s'aplatit. Harmoniques paires, son rond.",
@@ -1365,7 +1414,7 @@ private:
                 "Asym. \xe2\x80\x94 le haut sature, le bas reste presque propre : grain particulier, \xc3\xa0 doser avec le MIX." };
             return juce::String::fromUTF8 (t[juce::jlimit (0, 4, (int) pv (proc, "ds_type"))]);
         }
-        if (fxId == 3)
+        if (type() == 3)
         {
             static const char* t[] {
                 "Room \xe2\x80\x94 pi\xc3\xa8" "ce moyenne : r\xc3\xa9" "flexions serr\xc3\xa9" "es, queue courte. Met le son dans la pi\xc3\xa8" "ce sans le noyer.",
@@ -1389,12 +1438,12 @@ private:
     // delay : notes ou ms selon SYNC, TEMPS D grise si inutile, HAAS seulement en mode Haas
     void updateStates()
     {
-        if (fxId == Fx::COMP && knobs.size() >= 10)   // reglages du detecteur grises si leur filtre est coupe
+        if (type() == Fx::COMP && knobs.size() >= 10)   // reglages du detecteur grises si leur filtre est coupe
         {
             const float hp = pv (proc, "cp_hp") > 0.5f ? 1.0f : 0.4f, bell = pv (proc, "cp_bell") > 0.5f ? 1.0f : 0.4f;
             knobs[7]->setAlpha (hp); knobs[8]->setAlpha (bell); knobs[9]->setAlpha (bell);
         }
-        if (fxId == 2 && knobs.size() >= 11)
+        if (type() == 2 && knobs.size() >= 11)
         {
             const bool sync = pv (proc, "dl_sync") > 0.5f, link = pv (proc, "dl_link") > 0.5f;
             const int m = (int) pv (proc, "dl_mode");

@@ -7,6 +7,7 @@
 #include "SoftLook.h"
 #include "FxUi.h"
 #include "StudioGen.h"
+#include "PresetBrowser.h"   // 1.1.62 : NamePanel (nom de la table a l'enregistrement)
 
 // Studio de tables (1.1.60) : fenetre sur toute la zone de gauche (comme le PATCH), ouverte
 // par le bouton STUDIO de l'en-tete. Segments cote a cote, chacun avec jusqu'a 4 calques de
@@ -21,11 +22,14 @@ public:
         setOpaque (true);
         closeBtn.onClick = [this] { if (onClose) onClose(); };
         addAndMakeVisible (closeBtn);
-        for (auto* b : { &loadBtn, &saveBtn, &addSegBtn, &delSegBtn }) addAndMakeVisible (b);
+        for (auto* b : { &loadBtn, &saveBtn, &addSegBtn, &delSegBtn, &undoBtn, &redoBtn }) addAndMakeVisible (b);
         loadBtn.onClick = [this] { showLoadMenu(); };
-        saveBtn.onClick = [this] { saveTable (true); };
-        addSegBtn.onClick = [this] { addSegment(); };
-        delSegBtn.onClick = [this] { removeSegment(); };
+        saveBtn.onClick = [this] { askSaveName(); };   // 1.1.62 : le nom est demande a chaque enregistrement
+        addSegBtn.onClick = [this] { const auto before = m; addSegment(); commitUndo (before); };
+        delSegBtn.onClick = [this] { const auto before = m; removeSegment(); commitUndo (before); };
+        undoBtn.onClick = [this] { undo (false); };
+        redoBtn.onClick = [this] { undo (true); };
+        updateUndoButtons();
         nameEd.setText (m.name, juce::dontSendNotification);
         nameEd.setFont (Soft::mono (13.0f));
         nameEd.setJustification (juce::Justification::centredLeft);
@@ -313,6 +317,8 @@ public:
     //==========================================================================
     void mouseDown (const juce::MouseEvent& e) override
     {
+        gestureStart = m;   // 1.1.62 : annuler / retablir (un pas par geste)
+        gestureOpen = true;
         const auto pos = e.position;
         if (nameEd.hasKeyboardFocus (true)) unfocusAllComponents();
         if (pick >= 0 && ! popR.contains (pos)) { pick = -1; rebuild(); repaint(); return; }
@@ -335,6 +341,7 @@ public:
     {
         if (active && active->drag) { rebuild (true); repaint(); }   // un glisser ne change que des valeurs et la ligne de la table
         active.reset();
+        if (gestureOpen) { gestureOpen = false; commitUndo (gestureStart); }
     }
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
@@ -360,6 +367,69 @@ private:
     FxUi::CloseCross closeBtn;
     juce::TextButton loadBtn { U8 ("Charger dans\xe2\x80\xa6") }, saveBtn { "Enregistrer" }, addSegBtn { "+ Segment" }, delSegBtn { "Retirer" };
     juce::TextEditor nameEd;
+    juce::TextButton undoBtn { U8 ("\xe2\x86\xb6") }, redoBtn { U8 ("\xe2\x86\xb7") };
+
+    // ---- 1.1.62 : annuler / retablir (copies de la table, 100 pas)
+    std::vector<Studio::Model> undoStack, redoStack;
+    Studio::Model gestureStart;
+    bool gestureOpen = false;
+    static juce::String modelSig (const Studio::Model& x)
+    {
+        juce::String s;
+        s << x.frames << ";" << x.fold << ";" << x.bend << ";" << x.crush << ";" << x.xf;
+        for (auto& g : x.segs)
+        {
+            s << "|" << g.name << ";" << g.share << ";" << g.dir << ";" << g.trans << ";" << g.phase << ";" << g.motion << ";" << (int) g.inv << (int) g.mir;
+            for (auto& l : g.layers)
+                s << "[" << (int) l.on << ";" << l.shape << ";" << l.mode << ";" << l.c0 << ";" << l.c1 << ";" << l.w0 << ";" << l.w1 << ";" << l.x0 << ";" << l.x1 << ";" << l.gain;
+        }
+        return s;
+    }
+    void commitUndo (const Studio::Model& before)
+    {
+        if (modelSig (before) == modelSig (m)) return;
+        undoStack.push_back (before);
+        if (undoStack.size() > 100) undoStack.erase (undoStack.begin());
+        redoStack.clear();
+        updateUndoButtons();
+    }
+    void undo (bool redo)
+    {
+        auto& from = redo ? redoStack : undoStack;
+        auto& to = redo ? undoStack : redoStack;
+        if (from.empty()) return;
+        const auto keepName = m.name;
+        to.push_back (m);
+        m = from.back();
+        from.pop_back();
+        m.name = keepName;   // le nom reste celui du champ
+        sel = juce::jlimit (0, (int) m.segs.size() - 1, sel);
+        pick = -1;
+        changed();
+        rebuild();
+        updateUndoButtons();
+    }
+    void updateUndoButtons()
+    {
+        undoBtn.setEnabled (! undoStack.empty());
+        redoBtn.setEnabled (! redoStack.empty());
+    }
+    // ---- 1.1.62 : Enregistrer demande le nom de la table
+    void askSaveName()
+    {
+        auto panel = std::make_unique<NamePanel> (U8 ("Enregistrer la table"), U8 ("Nom de la table"), U8 ("Enregistrer"));
+        panel->setInitialText (nameEd.getText().trim().isNotEmpty() ? nameEd.getText().trim() : juce::String ("Ma table"));
+        juce::Component::SafePointer<TableStudio> safe (this);
+        panel->onOk = [safe] (const juce::String& n)
+        {
+            if (safe == nullptr || n.trim().isEmpty()) return false;
+            safe->nameEd.setText (n.trim(), juce::sendNotification);
+            safe->saveTable (true);
+            return true;
+        };
+        panel->setLookAndFeel (&getLookAndFeel());
+        juce::CallOutBox::launchAsynchronously (std::move (panel), saveBtn.getScreenBounds(), nullptr);
+    }
 
     // verification : AXONE_STUDIOPROF=1 ecrit le temps de paint dans %TEMP%\axone_studio.txt ;
     // AXONE_STUDIODRAG=knob|range|frame|seg simule un glisser continu (60 /s)
@@ -500,8 +570,10 @@ private:
 
         // ---- en-tete
         closeBtn.setBounds (juce::roundToInt (W) - 28 - 38, 21, 38, 38);
-        saveBtn.setBounds (closeBtn.getX() - 12 - 140, 22, 140, 36);
-        loadBtn.setBounds (saveBtn.getX() - 10 - 150, 22, 150, 36);
+        saveBtn.setBounds (closeBtn.getX() - 12 - 124, 22, 124, 36);
+        loadBtn.setBounds (saveBtn.getX() - 10 - 132, 22, 132, 36);
+        redoBtn.setBounds (loadBtn.getX() - 10 - 36, 22, 36, 36);   // 1.1.62 : annuler / retablir
+        undoBtn.setBounds (redoBtn.getX() - 4 - 36, 22, 36, 36);
         nameEd.setBounds (246, 24, 190, 34);
         lblFrames = { 440.0f, 24.0f, 62.0f, 34.0f };
         static const int frameOpts[] { 32, 64, 128, 256 };

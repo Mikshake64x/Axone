@@ -461,7 +461,8 @@ namespace
         { "MultiFM.wav", "MultiFM" }, { "MultiRamp.wav", "MultiRamp" }, { "MultiRipples.wav", "MultiRipples" },
         { "ShapeEvolution.wav", "ShapeEvolution" }, { "Stairwave.wav", "Stairwave" }, { "Voie Lactee.wav", "Voie Lact\xc3\xa9" "e" },
         { "DoubleSaw.wav", "DoubleSaw" }, { "Doublepeak.wav", "Doublepeak" }, { "M84.wav", "M84" },
-        { "OctoSaw.wav", "OctoSaw" }, { "Quadsync.wav", "Quadsync" }, { "Triplepulse.wav", "Triplepulse" } };
+        { "OctoSaw.wav", "OctoSaw" }, { "Quadsync.wav", "Quadsync" }, { "Triplepulse.wav", "Triplepulse" },
+        { "Cyber.wav", "Cyber" }, { "Side to square.wav", "Side to square" } };   // 1.1.62 : faites au Studio de tables
 }
 
 juce::StringArray Wavetable::premiumNames()

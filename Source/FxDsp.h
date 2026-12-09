@@ -23,6 +23,26 @@ inline const char* onParamId (int id)
     static const char* n[] { "eq_on", "ch_on", "dl_on", "rv_on", "ds_on", "cp_on" };
     return n[id < 0 ? 0 : id >= kCount ? kCount - 1 : id];
 }
+// 1.1.62 : jusqu'a 3 exemplaires d'un meme effet. Un effet = type + kCount * exemplaire
+// (0..kIds-1). L'exemplaire 1 garde ses reglages d'origine ("dl_fb") ; les copies ont les leurs,
+// ajoutes a la fin ("dl2_fb", "dl3_fb"). Le panneau a toujours 6 cases.
+constexpr int kInst = 3, kIds = kCount * kInst, kSlots = 6;
+inline int typeOf (int id) noexcept { return id < 0 ? 0 : id % kCount; }
+inline int instOf (int id) noexcept { return id < 0 ? 0 : id / kCount; }
+// "dl_fb", 1 -> "dl2_fb" (identifiant de base : 2 lettres, puis "_")
+inline juce::String pid (const juce::String& base, int inst)
+{
+    if (inst <= 0 || base.length() < 4 || base[2] != '_') return base;
+    return base.substring (0, 2) + juce::String (inst + 1) + base.substring (2);
+}
+// "Delay Feedback", 1 -> "Delay 2 Feedback"
+inline juce::String pname (const juce::String& n, int inst)
+{
+    if (inst <= 0) return n;
+    const int sp = n.indexOfChar (' ');
+    return sp < 0 ? n + " " + juce::String (inst + 1) : n.substring (0, sp) + " " + juce::String (inst + 1) + n.substring (sp);
+}
+inline juce::String onPid (int id) { return pid (onParamId (typeOf (id)), instOf (id)); }
 
 //------------------------------------------------------------------------------
 struct Biquad
@@ -800,9 +820,10 @@ private:
 class Chain
 {
 public:
-    std::atomic<int> orderPacked { 0 | (1 << 4) | (2 << 8) | (3 << 12) | (4 << 16) | (5 << 20) };   // effet de la case 1..6
-    static int unpack (int packed, int slot) { return (packed >> (slot * 4)) & 15; }
-    static int pack (const int* o) { int v = 0; for (int i = 0; i < kCount; ++i) v |= (o[i] & 15) << (i * 4); return v; }
+    // effet de la case 1..6 (1.1.62 : 5 bits par case, identifiants 0..kIds-1)
+    std::atomic<int> orderPacked { 0 | (1 << 5) | (2 << 10) | (3 << 15) | (4 << 20) | (5 << 25) };
+    static int unpack (int packed, int slot) { return (packed >> (slot * 5)) & 31; }
+    static int pack (const int* o) { int v = 0; for (int i = 0; i < kSlots; ++i) v |= (o[i] & 31) << (i * 5); return v; }
 
     // 1.1.58 : un reglage = sa valeur brute + son parametre + son index de cible de modulation
     struct MP { std::atomic<float>* raw = nullptr; juce::RangedAudioParameter* p = nullptr; int t = -1; };
@@ -810,27 +831,31 @@ public:
 
     void bind (juce::AudioProcessorValueTreeState& s)
     {
-        auto r = [&s] (const char* id) { return MP { s.getRawParameterValue (id), s.getParameter (id), Params::modTargetIndex (id) }; };
-        for (int i = 0; i < kCount; ++i) on[i] = r (onParamId (i)).raw;
-        dsType = r ("ds_type"); dsDrive = r ("ds_drive"); dsTone = r ("ds_tone"); dsLevel = r ("ds_level"); dsMix = r ("ds_mix"); dsOs = r ("ds_os");
-        eqT1 = r ("eq_t1"); eqF1 = r ("eq_f1"); eqG1 = r ("eq_g1"); eqQ1 = r ("eq_q1");
-        eqF2 = r ("eq_f2"); eqG2 = r ("eq_g2"); eqQ2 = r ("eq_q2");
-        eqT3 = r ("eq_t3"); eqF3 = r ("eq_f3"); eqG3 = r ("eq_g3"); eqQ3 = r ("eq_q3"); eqOut = r ("eq_out");
-        chV = r ("ch_voices"); chRate = r ("ch_rate"); chDepth = r ("ch_depth"); chDelay = r ("ch_delay"); chSpread = r ("ch_spread");
-        chFb = r ("ch_fb"); chSend = r ("ch_send"); chMix = r ("ch_mix"); chLow = r ("ch_low");
-        dlMode = r ("dl_mode"); dlSync = r ("dl_sync"); dlLink = r ("dl_link"); dlNl = r ("dl_nl"); dlNr = r ("dl_nr");
-        dlTl = r ("dl_tl"); dlTr = r ("dl_tr"); dlFb = r ("dl_fb"); dlSend = r ("dl_send"); dlMix = r ("dl_mix");
-        dlWidth = r ("dl_width"); dlLow = r ("dl_low"); dlHigh = r ("dl_high"); dlHaas = r ("dl_haas");
-        rvModel = r ("rv_model"); rvSend = r ("rv_send"); rvMix = r ("rv_mix"); rvSize = r ("rv_size"); rvDecay = r ("rv_decay");
-        rvPre = r ("rv_pre"); rvDamp = r ("rv_damp"); rvWidth = r ("rv_width"); rvLow = r ("rv_low"); rvHigh = r ("rv_high");
-        cpRatio = r ("cp_ratio"); cpChar = r ("cp_char"); cpInput = r ("cp_input"); cpAttack = r ("cp_attack"); cpRelease = r ("cp_release");
-        cpKnee = r ("cp_knee"); cpExpand = r ("cp_expand"); cpOutput = r ("cp_output"); cpMix = r ("cp_mix");
-        cpHp = r ("cp_hp"); cpHpf = r ("cp_hpf"); cpBell = r ("cp_bell"); cpBellf = r ("cp_bellf"); cpBellg = r ("cp_bellg"); cpLink = r ("cp_link");
+        for (int k = 0; k < kInst; ++k)
+        {
+        auto r = [&s, k] (const char* base) { const auto id = pid (base, k); return MP { s.getRawParameterValue (id), s.getParameter (id), Params::modTargetIndex (id) }; };
+        for (int i = 0; i < kCount; ++i) on[i + kCount * k] = r (onParamId (i)).raw;
+        auto& q = par[k];
+        q.dsType = r ("ds_type"); q.dsDrive = r ("ds_drive"); q.dsTone = r ("ds_tone"); q.dsLevel = r ("ds_level"); q.dsMix = r ("ds_mix"); q.dsOs = r ("ds_os");
+        q.eqT1 = r ("eq_t1"); q.eqF1 = r ("eq_f1"); q.eqG1 = r ("eq_g1"); q.eqQ1 = r ("eq_q1");
+        q.eqF2 = r ("eq_f2"); q.eqG2 = r ("eq_g2"); q.eqQ2 = r ("eq_q2");
+        q.eqT3 = r ("eq_t3"); q.eqF3 = r ("eq_f3"); q.eqG3 = r ("eq_g3"); q.eqQ3 = r ("eq_q3"); q.eqOut = r ("eq_out");
+        q.chV = r ("ch_voices"); q.chRate = r ("ch_rate"); q.chDepth = r ("ch_depth"); q.chDelay = r ("ch_delay"); q.chSpread = r ("ch_spread");
+        q.chFb = r ("ch_fb"); q.chSend = r ("ch_send"); q.chMix = r ("ch_mix"); q.chLow = r ("ch_low");
+        q.dlMode = r ("dl_mode"); q.dlSync = r ("dl_sync"); q.dlLink = r ("dl_link"); q.dlNl = r ("dl_nl"); q.dlNr = r ("dl_nr");
+        q.dlTl = r ("dl_tl"); q.dlTr = r ("dl_tr"); q.dlFb = r ("dl_fb"); q.dlSend = r ("dl_send"); q.dlMix = r ("dl_mix");
+        q.dlWidth = r ("dl_width"); q.dlLow = r ("dl_low"); q.dlHigh = r ("dl_high"); q.dlHaas = r ("dl_haas");
+        q.rvModel = r ("rv_model"); q.rvSend = r ("rv_send"); q.rvMix = r ("rv_mix"); q.rvSize = r ("rv_size"); q.rvDecay = r ("rv_decay");
+        q.rvPre = r ("rv_pre"); q.rvDamp = r ("rv_damp"); q.rvWidth = r ("rv_width"); q.rvLow = r ("rv_low"); q.rvHigh = r ("rv_high");
+        q.cpRatio = r ("cp_ratio"); q.cpChar = r ("cp_char"); q.cpInput = r ("cp_input"); q.cpAttack = r ("cp_attack"); q.cpRelease = r ("cp_release");
+        q.cpKnee = r ("cp_knee"); q.cpExpand = r ("cp_expand"); q.cpOutput = r ("cp_output"); q.cpMix = r ("cp_mix");
+        q.cpHp = r ("cp_hp"); q.cpHpf = r ("cp_hpf"); q.cpBell = r ("cp_bell"); q.cpBellf = r ("cp_bellf"); q.cpBellg = r ("cp_bellg"); q.cpLink = r ("cp_link");
+        }
     }
 
     void prepare (double sr, int block)
     {
-        eq.prepare (sr); cho.prepare (sr); dly.prepare (sr); rev.prepare (sr); dist.prepare (sr, block); cmp.prepare (sr);
+        for (int k = 0; k < kInst; ++k) { eq[k].prepare (sr); cho[k].prepare (sr); dly[k].prepare (sr); rev[k].prepare (sr); dist[k].prepare (sr, block); cmp[k].prepare (sr); }
         // Lot 3 (audit) : marge pour un hote qui envoie plus que prevu -> pas d'allocation dans process()
         tmpL.assign ((size_t) juce::jmax (8192, block * 2), 0.0f);
         tmpR.assign ((size_t) juce::jmax (8192, block * 2), 0.0f);
@@ -842,19 +867,20 @@ public:
     {
         if ((int) tmpL.size() < n) { tmpL.resize ((size_t) n); tmpR.resize ((size_t) n); }   // secours seulement
         const int packed = orderPacked.load (std::memory_order_relaxed);
-        for (int slot = 0; slot < kCount; ++slot)
+        for (int slot = 0; slot < kSlots; ++slot)
         {
             const int id = unpack (packed, slot);
-            if (id < 0 || id >= kCount) continue;
+            if (id < 0 || id >= kIds) continue;
+            const int ty = typeOf (id), k = instOf (id);
             const float target = on[id] != nullptr && on[id]->load() > 0.5f ? 1.0f : 0.0f;
             if (target == 0.0f && amt[id] <= 0.0f)                    // eteint : le son passe tel quel
             {
-                if (id == DELAY) dly.tail.addSilence (n); else if (id == REVERB) rev.tail.addSilence (n); else if (id == COMP) cmp.meterDb.store (0.0f);
+                if (ty == DELAY) dly[k].tail.addSilence (n); else if (ty == REVERB) rev[k].tail.addSilence (n); else if (ty == COMP) cmp[k].meterDb.store (0.0f);
                 continue;
             }
             if (amt[id] <= 0.0f)                                        // rallume : on repart d'un effet vide
             {
-                if (id == EQ) eq.reset(); else if (id == CHORUS) cho.reset(); else if (id == DELAY) dly.reset(); else if (id == DISTORTION) dist.reset(); else if (id == COMP) cmp.reset(); else rev.reset();
+                if (ty == EQ) eq[k].reset(); else if (ty == CHORUS) cho[k].reset(); else if (ty == DELAY) dly[k].reset(); else if (ty == DISTORTION) dist[k].reset(); else if (ty == COMP) cmp[k].reset(); else rev[k].reset();
             }
             const bool full = target == 1.0f && amt[id] >= 1.0f;
             float* pl = full ? L : tmpL.data();
@@ -872,8 +898,10 @@ public:
     }
 
 private:
-    void run (int id, float* L, float* R, int n, double bpm)
+    void run (int fullId, float* L, float* R, int n, double bpm)
     {
+        const int id = typeOf (fullId), k = instOf (fullId);
+        const auto& q = par[k];
         // valeur du reglage avec ses modulations ; sans modulation : la valeur brute, exactement comme avant
         auto v = [this] (const MP& m, float d = 0.0f)
         {
@@ -884,51 +912,53 @@ private:
         };
         if (id == EQ)
         {
-            Eq::P p { (int) v (eqT1), v (eqF1), v (eqG1), v (eqQ1), v (eqF2), v (eqG2), v (eqQ2), (int) v (eqT3), v (eqF3), v (eqG3), v (eqQ3), v (eqOut) };
-            eq.process (L, R, n, p);
+            Eq::P p { (int) v (q.eqT1), v (q.eqF1), v (q.eqG1), v (q.eqQ1), v (q.eqF2), v (q.eqG2), v (q.eqQ2), (int) v (q.eqT3), v (q.eqF3), v (q.eqG3), v (q.eqQ3), v (q.eqOut) };
+            eq[k].process (L, R, n, p);
         }
         else if (id == CHORUS)
         {
-            Chorus::P p { 2 + (int) v (chV), v (chRate), v (chDepth), v (chDelay), v (chSpread), v (chFb), v (chSend), v (chMix), v (chLow) };
-            cho.process (L, R, n, p);
+            Chorus::P p { 2 + (int) v (q.chV), v (q.chRate), v (q.chDepth), v (q.chDelay), v (q.chSpread), v (q.chFb), v (q.chSend), v (q.chMix), v (q.chLow) };
+            cho[k].process (L, R, n, p);
         }
         else if (id == DELAY)
         {
-            const bool sync = v (dlSync) > 0.5f, link = v (dlLink) > 0.5f;
+            const bool sync = v (q.dlSync) > 0.5f, link = v (q.dlLink) > 0.5f;
             const double beatMs = 60000.0 / juce::jlimit (20.0, 400.0, bpm > 0.0 ? bpm : 120.0);
             const auto& nv = noteValues();
-            const float tl = sync ? (float) (nv[(size_t) juce::jlimit (0, 11, (int) v (dlNl))].second * beatMs) : v (dlTl);
-            const float tr = link ? tl : (sync ? (float) (nv[(size_t) juce::jlimit (0, 11, (int) v (dlNr))].second * beatMs) : v (dlTr));
-            Delay::P p { (int) v (dlMode), tl, tr, v (dlFb), v (dlSend), v (dlMix), v (dlWidth), v (dlLow), v (dlHigh), v (dlHaas) };
-            dly.process (L, R, n, p);
+            const float tl = sync ? (float) (nv[(size_t) juce::jlimit (0, 11, (int) v (q.dlNl))].second * beatMs) : v (q.dlTl);
+            const float tr = link ? tl : (sync ? (float) (nv[(size_t) juce::jlimit (0, 11, (int) v (q.dlNr))].second * beatMs) : v (q.dlTr));
+            Delay::P p { (int) v (q.dlMode), tl, tr, v (q.dlFb), v (q.dlSend), v (q.dlMix), v (q.dlWidth), v (q.dlLow), v (q.dlHigh), v (q.dlHaas) };
+            dly[k].process (L, R, n, p);
         }
         else if (id == DISTORTION)
         {
-            Distortion::P p { (int) v (dsType, 1.0f), v (dsDrive), v (dsTone, 20000.0f), v (dsLevel), v (dsMix, 1.0f), (int) v (dsOs, 1.0f) };
-            dist.process (L, R, n, p);
+            Distortion::P p { (int) v (q.dsType, 1.0f), v (q.dsDrive), v (q.dsTone, 20000.0f), v (q.dsLevel), v (q.dsMix, 1.0f), (int) v (q.dsOs, 1.0f) };
+            dist[k].process (L, R, n, p);
         }
         else if (id == COMP)
         {
-            Compressor::P p { (int) v (cpRatio, 3.0f), (int) v (cpChar), v (cpInput), v (cpAttack, 5.6f), v (cpRelease, 260.0f), v (cpKnee, 9.0f),
-                              v (cpExpand), v (cpOutput), v (cpMix, 1.0f), v (cpHp) > 0.5f, v (cpHpf, 100.0f), v (cpBell) > 0.5f, v (cpBellf, 650.0f),
-                              v (cpBellg, 6.0f), v (cpLink, 1.0f) > 0.5f };
-            cmp.process (L, R, n, p);
+            Compressor::P p { (int) v (q.cpRatio, 3.0f), (int) v (q.cpChar), v (q.cpInput), v (q.cpAttack, 5.6f), v (q.cpRelease, 260.0f), v (q.cpKnee, 9.0f),
+                              v (q.cpExpand), v (q.cpOutput), v (q.cpMix, 1.0f), v (q.cpHp) > 0.5f, v (q.cpHpf, 100.0f), v (q.cpBell) > 0.5f, v (q.cpBellf, 650.0f),
+                              v (q.cpBellg, 6.0f), v (q.cpLink, 1.0f) > 0.5f };
+            cmp[k].process (L, R, n, p);
         }
         else
         {
-            Reverb::P p { (int) v (rvModel), v (rvSend), v (rvMix), v (rvSize), v (rvDecay), v (rvPre), v (rvDamp), v (rvWidth), v (rvLow), v (rvHigh) };
-            rev.process (L, R, n, p);
+            Reverb::P p { (int) v (q.rvModel), v (q.rvSend), v (q.rvMix), v (q.rvSize), v (q.rvDecay), v (q.rvPre), v (q.rvDamp), v (q.rvWidth), v (q.rvLow), v (q.rvHigh) };
+            rev[k].process (L, R, n, p);
         }
     }
 
-    Eq eq; Chorus cho; Delay dly; Reverb rev; Distortion dist;
+    Eq eq[kInst]; Chorus cho[kInst]; Delay dly[kInst]; Reverb rev[kInst]; Distortion dist[kInst];
 public:
-    Compressor cmp;   // public : les diodes de sa fenetre lisent cmp.meterDb
-    const TailMeter& tail (int id) const { return id == DELAY ? dly.tail : rev.tail; }
+    Compressor cmp[kInst];   // public : les diodes de sa fenetre lisent cmp[exemplaire].meterDb
+    const TailMeter& tail (int id) const { return typeOf (id) == DELAY ? dly[instOf (id)].tail : rev[instOf (id)].tail; }
 private:
     std::vector<float> tmpL, tmpR;
-    float amt[kCount] {}, rampStep = 0.001f;
-    std::atomic<float>* on[kCount] {};
+    float amt[kIds] {}, rampStep = 0.001f;
+    std::atomic<float>* on[kIds] {};
+    struct Par   // les reglages d'un exemplaire (1.1.62)
+    {
     MP eqT1 {}, eqF1 {}, eqG1 {}, eqQ1 {}, eqF2 {}, eqG2 {}, eqQ2 {}, eqT3 {}, eqF3 {}, eqG3 {}, eqQ3 {}, eqOut {};
     MP chV {}, chRate {}, chDepth {}, chDelay {}, chSpread {}, chFb {}, chSend {}, chMix {}, chLow {};
     MP dlMode {}, dlSync {}, dlLink {}, dlNl {}, dlNr {}, dlTl {}, dlTr {}, dlFb {}, dlSend {}, dlMix {}, dlWidth {}, dlLow {}, dlHigh {}, dlHaas {};
@@ -936,5 +966,7 @@ private:
     MP rvModel {}, rvSend {}, rvMix {}, rvSize {}, rvDecay {}, rvPre {}, rvDamp {}, rvWidth {}, rvLow {}, rvHigh {};
     MP cpRatio {}, cpChar {}, cpInput {}, cpAttack {}, cpRelease {}, cpKnee {}, cpExpand {}, cpOutput {}, cpMix {};
     MP cpHp {}, cpHpf {}, cpBell {}, cpBellf {}, cpBellg {}, cpLink {};
+    };
+    Par par[kInst];
 };
 } // namespace Fx

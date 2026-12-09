@@ -17,7 +17,7 @@ public:
     static constexpr int kMaxUni = 16;
     static constexpr int kSlots = 96;
     static constexpr int kChunk = 32;
-    static constexpr int kMaxTargets = 256;   // 1.1.58 : + reglages du multi-effet
+    static constexpr int kMaxTargets = 512;   // 1.1.62 : + copies des effets   // 1.1.58 : + reglages du multi-effet
     // sources : 0..2 ENV, 3..5 LFO, 6..13 macros
     static constexpr int srcEnv0 = 0, srcLfo0 = Params::kNumEnvs, srcMacro0 = Params::kNumEnvs + Params::kNumLfos;
 
@@ -104,7 +104,7 @@ private:
         double subPh = 0.0;
         float noiseLp[2] {};              // couleur du bruit
         juce::uint32 noiseSeed = 1;
-        struct OscState { float fp = 0, k = 1, ph = 0, lvl = 0, lev = 0, fp2 = 0, mo = 0, k2 = 1, phB = 0, lvl2 = 0, lev2 = 0; bool fresh = true; const Wavetable* tbl = nullptr; const Wavetable* tbl2 = nullptr; };
+        struct OscState { float fp = 0, k = 1, ph = 0, lvl = 0, lev = 0, fp2 = 0, mo = 0, k2 = 1, phB = 0, lvl2 = 0, lev2 = 0; double offSm = 0; bool fresh = true; const Wavetable* tbl = nullptr; const Wavetable* tbl2 = nullptr; };
         OscState os[2];
         bool active() const noexcept { return env[0].st != Env::Idle; }
     };
@@ -114,6 +114,9 @@ private:
         double ph = 0.0, total = 0.0;
         float held = 0.0f, out = 0.0f;
         bool restart = false;    // retrig : repart de zero a la prochaine note
+        // 1.1.62 : DERIVE (LFO libre) : bruit lent et doux qui fait fluctuer la vitesse
+        float dn = 0.0f, dTarget = 0.0f;
+        double dLeft = 0.0;
     };
 
     // indices des cibles (dans Params::modTargets)
@@ -126,6 +129,7 @@ private:
         int fCut[2], fRes[2], fDrive[2], fKey[2], fVowel[2];
         int env[Params::kNumEnvs][4];
         int lfoRate[Params::kNumLfos], lfoDepth[Params::kNumLfos], lfoPhase[Params::kNumLfos], lfoSmooth[Params::kNumLfos], lfoDivT[Params::kNumLfos];
+        int lfoDrift[Params::kNumLfos];
         int master, pitch;
     } tg {};
 
@@ -159,6 +163,11 @@ private:
     juce::Random rngNew { 0x5eee };   // 1.1.46 : LFO ajoutes (le hasard des LFO 1-3 et de l'unisson reste le meme)
     bool sustainPedal = false;
     float wheelSemis = 0.0f;
+    // 1.1.62 : PITCH general lisse (la molette avance par demi-tons, le son glisse)
+    double pitchSm = 0.0;
+    juce::Random driftRng { 0x5eed };   // DERIVE des LFO : son propre tirage (les autres hasards ne bougent pas)
+    bool pitchSmInit = false;
+    static constexpr double kPitchSlew = 60.0;   // demi-tons par seconde
     double samplePos = 0.0;
 
     juce::dsp::LinkwitzRileyFilter<float> lpMono, hpWide;

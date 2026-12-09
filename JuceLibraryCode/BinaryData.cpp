@@ -41954,13 +41954,15 @@ const char* getNamedResource (const char* resourceNameUTF8, int& numBytes)
         case 0x7783db27:  numBytes = 262234; return OctoSaw_wav;
         case 0x62988daf:  numBytes = 262234; return Quadsync_wav;
         case 0xe6a25688:  numBytes = 262234; return Triplepulse_wav;
+        case 0xda46d9e6:  numBytes = 524380; return Cyber_wav;
+        case 0x59b34046:  numBytes = 524380; return Side_to_square_wav;
         case 0x7ac01a9f:  numBytes = 8385; return Arp__Neuron_Arp_Modified_axpreset;
         case 0x5f071c04:  numBytes = 6993; return Bass__Cassette_Saw_Bass_Modified_axpreset;
         case 0xca3f26c4:  numBytes = 6819; return Bass__Dusty_Round_Modified_axpreset;
         case 0xb0d39717:  numBytes = 7046; return Bass__Hollow_Neuro_Modified_axpreset;
         case 0x52118022:  numBytes = 7157; return Bass__Pulse_Runner_Modified_axpreset;
         case 0xf23b297e:  numBytes = 8084; return Bass__Wobble_Cell_Modified_axpreset;
-        case 0x99c238f5:  numBytes = 7926; return Init__Init_axpreset;
+        case 0x99c238f5:  numBytes = 7937; return Init__Init_axpreset;
         case 0x83cb6599:  numBytes = 4339; return Bass__Bass_gritty_axpreset;
         case 0xdf465268:  numBytes = 4190; return Bass__Bass_snack_axpreset;
         case 0x6c4e03b1:  numBytes = 6970; return Bass__Cassette_Saw_Bass_V2_axpreset;
@@ -41970,6 +41972,8 @@ const char* getNamedResource (const char* resourceNameUTF8, int& numBytes)
         case 0x1c23d031:  numBytes = 8659; return Bass__303_Raise_axpreset;
         case 0xf004059b:  numBytes = 8071; return Synth__Hypersawxy_axpreset;
         case 0xade97332:  numBytes = 8770; return Bass__Liquid_bass_axpreset;
+        case 0xf8a45de3:  numBytes = 8288; return Synth__sawcisse_axpreset;
+        case 0x893fce64:  numBytes = 9017; return Bass__Axouned_axpreset;
         default: break;
     }
 
@@ -41997,6 +42001,8 @@ const char* namedResourceList[] =
     "OctoSaw_wav",
     "Quadsync_wav",
     "Triplepulse_wav",
+    "Cyber_wav",
+    "Side_to_square_wav",
     "Arp__Neuron_Arp_Modified_axpreset",
     "Bass__Cassette_Saw_Bass_Modified_axpreset",
     "Bass__Dusty_Round_Modified_axpreset",
@@ -42012,7 +42018,9 @@ const char* namedResourceList[] =
     "Synth__PhilGoodOne_axpreset",
     "Bass__303_Raise_axpreset",
     "Synth__Hypersawxy_axpreset",
-    "Bass__Liquid_bass_axpreset"
+    "Bass__Liquid_bass_axpreset",
+    "Synth__sawcisse_axpreset",
+    "Bass__Axouned_axpreset"
 };
 
 const char* originalFilenames[] =
@@ -42035,6 +42043,8 @@ const char* originalFilenames[] =
     "OctoSaw.wav",
     "Quadsync.wav",
     "Triplepulse.wav",
+    "Cyber.wav",
+    "Side to square.wav",
     "Arp__Neuron Arp Modified.axpreset",
     "Bass__Cassette Saw Bass Modified.axpreset",
     "Bass__Dusty Round Modified.axpreset",
@@ -42050,7 +42060,9 @@ const char* originalFilenames[] =
     "Synth__PhilGoodOne.axpreset",
     "Bass__303 Raise.axpreset",
     "Synth__Hypersawxy.axpreset",
-    "Bass__Liquid bass.axpreset"
+    "Bass__Liquid bass.axpreset",
+    "Synth__sawcisse.axpreset",
+    "Bass__Axouned.axpreset"
 };
 
 const char* getNamedResourceOriginalFilename (const char* resourceNameUTF8);

@@ -144,6 +144,10 @@ public:
     // Reglages d'affichage propres au poste (theme, oscilloscope, styles, taille...) :
     // fichier %APPDATA%\SideKeySystem\Axone\settings.xml, relu par chaque instance
     static juce::File prefsFile();
+    // 1.1.62 : auteur des sons (Options > Jeu) dans son propre fichier : rien d'autre ne l'ecrit,
+    // il traverse les mises a jour et les remises a zero des reglages d'affichage
+    static juce::File authorFile();
+    void saveAuthor() const;
     void loadPrefs();
     void savePrefsIfChanged();
     juce::String lastPrefs;
@@ -253,6 +257,8 @@ public:
     std::atomic<int> fxShown { 0 };
     bool isFxShown (int id) const;
     void addFx (int id, bool turnOn = true);
+    int addFxType (int type);              // 1.1.62 : premier exemplaire libre d'un type (-1 : plus de place)
+    int fxTypeCount (int type) const;      // exemplaires de ce type dans le panneau
     void removeFx (int id);
     void loadFxChain (const juce::String& order, const juce::var& shown);
     std::atomic<int> fxVersion { 0 };

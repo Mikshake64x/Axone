@@ -62,6 +62,12 @@ namespace BinaryData
     extern const char*   Triplepulse_wav;
     const int            Triplepulse_wavSize = 262234;
 
+    extern const char*   Cyber_wav;
+    const int            Cyber_wavSize = 524380;
+
+    extern const char*   Side_to_square_wav;
+    const int            Side_to_square_wavSize = 524380;
+
     extern const char*   Arp__Neuron_Arp_Modified_axpreset;
     const int            Arp__Neuron_Arp_Modified_axpresetSize = 8385;
 
@@ -81,7 +87,7 @@ namespace BinaryData
     const int            Bass__Wobble_Cell_Modified_axpresetSize = 8084;
 
     extern const char*   Init__Init_axpreset;
-    const int            Init__Init_axpresetSize = 7926;
+    const int            Init__Init_axpresetSize = 7937;
 
     extern const char*   Bass__Bass_gritty_axpreset;
     const int            Bass__Bass_gritty_axpresetSize = 4339;
@@ -110,8 +116,14 @@ namespace BinaryData
     extern const char*   Bass__Liquid_bass_axpreset;
     const int            Bass__Liquid_bass_axpresetSize = 8770;
 
+    extern const char*   Synth__sawcisse_axpreset;
+    const int            Synth__sawcisse_axpresetSize = 8288;
+
+    extern const char*   Bass__Axouned_axpreset;
+    const int            Bass__Axouned_axpresetSize = 9017;
+
     // Number of elements in the namedResourceList and originalFileNames arrays.
-    const int namedResourceListSize = 34;
+    const int namedResourceListSize = 38;
 
     // Points to the start of a list of resource names.
     extern const char* namedResourceList[];

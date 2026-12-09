@@ -57,7 +57,7 @@ public:
     {
         juce::String k (proc.engine.scopeTap.load());
         for (auto& c : cables) k << juce::String (value (c.param), 3);
-        for (auto* id : { "o1_on", "o2_on", "s_on", "n_on", "f_on", "f2_on", "f_type", "f2_type", "f_cut", "f2_cut" })
+        for (auto* id : { "o1_on", "o2_on", "s_on", "n_on", "f_on", "f2_on", "f_type", "f2_type", "f_cut", "f2_cut", "u_on", "u_mono", "u_cut" })
             k << juce::String (proc.apvts.getRawParameterValue (id)->load(), 2);
         k << proc.tableSource (0) << proc.tableSource (1);
         if (k != key) { key = k; repaint(); }
@@ -143,6 +143,13 @@ public:
         }
         for (int s = 0; s < fxCount(); ++s)
             if (fxChip (s).contains (e.position)) { chipDown = s; return; }
+        if (bibandChip().contains (e.position))   // 1.1.62 : voyant = graves mono (Biband)
+        {
+            if (fxLed (bibandChip()).expanded (4.0f).contains (e.position))
+                if (auto* p = proc.apvts.getParameter ("u_mono"))
+                { p->beginChangeGesture(); p->setValueNotifyingHost (p->getValue() > 0.5f ? 0.0f : 1.0f); p->endChangeGesture(); repaint(); }
+            return;
+        }
         message.clear();
         const auto pos = e.position;
         if (auto* c = cableAtPastille (pos))
@@ -236,14 +243,14 @@ public:
                 if (to != from)
                 {
                     std::vector<int> o;
-                    for (int s = 0; s < Fx::kCount; ++s) o.push_back (proc.fxAt (s));
+                    for (int s = 0; s < Fx::kSlots; ++s) o.push_back (proc.fxAt (s));
                     o.erase (o.begin() + from);
                     o.insert (o.begin() + to, id);
                     proc.setFxOrder (o.data());
                 }
             }
             else if (fxLed (fxChip (from)).expanded (4.0f).contains (e.position))
-                FxUi::setParam (proc, FxUi::onId (id), FxUi::pv (proc, FxUi::onId (id)) > 0.5f ? 0.0f : 1.0f);
+                FxUi::setParamRaw (proc, FxUi::onId (id), FxUi::pvRaw (proc, FxUi::onId (id)) > 0.5f ? 0.0f : 1.0f);
             else if (onOpenFx)
                 onOpenFx (id);
             repaint();
@@ -309,31 +316,56 @@ private:
     juce::Rectangle<float> outPill() const { return { (float) getWidth() - 140.0f, (float) getHeight() * 0.5f - 28.0f, 110.0f, 56.0f }; }
     // chaine d'effets juste avant OUT
     int fxCount() const { return juce::jlimit (0, (int) Fx::kCount, proc.fxShown.load()); }   // 1.1.47 : effets ajoutes
-    juce::Rectangle<float> fxChip (int slot) const
+    // 1.1.62 : le Biband Unisson (graves mono) est juste apres la somme, avant les effets : 1re pastille
+    juce::Rectangle<float> chainChip (int k) const   // k = 0 : Biband ; k >= 1 : effet k - 1
     {
         const auto o = outPill();
-        const float n = (float) juce::jmax (1, fxCount());
+        const float n = (float) (fxCount() + 1);
         const float w = 58.0f, gap = 10.0f, x0 = o.getX() - 14.0f - n * w - (n - 1.0f) * gap;
-        return { x0 + (float) slot * (w + gap), o.getCentreY() - 30.0f, w, 60.0f };
+        return { x0 + (float) k * (w + gap), o.getCentreY() - 30.0f, w, 60.0f };
+    }
+    juce::Rectangle<float> bibandChip() const { return chainChip (0); }
+    juce::Rectangle<float> fxChip (int slot) const { return chainChip (slot + 1); }
+    bool bibandOn() const { return value ("u_on") > 0.5f && value ("u_mono") > 0.5f; }
+    void drawBiband (juce::Graphics& g, juce::Rectangle<float> c) const
+    {
+        const bool on = bibandOn();
+        const auto col = juce::Colour (0xff7048e8);
+        juce::Path p; p.addRoundedRectangle (c, 12.0f);
+        FastShadow::draw (g, juce::DropShadow (Soft::shadow, 8, { 3, 3 }), p);
+        FastShadow::draw (g, juce::DropShadow (Soft::light, 8, { -3, -3 }), p);
+        g.setColour (Soft::bg); g.fillPath (p);
+        g.setColour (on ? col : Soft::track); g.strokePath (p, juce::PathStrokeType (1.6f));
+        g.setColour (on ? col : Soft::track); g.fillEllipse (fxLed (c).reduced (2.0f));
+        g.setColour (on ? Soft::ink : Soft::muted);
+        g.setFont (Soft::font (11.5f, true));
+        g.drawText ("BIBAND", c.withTrimmedTop (8.0f).withTrimmedBottom (24.0f), juce::Justification::centredBottom);
+        g.setColour (Soft::muted);
+        g.setFont (Soft::mono (10.0f));
+        const juce::String sub = on ? proc.apvts.getParameter ("u_cut")->getCurrentValueAsText() : juce::String ("off");
+        g.drawFittedText (sub, c.withTrimmedTop (c.getHeight() - 22.0f).withTrimmedBottom (4.0f).toNearestInt(), juce::Justification::centred, 1, 0.7f);
     }
     static juce::Rectangle<float> fxLed (juce::Rectangle<float> c) { return { c.getRight() - 18.0f, c.getY() + 5.0f, 13.0f, 13.0f }; }
     void drawFxChain (juce::Graphics& g, juce::Rectangle<float> outR) const
     {
-        static const char* shortName[] { "EQ", "CHO", "DLY", "REV", "DIST" };
+        static const char* shortName[] { "EQ", "CHO", "DLY", "REV", "DIST", "COMP" };   // 1.1.62 : COMP manquait (lecture hors du tableau)
         const auto lane = [this] (int s) { return fxChip (s).getCentreY(); };
         const int n = fxCount();
+        const auto bb = bibandChip();
+        drawCable (g, outPort (node ("fx")), { bb.getX(), bb.getCentreY() }, Soft::ink, 1.0f, false, 12.0f);
+        drawBiband (g, bb);
         if (n == 0)   // aucun effet : droit a la sortie
         {
-            drawCable (g, outPort (node ("fx")), outR.getCentre().withX (outR.getX()), Soft::ink, 1.0f, false, 12.0f);
+            drawCable (g, { bb.getRight(), bb.getCentreY() }, outR.getCentre().withX (outR.getX()), Soft::ink, 1.0f, false, 6.0f);
             return;
         }
-        drawCable (g, outPort (node ("fx")), { fxChip (0).getX(), lane (0) }, Soft::ink, 1.0f, false, 12.0f);
+        drawCable (g, { bb.getRight(), bb.getCentreY() }, { fxChip (0).getX(), lane (0) }, Soft::ink, 1.0f, false, 6.0f);
         for (int s = 0; s < n; ++s)
         {
             const auto c = fxChip (s);
             const juce::Point<float> to = s < n - 1 ? juce::Point<float> (fxChip (s + 1).getX(), lane (s + 1)) : outR.getCentre().withX (outR.getX());
             const int id = proc.fxAt (s);
-            const bool on = FxUi::pv (proc, FxUi::onId (id)) > 0.5f;
+            const bool on = FxUi::pvRaw (proc, FxUi::onId (id)) > 0.5f;
             drawCable (g, { c.getRight(), lane (s) }, to, on ? FxUi::colour (id) : Soft::track, 1.0f, ! on, 6.0f);
         }
         for (int s = 0; s < n; ++s)
@@ -351,7 +383,7 @@ private:
     void drawChip (juce::Graphics& g, int s, juce::Rectangle<float> c, const char* const* shortName) const
     {
         const int id = proc.fxAt (s);
-        const bool on = FxUi::pv (proc, FxUi::onId (id)) > 0.5f;
+        const bool on = FxUi::pvRaw (proc, FxUi::onId (id)) > 0.5f;
         const auto col = FxUi::colour (id);
         juce::Path p; p.addRoundedRectangle (c, 12.0f);
         FastShadow::draw (g, juce::DropShadow (Soft::shadow, 8, { 3, 3 }), p);
@@ -361,7 +393,7 @@ private:
         g.setColour (on ? col : Soft::track); g.fillEllipse (fxLed (c).reduced (2.0f));
         g.setColour (on ? Soft::ink : Soft::muted);
         g.setFont (Soft::font (13.0f, true));
-        g.drawText (shortName[juce::jlimit (0, Fx::kCount - 1, id)], c.withTrimmedTop (8.0f).withTrimmedBottom (24.0f), juce::Justification::centredBottom);
+        g.drawText (shortName[Fx::typeOf (id)] + FxUi::instSuffix (id), c.withTrimmedTop (8.0f).withTrimmedBottom (24.0f), juce::Justification::centredBottom);
         g.setColour (Soft::muted);
         g.setFont (Soft::mono (10.0f));
         g.drawText (juce::String (s + 1), c.withTrimmedTop (c.getHeight() - 22.0f).withTrimmedBottom (4.0f), juce::Justification::centred);

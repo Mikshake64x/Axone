@@ -208,6 +208,12 @@ private:
     // multi-effet : cases du panneau et fenetre d'un effet (sur la zone de gauche)
     std::unique_ptr<FxUi::Slots> fxSlots;
     std::unique_ptr<FxUi::Window> fxWin;
+    // 1.1.62 : toutes les molettes, celles de la fenetre d'effet comprises
+    template <typename F> void forEachKnob (F&& f)
+    {
+        for (auto* k : allKnobs) f (k);
+        if (fxWin != nullptr) for (auto* k : fxWin->modKnobs()) f (k);
+    }
     void openFx (int id);
     void closeFx();
     bool fxOpen() const { return fxWin != nullptr && fxWin->isVisible(); }

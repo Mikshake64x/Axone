@@ -1,5 +1,27 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include <csignal>
+#include <exception>
+
+// 1.1.62 : verification (AXONE_CRASHLOG=1) : pile d'appels dans %TEMP%\axone_crash.txt a l'arret brutal
+namespace
+{
+    void writeCrash (const char* why)
+    {
+        juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("axone_crash.txt")
+            .appendText (juce::String (why) + "\n" + juce::SystemStats::getStackBacktrace() + "\n----\n");
+    }
+    struct CrashLog
+    {
+        CrashLog()
+        {
+            if (juce::SystemStats::getEnvironmentVariable ("AXONE_CRASHLOG", {}).isEmpty()) return;
+            std::signal (SIGABRT, [] (int) { writeCrash ("SIGABRT"); });
+            std::set_terminate ([] { writeCrash ("terminate"); std::abort(); });
+            juce::SystemStats::setApplicationCrashHandler ([] (void*) { writeCrash ("exception"); });
+        }
+    } crashLog;
+}
 
 AxoneProcessor::AxoneProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
@@ -205,65 +227,111 @@ void AxoneProcessor::migrateLink (const juce::String& savedVersion)
             }
 }
 
-// ordre du multi-effet en texte (etat, presets) : "eq,cho,dly,rev"
-namespace { const char* const kFxKeys[] { "eq", "cho", "dly", "rev", "dist", "comp" }; }
+// ordre du multi-effet en texte (etat, presets) : "eq,cho,dly,rev" ; 1.1.62 : copies "dly2", "rev3"
+namespace
+{
+    const char* const kFxKeys[] { "eq", "cho", "dly", "rev", "dist", "comp" };
+    juce::String fxKey (int id) { const int k = Fx::instOf (id); return juce::String (kFxKeys[Fx::typeOf (id)]) + (k > 0 ? juce::String (k + 1) : juce::String()); }
+    int fxFromKey (juce::String t)
+    {
+        t = t.trim();
+        int inst = 0;
+        if (t.isNotEmpty() && juce::CharacterFunctions::isDigit (t.getLastCharacter()))
+        {
+            inst = t.getLastCharacter() - '1';
+            t = t.dropLastCharacters (1);
+        }
+        if (inst < 0 || inst >= Fx::kInst) return -1;
+        for (int j = 0; j < Fx::kCount; ++j) if (t == kFxKeys[j]) return j + Fx::kCount * inst;
+        return -1;
+    }
+    // complete un ordre (cases cachees) : d'abord les effets de base absents, puis les copies
+    void fillOrder (std::vector<int>& o)
+    {
+        for (int id = 0; id < Fx::kIds && (int) o.size() < Fx::kSlots; ++id)
+            if (std::find (o.begin(), o.end(), id) == o.end()) o.push_back (id);
+        o.resize ((size_t) Fx::kSlots);
+    }
+}
 juce::String AxoneProcessor::fxOrderString() const
 {
     juce::StringArray a;
-    for (int s = 0; s < Fx::kCount; ++s) a.add (kFxKeys[juce::jlimit (0, Fx::kCount - 1, fxAt (s))]);
+    for (int s = 0; s < Fx::kSlots; ++s) a.add (fxKey (fxAt (s)));
     return a.joinIntoString (",");
 }
 
 // 1.1.47 : les anciens textes n'ont que 4 effets ; ceux qui manquent vont a la fin
 void AxoneProcessor::setFxOrderString (const juce::String& s)
 {
-    int o[Fx::kCount] {};
-    bool used[Fx::kCount] {};
-    int k = 0;
+    std::vector<int> o;
     for (auto& t : juce::StringArray::fromTokens (s, ",", ""))
-        for (int j = 0; j < Fx::kCount; ++j)
-            if (t.trim() == kFxKeys[j] && ! used[j]) { used[j] = true; o[k++] = j; }
-    for (int j = 0; j < Fx::kCount; ++j) if (! used[j]) o[k++] = j;
-    setFxOrder (o);
+    {
+        const int id = fxFromKey (t);
+        if (id >= 0 && (int) o.size() < Fx::kSlots && std::find (o.begin(), o.end(), id) == o.end()) o.push_back (id);
+    }
+    fillOrder (o);
+    setFxOrder (o.data());
 }
 
 bool AxoneProcessor::isFxShown (int id) const
 {
-    const int n = juce::jlimit (0, (int) Fx::kCount, fxShown.load());
+    const int n = juce::jlimit (0, (int) Fx::kSlots, fxShown.load());
     for (int s = 0; s < n; ++s) if (fxAt (s) == id) return true;
     return false;
 }
 
+// 1.1.62 : le + ajoute un effet d'un type : le premier exemplaire libre (3 au plus)
+int AxoneProcessor::addFxType (int type)
+{
+    if (type < 0 || type >= Fx::kCount || fxShown.load() >= Fx::kSlots) return -1;
+    for (int k = 0; k < Fx::kInst; ++k)
+    {
+        const int id = type + Fx::kCount * k;
+        if (! isFxShown (id)) { addFx (id); return isFxShown (id) ? id : -1; }
+    }
+    return -1;
+}
+
+int AxoneProcessor::fxTypeCount (int type) const
+{
+    int c = 0;
+    for (int k = 0; k < Fx::kInst; ++k) if (isFxShown (type + Fx::kCount * k)) ++c;
+    return c;
+}
+
 void AxoneProcessor::addFx (int id, bool turnOn)
 {
-    if (id < 0 || id >= Fx::kCount) return;
+    if (id < 0 || id >= Fx::kIds) return;
     if (! isFxShown (id))
     {
-        const int n = juce::jlimit (0, (int) Fx::kCount, fxShown.load());
-        int o[Fx::kCount] {}, k = 0;
-        for (int s = 0; s < n; ++s) o[k++] = fxAt (s);
-        o[k++] = id;
-        for (int s = n; s < Fx::kCount; ++s) if (fxAt (s) != id) o[k++] = fxAt (s);
-        setFxOrder (o);
+        const int n = juce::jlimit (0, (int) Fx::kSlots, fxShown.load());
+        if (n >= Fx::kSlots) return;
+        std::vector<int> o;
+        for (int s = 0; s < n; ++s) o.push_back (fxAt (s));
+        o.push_back (id);
+        for (int s = n; s < Fx::kSlots; ++s) if (fxAt (s) != id) o.push_back (fxAt (s));
+        fillOrder (o);
+        setFxOrder (o.data());
         fxShown.store (n + 1);
         ++fxVersion;
     }
     if (turnOn)
-        if (auto* p = apvts.getParameter (Fx::onParamId (id)))
+        if (auto* p = apvts.getParameter (Fx::onPid (id)))
             if (p->getValue() < 0.5f) { p->beginChangeGesture(); p->setValueNotifyingHost (1.0f); p->endChangeGesture(); }
 }
 
 void AxoneProcessor::removeFx (int id)
 {
-    if (id < 0 || id >= Fx::kCount) return;
-    if (auto* p = apvts.getParameter (Fx::onParamId (id)))
+    if (id < 0 || id >= Fx::kIds) return;
+    if (auto* p = apvts.getParameter (Fx::onPid (id)))
         if (p->getValue() > 0.5f) { p->beginChangeGesture(); p->setValueNotifyingHost (0.0f); p->endChangeGesture(); }
     if (! isFxShown (id)) return;
-    const int n = juce::jlimit (0, (int) Fx::kCount, fxShown.load());
-    int o[Fx::kCount] {}, k = 0;
-    for (int s = 0; s < Fx::kCount; ++s) if (fxAt (s) != id) o[k++] = fxAt (s);
-    o[k++] = id;   // a la fin, eteint
-    setFxOrder (o);
+    const int n = juce::jlimit (0, (int) Fx::kSlots, fxShown.load());
+    std::vector<int> o;
+    for (int s = 0; s < Fx::kSlots; ++s) if (fxAt (s) != id) o.push_back (fxAt (s));
+    o.push_back (id);   // a la fin, eteint
+    fillOrder (o);
+    setFxOrder (o.data());
     fxShown.store (n - 1);
     ++fxVersion;
 }
@@ -275,16 +343,17 @@ void AxoneProcessor::loadFxChain (const juce::String& order, const juce::var& sh
     setFxOrderString (order);
     if (! shown.isVoid())
     {
-        fxShown.store (juce::jlimit (0, (int) Fx::kCount, (int) shown));
+        fxShown.store (juce::jlimit (0, (int) Fx::kSlots, (int) shown));
         ++fxVersion;
         return;
     }
-    auto isOn = [this] (int id) { auto* a = apvts.getRawParameterValue (Fx::onParamId (id)); return a != nullptr && a->load() > 0.5f; };
-    int o[Fx::kCount] {}, k = 0;
-    for (int s = 0; s < Fx::kCount; ++s) if (isOn (fxAt (s))) o[k++] = fxAt (s);
-    const int n = k;
-    for (int s = 0; s < Fx::kCount; ++s) if (! isOn (fxAt (s))) o[k++] = fxAt (s);
-    setFxOrder (o);
+    auto isOn = [this] (int id) { auto* a = apvts.getRawParameterValue (Fx::onPid (id)); return a != nullptr && a->load() > 0.5f; };
+    std::vector<int> o;
+    for (int s = 0; s < Fx::kSlots; ++s) if (isOn (fxAt (s))) o.push_back (fxAt (s));
+    const int n = (int) o.size();
+    for (int s = 0; s < Fx::kSlots; ++s) if (! isOn (fxAt (s))) o.push_back (fxAt (s));
+    fillOrder (o);
+    setFxOrder (o.data());
     fxShown.store (n);
     ++fxVersion;
 }
@@ -294,6 +363,20 @@ juce::File AxoneProcessor::prefsFile()
 {
     return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
                .getChildFile ("SideKeySystem").getChildFile ("Axone").getChildFile ("settings.xml");
+}
+
+juce::File AxoneProcessor::authorFile()
+{
+    return prefsFile().getSiblingFile ("author.xml");
+}
+
+void AxoneProcessor::saveAuthor() const
+{
+    juce::XmlElement x ("AxoneAuthor");
+    x.setAttribute ("name", authorName);
+    x.setAttribute ("site", authorSite);
+    authorFile().getParentDirectory().createDirectory();
+    x.writeTo (authorFile());
 }
 
 namespace
@@ -335,6 +418,11 @@ void AxoneProcessor::loadPrefs()
         // (remanence 100 ms, trait 50) plutot que celles d'une ancienne session
         scopeHost.oscPersistAmt = 35;
         scopeHost.oscLineWidth = 50;
+        if (auto a = juce::XmlDocument::parse (authorFile()); a != nullptr && a->hasTagName ("AxoneAuthor"))
+        {
+            authorName = a->getStringAttribute ("name", authorName);   // 1.1.62 : l'auteur survit meme sans reglages
+            authorSite = a->getStringAttribute ("site", authorSite);
+        }
         return;
     }
     darkMode = x->getBoolAttribute ("dark", darkMode);
@@ -355,6 +443,14 @@ void AxoneProcessor::loadPrefs()
     patchPositions = x->getStringAttribute ("patchPos", patchPositions);
     authorName = x->getStringAttribute ("authorName", authorName);
     authorSite = x->getStringAttribute ("authorSite", authorSite);
+    // 1.1.62 : le fichier de l'auteur fait foi ; s'il n'existe pas encore, il reprend les reglages
+    if (auto a = juce::XmlDocument::parse (authorFile()); a != nullptr && a->hasTagName ("AxoneAuthor"))
+    {
+        authorName = a->getStringAttribute ("name", authorName);
+        authorSite = a->getStringAttribute ("site", authorSite);
+    }
+    else if (authorName.isNotEmpty() || authorSite.isNotEmpty())
+        saveAuthor();
     {
         // anciennes tailles (Auto, 75, 100, 125 %, poignee libre) : 100 %, sauf 125 %
         const int pct = x->getIntAttribute ("winPct", x->getIntAttribute ("windowSize", 0) == 3 ? 125 : 100);

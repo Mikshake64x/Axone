@@ -58,7 +58,12 @@ public:
     bool hasChips() const { return ! chips.isEmpty(); }
     void setLearnMode (bool on);
     int preferredWidth() const  { return juce::jmax (66, knob + 10); }
-    int preferredHeight() const { return fader ? 30 : knob + 58; }
+    // 1.1.62 : pastilles sur deux lignes (codes seuls) : 16 px de plus vers le bas ; cette zone ne
+    // prend la souris que sur les pastilles (hitTest), les commandes du dessous restent cliquables
+    static constexpr int kChipH = 14, kChipGap = 1, kChipY = 37;
+    int preferredHeight() const { return fader ? 30 : knob + kChipY + 2 * kChipH + kChipGap + 2; }
+    int layoutHeight() const    { return fader ? 30 : knob + 58; }   // hauteur visible sans 2e ligne (centrage)
+    bool hitTest (int x, int y) override;
     void setLabel (const juce::String& l) { if (l != label) { label = l; repaint(); } }
     float labelSize = 12.5f;   // macros : 13,5 (1.1.31)
     int knobSize() const { return knob; }

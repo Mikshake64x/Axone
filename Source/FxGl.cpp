@@ -150,8 +150,7 @@ void LineView::closingGL()
 //==============================================================================
 static float pvf (AxoneProcessor& p, const char* id)
 {
-    auto* a = p.apvts.getRawParameterValue (id);
-    return a != nullptr ? a->load() : 0.0f;
+    return FxUi::pv (p, id);   // 1.1.62 : reglages de l'exemplaire de la fenetre ouverte
 }
 
 // zone utile du graphe (marges pour les textes du calque 2D)
@@ -238,7 +237,7 @@ void TailView::build (float w, float h, double, const Theme& t)
             line (xs, ys, 2, t.grid.interpolatedWith (t.inset, 0.65f), 1.0f);
         }
     { const float xs[] { a.getX(), a.getRight() }, ys[] { mid, mid }; line (xs, ys, 2, t.grid, 1.0f); }
-    const auto col = FxUi::colour (id == Fx::DELAY ? 2 : 3);
+    const auto col = FxUi::colour (Fx::typeOf (id) == Fx::DELAY ? 2 : 3);
     const auto col2 = col.interpolatedWith (t.ink, 0.25f);
     static thread_local std::vector<float> xs, yl, yr;
     xs.resize ((size_t) K); yl.resize ((size_t) K); yr.resize ((size_t) K);
@@ -258,13 +257,13 @@ void TailView::build (float w, float h, double, const Theme& t)
 // la queue ne defile que si l'effet est allume ET qu'il reste du son dans la fenetre de 3 s
 bool TailView::animating()
 {
-    if (pvf (proc, id == Fx::DELAY ? "dl_on" : "rv_on") < 0.5f) return false;
+    if (pvf (proc, Fx::typeOf (id) == Fx::DELAY ? "dl_on" : "rv_on") < 0.5f) return false;
     const auto& m = proc.fx.tail (id);
     for (int i = 0; i < Fx::TailMeter::kN; ++i)
         if (m.l[(size_t) i].load (std::memory_order_relaxed) > 1.0e-5f || m.r[(size_t) i].load (std::memory_order_relaxed) > 1.0e-5f) return true;
     return false;
 }
-juce::int64 TailView::paramSig() { return pvf (proc, id == Fx::DELAY ? "dl_on" : "rv_on") > 0.5f ? 1 : 0; }
+juce::int64 TailView::paramSig() { return pvf (proc, Fx::typeOf (id) == Fx::DELAY ? "dl_on" : "rv_on") > 0.5f ? 1 : 0; }
 
 void TailView::paint (juce::Graphics& g)
 {
@@ -274,7 +273,7 @@ void TailView::paint (juce::Graphics& g)
     g.setColour (Soft::muted);
     g.drawText ("G", juce::Rectangle<float> (14.0f, a.getY(), 20.0f, a.getHeight() * 0.5f), juce::Justification::centredLeft);
     g.drawText ("D", juce::Rectangle<float> (14.0f, a.getCentreY(), 20.0f, a.getHeight() * 0.5f), juce::Justification::centredLeft);
-    g.setColour (FxUi::colour (id == Fx::DELAY ? 2 : 3));
+    g.setColour (FxUi::colour (Fx::typeOf (id) == Fx::DELAY ? 2 : 3));
     g.drawText ("EN DIRECT", juce::Rectangle<float> (a.getX() + 6.0f, 1.0f, 200.0f, 13.0f), juce::Justification::centredLeft);
     g.setColour (Soft::muted);
     g.setFont (Soft::mono (10.0f));

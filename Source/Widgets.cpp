@@ -59,10 +59,10 @@ void ModChip::paint (juce::Graphics& g)
     juce::ignoreUnused (bip);
     // toujours le code court : E1..E3, L1..L3, M1..M10 (1.1.25 : pas de nom long sous les molettes)
     const juce::String name = Soft::sourceCode (src);
-    const auto f = Soft::font (11.5f, true);
+    const auto f = Soft::font (getHeight() < 18 ? 10.0f : 11.5f, true);   // 1.1.62 : pastilles de 14 px
     g.setColour (Soft::ink);
     g.setFont (f);
-    g.drawText (name, getLocalBounds().reduced (4, 0), juce::Justification::centred, false);
+    g.drawText (name, getLocalBounds().reduced (4, 0).withTrimmedBottom (getHeight() < 18 ? 2 : 0), juce::Justification::centred, false);   // au-dessus de la barre
 }
 
 void ModChip::mouseDown (const juce::MouseEvent& e)
@@ -442,12 +442,30 @@ void ModKnob::resized()
     }
     const int x = (getWidth() - knob) / 2;
     slider.setBounds (x, 2, knob, knob);
-    // pastilles : aussi larges que possible pour lire la source et le niveau
-    const int gap = 3, ch = 20;
-    const int n = chips.size();
-    const int cw = n > 0 ? juce::jlimit (26, 84, (getWidth() - 4 - (n - 1) * gap) / n) : 0;
-    int cx = (getWidth() - (n * cw + juce::jmax (0, n - 1) * gap)) / 2;
-    for (auto* c : chips) { c->setBounds (cx, getHeight() - ch - 2, cw, ch); cx += cw + gap; }
+    // 1.1.62 (option C) : codes seuls (E1, L2, M10...), largeur fixe, sur deux lignes au besoin ;
+    // la petite barre de chaque pastille montre son niveau
+    const int gap = 3, n = chips.size();
+    if (n == 0) return;
+    int cw = 30;
+    int perRow = juce::jmax (1, (getWidth() - 4 + gap) / (cw + gap));
+    if (n > 2 * perRow)   // beaucoup d'assignations : pastilles plus etroites, toujours deux lignes
+    {
+        perRow = (n + 1) / 2;
+        cw = juce::jmax (18, (getWidth() - 4 - (perRow - 1) * gap) / perRow);
+    }
+    for (int i = 0; i < n; ++i)
+    {
+        const int row = i / perRow, inRow = juce::jmin (perRow, n - row * perRow), col = i % perRow;
+        const int rowW = inRow * cw + (inRow - 1) * gap;
+        chips[i]->setBounds ((getWidth() - rowW) / 2 + col * (cw + gap), knob + kChipY + row * (kChipH + kChipGap), cw, kChipH);
+    }
+}
+
+bool ModKnob::hitTest (int x, int y)
+{
+    if (fader || y < knob + kChipY) return true;
+    for (auto* c : chips) if (c->getBounds().contains (x, y)) return true;
+    return false;
 }
 
 void ModKnob::paint (juce::Graphics& g)
