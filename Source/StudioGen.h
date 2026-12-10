@@ -79,6 +79,9 @@ namespace Studio
         std::vector<Segment> segs;
         int frames = 64;
         float fold = 0, bend = 0, crush = 16, xf = 0.15f;   // sur toute la table
+        // 1.1.70 : HYPERCOMB (sur toute la table) : dosage, ecart entre les dents (en harmoniques),
+        // nombre de peignes empiles, balayage des dents d'une image a l'autre
+        float comb = 0, combTeeth = 6, combStack = 2, combMove = 0.5f;
         juce::String name { "Ma table 01" };
 
         static Layer layer (const char* id, float c0, float c1, float w0, float w1, float x0, float x1, float gain, int mode)
@@ -317,6 +320,29 @@ namespace Studio
             float v = segmentValue (m, s, x, tt);
             if (wn > 0.0f) v = (1.0f - wn) * v + wn * segmentValue (m, *nx, x, tn);
             out[k] = v; mean += v;
+        }
+        if (m.comb > 0.001f)
+        {
+            // chaque peigne retire a l'onde une copie d'elle-meme decalee : des creux reguliers
+            // dans les harmoniques ; les peignes suivants sont plus serres
+            std::vector<float> src ((size_t) ns);
+            const int stacks = juce::jlimit (1, 4, juce::roundToInt (m.combStack));
+            double off = (1.0 + 2.0 * m.combMove * t) / juce::jmax (2.0f, m.combTeeth);
+            for (int c = 0; c < stacks; ++c, off *= 0.618)
+            {
+                std::copy (out, out + ns, src.begin());
+                const double shift = off * ns;
+                for (int k = 0; k < ns; ++k)
+                {
+                    double at = k + shift;
+                    at -= ns * std::floor (at / ns);
+                    const int a = (int) at % ns;
+                    const float f = (float) (at - std::floor (at));
+                    out[k] = src[(size_t) k] - m.comb * (src[(size_t) a] * (1.0f - f) + src[(size_t) ((a + 1) % ns)] * f);
+                }
+            }
+            mean = 0.0;
+            for (int k = 0; k < ns; ++k) mean += out[k];
         }
         mean /= ns;
         float pk = 1e-9f;

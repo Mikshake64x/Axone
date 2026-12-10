@@ -260,6 +260,9 @@ public:
     // 1.1.47 : le panneau ne montre que les effets ajoutes (les fxShown premieres cases) ;
     // les autres suivent, eteints. Ajouter : a la fin de la liste, allume ; retirer : eteint.
     std::atomic<int> fxShown { 0 };
+    // 1.1.70 : PAD X/Y : les deux reglages pilotes, et RETOUR au relacher
+    juce::String padX, padY;
+    bool padReturn = false;
     bool isFxShown (int id) const;
     void addFx (int id, bool turnOn = true);
     int addFxType (int type);              // 1.1.62 : premier exemplaire libre d'un type (-1 : plus de place)

@@ -477,6 +477,13 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
     fxWin = std::make_unique<FxUi::Window> (proc);
     fxWin->onClose = [this] { closeFx(); };
     addChildComponent (*fxWin);
+    xyPage = std::make_unique<PadPage> (proc);
+    xyPage->onClose = [this] { closePad(); };
+    addChildComponent (*xyPage);
+    xyBtn.onClick = [this] { if (padOpen()) closePad(); else openPad(); };
+    addAndMakeVisible (xyBtn);
+    if (juce::SystemStats::getEnvironmentVariable ("AXONE_PAD", {}).isNotEmpty())   // verification (capture)
+        juce::Timer::callAfterDelay (1500, [safe = juce::Component::SafePointer<AxonePanel> (this)] { if (safe != nullptr) safe->openPad(); });
 
     // ---- oscilloscope (moteur GPU de Wavecheck), ecran sombre
     sh.oscDesign = 0; sh.oscUltra = false; sh.oscSkin = 0; sh.oscSplit = false; sh.oscMS = false;
@@ -652,7 +659,7 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
     dimmer.onPaint = [this] (juce::Graphics& g) { paintDimmed (g); };
     dimmer.getProperties().set ("axFixed", true);
     addAndMakeVisible (dimmer);
-    for (juce::Component* c : std::initializer_list<juce::Component*> { fxWin.get(), patch.get(), studio.get(), browser.get(), &options, splash.get() })
+    for (juce::Component* c : std::initializer_list<juce::Component*> { fxWin.get(), xyPage.get(), patch.get(), studio.get(), browser.get(), &options, splash.get() })
         if (c != nullptr) c->toFront (false);
 
     // 1.1.48 : plus d'ecran de chargement a l'ouverture (logo + barre, 1.1.32) : Axone s'ouvre
@@ -1269,6 +1276,8 @@ void AxonePanel::resized()
     }
     fxPanel = { pad + 608, 922, 572, kH - 922 - pad };
     if (fxSlots != nullptr) fxSlots->setBounds (fxPanel.reduced (14).withTrimmedTop (28));
+    xyBtn.setBounds (fxPanel.getRight() - 100, fxPanel.getY() + 7, 86, 24);
+    if (xyPage != nullptr) xyPage->setBounds (pad, 82, 1180, 922 - 82 - 14);
     if (fxWin != nullptr) fxWin->setBounds (pad, 82, 1180, 922 - 82 - 14);   // la rangee du bas (cases) reste visible   // les macros sont dans la colonne de gauche
 
     // bande de modulation
@@ -1463,7 +1472,7 @@ void AxonePanel::paint (juce::Graphics& g)
     g.drawImage (bgCache, getLocalBounds().toFloat());
     g.setColour (Soft::muted);
     g.setFont (Soft::mono (13.0f));
-    g.drawText ("VOIX " + juce::String (proc.engine.activeVoices.load()) + " / " + juce::String ((int) SynthEngine::kVoices), tempo->getRight() + 8, 20, 110, 40, juce::Justification::centredLeft);
+    // (le compte des voix etait cache sous la taille d affichage : avec 16 voix un chiffre depassait)
 }
 
 namespace
@@ -2089,6 +2098,7 @@ void AxonePanel::showSaveDialog (juce::Component* anchor)
 // Le navigateur passe devant les ecrans des tables (OpenGL) : suspendus pendant ce temps
 void AxonePanel::openBrowser()
 {
+    closePad();
     if (options.isVisible()) closeOptions();
     parkTables (true);   // 1.1.58 : avant, seulement suspendus : ils passaient devant la page des presets
     browser->setVisible (true);
@@ -2209,9 +2219,34 @@ void AxonePanel::updateSrcGl()
 }
 
 // fenetre d'un effet : sur la zone de gauche, les ecrans OpenGL des tables sont caches
+void AxonePanel::openPad()
+{
+    if (themeFade != nullptr) themeFade->finish();
+    if (fxOpen()) closeFx();
+    if (patchOpen()) setPatchMode (false);
+    if (studioOpen()) setStudioMode (false);
+    if (options.isVisible()) closeOptions();
+    if (browser != nullptr && browser->isVisible()) closeBrowser();
+    parkTables (true);
+    xyPage->setVisible (true);
+    xyPage->open();
+    xyPage->toFront (false);
+    xyBtn.setToggleState (true, juce::dontSendNotification);
+}
+
+void AxonePanel::closePad()
+{
+    if (! padOpen()) return;
+    xyPage->shut();
+    xyPage->setVisible (false);
+    xyBtn.setToggleState (false, juce::dontSendNotification);
+    parkTables (coverOpen());
+}
+
 void AxonePanel::openFx (int id)
 {
     if (themeFade != nullptr) themeFade->finish();
+    closePad();
     if (patchOpen()) setPatchMode (false);
     if (studioOpen()) setStudioMode (false);
     if (options.isVisible()) closeOptions();
@@ -2287,6 +2322,7 @@ void AxonePanel::fadePatch (bool on)
 void AxonePanel::setPatchMode (bool on)
 {
     if (on && fxOpen()) closeFx();
+    if (on) closePad();
     if (on && options.isVisible()) closeOptions();
     if (on && browser->isVisible()) closeBrowser();
     if (on && studioOpen()) setStudioMode (false);
@@ -2326,6 +2362,7 @@ void AxonePanel::setStudioMode (bool on)
 {
     if (on && patchOpen()) setPatchMode (false);
     if (on && fxOpen()) closeFx();
+    if (on) closePad();
     if (on && options.isVisible()) closeOptions();
     if (on && browser != nullptr && browser->isVisible()) closeBrowser();
     studio->setVisible (on);
@@ -2337,7 +2374,7 @@ void AxonePanel::setStudioMode (bool on)
 
 bool AxonePanel::coverOpen() const
 {
-    return patchOpen() || fxOpen() || studioOpen() || (browser != nullptr && browser->isVisible());
+    return patchOpen() || fxOpen() || padOpen() || studioOpen() || (browser != nullptr && browser->isVisible());
 }
 
 // Menu ROUTAGE du panneau filtres = raccourci vers les cables F1 > F2 / F1 > sortie

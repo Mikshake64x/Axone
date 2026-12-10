@@ -61,6 +61,7 @@
       <FILE id="AxgFxPedal" name="FxPedal.h" compile="0" resource="0" file="Source/FxPedal.h"/>
       <FILE id="FxMr70" name="FxMore.h" compile="0" resource="0" file="Source/FxMore.h"/>
       <FILE id="FxMu70" name="FxMoreUi.h" compile="0" resource="0" file="Source/FxMoreUi.h"/>
+      <FILE id="PadX70" name="PadXY.h" compile="0" resource="0" file="Source/PadXY.h"/>
       <FILE id="AxgStandalone" name="StandaloneApp.cpp" compile="1" resource="0" file="Source/StandaloneApp.cpp"/>
       <FILE id="AxgIconBig" name="axone_icon.png" compile="0" resource="0" file="Source/Icons/axone_icon.png"/>
       <FILE id="AxgIconSm" name="axone_icon_small.png" compile="0" resource="0" file="Source/Icons/axone_icon_small.png"/>

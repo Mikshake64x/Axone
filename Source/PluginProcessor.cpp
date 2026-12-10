@@ -928,6 +928,9 @@ void AxoneProcessor::getStateInformation (juce::MemoryBlock& dest)
     extra.setProperty ("scopeModule", scopeModule, nullptr);
     extra.setProperty ("fxOrder", fxOrderString(), nullptr);
     extra.setProperty ("fxShown", fxShown.load(), nullptr);
+    extra.setProperty ("padX", padX, nullptr);
+    extra.setProperty ("padY", padY, nullptr);
+    extra.setProperty ("padReturn", padReturn, nullptr);
     extra.setProperty ("presetSortCol", presetSortCol, nullptr);
     extra.setProperty ("presetSortDesc", presetSortDesc, nullptr);
     extra.setProperty ("waveOnly1", waveOnly[0], nullptr);
@@ -1016,6 +1019,9 @@ void AxoneProcessor::setStateInformation (const void* data, int size)
         scopeUnison = (bool) extra.getProperty ("scopeUnison", false);
         scopeModule = juce::jlimit (0, 7, (int) extra.getProperty ("scopeModule", 0));
         loadFxChain (extra.getProperty ("fxOrder", "eq,cho,dly,rev").toString(), extra.getProperty ("fxShown"));
+        padX = extra.getProperty ("padX").toString();
+        padY = extra.getProperty ("padY").toString();
+        padReturn = (bool) extra.getProperty ("padReturn", false);
         presetSortCol = juce::jlimit (0, 4, (int) extra.getProperty ("presetSortCol", 1));
         presetSortDesc = (bool) extra.getProperty ("presetSortDesc", false);
         waveOnly[0] = (bool) extra.getProperty ("waveOnly1", false);

@@ -368,6 +368,7 @@ private:
     juce::TextButton loadBtn { U8 ("Charger dans\xe2\x80\xa6") }, saveBtn { "Enregistrer" }, addSegBtn { "+ Segment" }, delSegBtn { "Retirer" };
     juce::TextEditor nameEd;
     juce::TextButton undoBtn { U8 ("\xe2\x86\xb6") }, redoBtn { U8 ("\xe2\x86\xb7") };
+    bool combPage = juce::SystemStats::getEnvironmentVariable ("AXONE_COMB", {}).isNotEmpty();   // 1.1.70 : page HYPERCOMB
 
     // ---- 1.1.62 : annuler / retablir (copies de la table, 100 pas)
     std::vector<Studio::Model> undoStack, redoStack;
@@ -376,7 +377,8 @@ private:
     static juce::String modelSig (const Studio::Model& x)
     {
         juce::String s;
-        s << x.frames << ";" << x.fold << ";" << x.bend << ";" << x.crush << ";" << x.xf;
+        s << x.frames << ";" << x.fold << ";" << x.bend << ";" << x.crush << ";" << x.xf
+          << ";" << x.comb << ";" << x.combTeeth << ";" << x.combStack << ";" << x.combMove;
         for (auto& g : x.segs)
         {
             s << "|" << g.name << ";" << g.share << ";" << g.dir << ";" << g.trans << ";" << g.phase << ";" << g.motion << ";" << (int) g.inv << (int) g.mir;
@@ -722,6 +724,18 @@ private:
         }
         // ---- sur toute la table
         globCard = { 776.0f, 754.0f, W - 24.0f - 776.0f, H - 24.0f - 754.0f };
+        // 1.1.70 : deux pages de 4 knobs ; le bouton HYPERCOMB passe de l'une a l'autre
+        addChoice ({ globCard.getRight() - 156.0f, globCard.getY() + 10.0f, 140.0f, 28.0f }, "HYPERCOMB", combPage, false,
+                   [this] { combPage = ! combPage; needRebuild = true; });
+        if (combPage)
+        {
+            const float x0 = globCard.getX() + 16.0f, cw = (globCard.getWidth() - 32.0f) / 4.0f, ky = globCard.getY() + 48.0f;
+            addKnob ({ x0, ky, cw, 96.0f }, "DOSAGE", &m.comb, 0.0f, 1.0f, 0.0f, false, [] (float v) { return v < 0.005f ? juce::String ("Off") : pct (v); }, Soft::accent);
+            addKnob ({ x0 + cw, ky, cw, 96.0f }, U8 ("\xc3\x89" "CART"), &m.combTeeth, 2.0f, 32.0f, 6.0f, false, [] (float v) { return juce::String (v, 1).replaceCharacter ('.', ','); }, Soft::accent);
+            addKnob ({ x0 + 2.0f * cw, ky, cw, 96.0f }, "PEIGNES", &m.combStack, 1.0f, 4.0f, 2.0f, false, [] (float v) { return juce::String (juce::roundToInt (v)); }, Soft::accent);
+            addKnob ({ x0 + 3.0f * cw, ky, cw, 96.0f }, "BALAYAGE", &m.combMove, 0.0f, 1.0f, 0.5f, false, pct, Soft::accent);
+        }
+        else
         {
             const float x0 = globCard.getX() + 16.0f, cw = (globCard.getWidth() - 32.0f) / 4.0f, ky = globCard.getY() + 48.0f;
             addKnob ({ x0, ky, cw, 96.0f }, "FOLD", &m.fold, 0.0f, 1.0f, 0.0f, false, [] (float v) { return v < 0.005f ? juce::String ("Off") : pct (v); }, Soft::accent);

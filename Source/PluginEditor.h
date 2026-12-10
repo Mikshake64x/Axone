@@ -16,6 +16,7 @@
 #include "GpuVectorscope.h"
 #include "MerlinUi.h"
 #include "FxUi.h"
+#include "PadXY.h"
 #include "LinkUi.h"
 #include "LoadSplash.h"
 #include "TableStudio.h"
@@ -228,6 +229,12 @@ private:
     void openFx (int id);
     void closeFx();
     bool fxOpen() const { return fxWin != nullptr && fxWin->isVisible(); }
+    // 1.1.70 : PAD X/Y (a la place de la fenetre d'effet), ouvert par son bouton du panneau Multi-effet
+    std::unique_ptr<PadPage> xyPage;
+    juce::TextButton xyBtn { "PAD X/Y" };
+    bool padOpen() const { return xyPage != nullptr && xyPage->isVisible(); }
+    void openPad();
+    void closePad();
     // 1.1.58 : ecrans OpenGL des tables ecartes hors de la fenetre (patch, effet, presets) au lieu d'etre
     // caches : leur fenetre native garde sa derniere image, plus de cadre blanc quand ils reviennent
     static constexpr int kPark = 30000;

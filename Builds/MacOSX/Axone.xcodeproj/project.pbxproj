@@ -324,6 +324,7 @@
 		D423B5AA8321CA110D28175C /* GpuModule.h */ /* GpuModule.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = GpuModule.h; path = ../../Source/GpuModule.h; sourceTree = SOURCE_ROOT; };
 		D5856FE46E50025C0BBD3E9A /* AnalogFilters.h */ /* AnalogFilters.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = AnalogFilters.h; path = ../../Source/AnalogFilters.h; sourceTree = SOURCE_ROOT; };
 		D6CA3D2B19FFBB43FC856CFC /* AnalogColour.h */ /* AnalogColour.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = AnalogColour.h; path = ../../Source/AnalogColour.h; sourceTree = SOURCE_ROOT; };
+		D70A6A4B34784D6F47A12926 /* PadXY.h */ /* PadXY.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = PadXY.h; path = ../../Source/PadXY.h; sourceTree = SOURCE_ROOT; };
 		D7207F369B1C2AD89A46D2A1 /* bois_wood_4k.jpg */ /* bois_wood_4k.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; name = bois_wood_4k.jpg; path = ../../Source/bois_wood_4k.jpg; sourceTree = SOURCE_ROOT; };
 		D7831E4FD32FD5A032DF98A0 /* juce_audio_utils */ /* juce_audio_utils */ = {isa = PBXFileReference; lastKnownFileType = folder; name = juce_audio_utils; path = ../../JUCE/modules/juce_audio_utils; sourceTree = SOURCE_ROOT; };
 		D97CB556169C9CF709C23667 /* AudioToolbox.framework */ /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AudioToolbox.framework; path = System/Library/Frameworks/AudioToolbox.framework; sourceTree = SDKROOT; };
@@ -477,6 +478,7 @@
 				DFA8EDC848B6CADE0DCA7BEF,
 				C3E6ED248D00495C824D7BA0,
 				4DCC730E5052A4981255AA82,
+				D70A6A4B34784D6F47A12926,
 				8C2441FE0C30918AAAFDA3AB,
 				52E0829132B01B1A40ED7E7A,
 				25DFDE3852F39B5B0F763764,
