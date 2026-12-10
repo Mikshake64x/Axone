@@ -3,7 +3,7 @@
 <JUCERPROJECT id="AxnPrj" name="Axone" projectType="audioplug" useAppConfig="0"
               addUsingNamespaceToJuceHeader="0" jucerFormatVersion="1" companyName="Side Key System"
               companyEmail="https://sidekey.fr" companyWebsite="https://sidekey.fr"
-              version="1.1.65" bundleIdentifier="com.SideKeySystem.Axone"
+              version="1.1.66" bundleIdentifier="com.SideKeySystem.Axone"
               displaySplashScreen="0" pluginFormats="buildVST3,buildStandalone" pluginName="Axone"
               pluginDesc="Wavetable Synth" pluginManufacturer="Side Key System"
               pluginManufacturerCode="SdKy" pluginCode="Axne"
@@ -57,6 +57,8 @@
       <FILE id="AxgTableStudio" name="TableStudio.h" compile="0" resource="0" file="Source/TableStudio.h"/>
       <FILE id="AxgFastShadow" name="FastShadow.h" compile="0" resource="0" file="Source/FastShadow.h"/>
       <FILE id="AxgLogoPaths" name="LogoPaths.h" compile="0" resource="0" file="Source/LogoPaths.h"/>
+      <FILE id="AxgIconBig" name="axone_icon.png" compile="0" resource="0" file="Source/Icons/axone_icon.png"/>
+      <FILE id="AxgIconSm" name="axone_icon_small.png" compile="0" resource="0" file="Source/Icons/axone_icon_small.png"/>
       <FILE id="AxgLoadSplash" name="LoadSplash.h" compile="0" resource="0" file="Source/LoadSplash.h"/>
       <FILE id="AxgFxGh" name="FxGl.h" compile="0" resource="0" file="Source/FxGl.h"/>
       <FILE id="AxgFxGc" name="FxGl.cpp" compile="1" resource="0" file="Source/FxGl.cpp"/>
@@ -138,7 +140,7 @@
                JUCE_USE_OGGVORBIS="0" JUCE_PLUGINHOST_VST3="0" JUCE_PLUGINHOST_AU="0"
                JUCE_PLUGINHOST_LADSPA="0" JUCE_PLUGINHOST_LV2="0"/>
   <EXPORTFORMATS>
-    <VS2026 targetFolder="Builds/VisualStudio2026">
+    <VS2026 targetFolder="Builds/VisualStudio2026" smallIcon="AxgIconSm" bigIcon="AxgIconBig">
       <CONFIGURATIONS>
         <CONFIGURATION isDebug="1" name="Debug" targetName="Axone" enablePluginBinaryCopyStep="0"/>
         <CONFIGURATION isDebug="0" name="Release" targetName="Axone" enablePluginBinaryCopyStep="0"/>
@@ -161,7 +163,7 @@
         <MODULEPATH id="juce_opengl" path="D:/JUCE 9.0.6/JUCE/modules"/>
       </MODULEPATHS>
     </VS2026>
-    <XCODE_MAC targetFolder="Builds/MacOSX" xcodeValidArchs="x86_64,arm64">
+    <XCODE_MAC targetFolder="Builds/MacOSX" xcodeValidArchs="x86_64,arm64" smallIcon="AxgIconSm" bigIcon="AxgIconBig">
       <CONFIGURATIONS>
         <CONFIGURATION isDebug="1" name="Debug" targetName="Axone" macOSDeploymentTarget="11.0"
                        enablePluginBinaryCopyStep="0"/>

@@ -567,10 +567,27 @@ public:
         g.fillRoundedRectangle (r.withRight (juce::jmax (r.getX() + 1.0f, sliderPos)), 4.0f);
     }
 
+    // 1.1.66 : interrupteurs de section (propriete "power") : ON en violet plein, OFF gris
+    void drawButtonText (juce::Graphics& g, juce::TextButton& b, bool over, bool down) override
+    {
+        if (! b.getProperties().contains ("power")) { juce::LookAndFeel_V4::drawButtonText (g, b, over, down); return; }
+        const bool on = b.getToggleState();
+        g.setColour (on ? (Soft::dark ? juce::Colour (0xff15172e) : juce::Colours::white)
+                        : (Soft::dark ? juce::Colour (0xff969cab) : juce::Colour (0xff606673)));
+        g.setFont (getTextButtonFont (b, b.getHeight()));
+        g.drawText (on ? "ON" : "OFF", b.getLocalBounds(), juce::Justification::centred, false);
+    }
     void drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down) override
     {
         auto r = b.getLocalBounds().toFloat().reduced (3.0f);
         const float rad = juce::jmin (12.0f, r.getHeight() * 0.5f);
+        if (b.getProperties().contains ("power"))
+        {
+            auto c = b.getToggleState() ? Soft::accent : (Soft::dark ? juce::Colour (0xff343944) : juce::Colour (0xffc8ccd4));
+            g.setColour (over ? c.brighter (0.08f) : c);
+            g.fillRoundedRectangle (r.reduced (1.0f), rad - 1.0f);
+            return;
+        }
         const bool on = b.getToggleState() || down;
         if (on) Soft::inset (g, r, rad, 3);
         else

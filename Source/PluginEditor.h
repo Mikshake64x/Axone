@@ -120,6 +120,17 @@ private:
     static int centreKnobY (int top, int bottom, int knob) { return top + juce::jmax (0, (bottom - top - (knob + 36)) / 2); }
     ModKnob* addKnob (const juce::String& id, const juce::String& label, int size = 56, bool fader = false);
     void addToggle (juce::TextButton& b, const juce::String& paramId);
+    // 1.1.66 : une section eteinte est grisee par un voile (les knobs realistes restent en couleur)
+    struct Dimmer : public juce::Component
+    {
+        std::function<void (juce::Graphics&)> onPaint;
+        Dimmer() { setInterceptsMouseClicks (false, false); }
+        void paint (juce::Graphics& g) override { if (onPaint) onPaint (g); }
+    };
+    Dimmer dimmer;
+    juce::int64 dimSig = -1;
+    void paintDimmed (juce::Graphics&);
+    void updateDimmer();
     void selectSource (int s);
     void updateSourcePanel();
     void fillTableBox (int osc);

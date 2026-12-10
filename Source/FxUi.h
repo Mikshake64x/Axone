@@ -1100,6 +1100,7 @@ public:
     explicit Window (AxoneProcessor& p) : proc (p)
     {
         setOpaque (true);   // 1.1.64 : rien a peindre derriere
+        onBtn.getProperties().set ("power", true);
         closeBtn.onClick = [this] { if (onClose) onClose(); };
         addAndMakeVisible (closeBtn);
         addAndMakeVisible (onBtn);

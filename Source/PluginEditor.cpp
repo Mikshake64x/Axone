@@ -624,6 +624,14 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
     applyGraphics();
     selectSource (3);
     startTimerHz (30);
+    // 1.1.66 : voile des sections eteintes : au-dessus des commandes, sous les fenetres qui les couvrent
+    for (auto* b : { &osc[0].on, &osc[1].on, &filt[0].on, &filt[1].on, &subOn, &noiseOn, &uniOn, &glideOn, &lfoOnBtn })
+        b->getProperties().set ("power", true);
+    dimmer.onPaint = [this] (juce::Graphics& g) { paintDimmed (g); };
+    dimmer.getProperties().set ("axFixed", true);
+    addAndMakeVisible (dimmer);
+    for (juce::Component* c : std::initializer_list<juce::Component*> { fxWin.get(), patch.get(), studio.get(), browser.get(), &options, splash.get() })
+        if (c != nullptr) c->toFront (false);
 
     // 1.1.48 : plus d'ecran de chargement a l'ouverture (logo + barre, 1.1.32) : Axone s'ouvre
     // tout de suite. AXONE_SPLASH=1 le remet (comparaisons). Le changement de taille garde
@@ -1436,6 +1444,53 @@ void AxonePanel::paint (juce::Graphics& g)
     g.drawText ("VOIX " + juce::String (proc.engine.activeVoices.load()) + " / 8", tempo->getRight() + 8, 20, 110, 40, juce::Justification::centredLeft);
 }
 
+namespace
+{
+    const char* const kPowerIds[] { "o1_on", "o2_on", "f_on", "f2_on", "s_on", "n_on", "u_on", "g_on" };
+}
+
+void AxonePanel::updateDimmer()
+{
+    juce::int64 sig = Soft::dark ? 1 : 2;
+    for (auto* id : kPowerIds) sig = sig * 2 + (proc.apvts.getRawParameterValue (id)->load() > 0.5f ? 1 : 0);
+    sig = sig * 5 + Soft::knobStyle;
+    sig = sig * 31 + (int) proc.apvts.getRawParameterValue ("f_type")->load();
+    sig = sig * 31 + (int) proc.apvts.getRawParameterValue ("f2_type")->load();
+    if (dimmer.getBounds() != getLocalBounds()) dimmer.setBounds (getLocalBounds());
+    if (sig != dimSig) { dimSig = sig; dimmer.repaint(); }
+}
+
+void AxonePanel::paintDimmed (juce::Graphics& g)
+{
+    const auto fIn = filterPanel.reduced (16);
+    const int half = fIn.getWidth() / 2;
+    const juce::Rectangle<int> zones[] {
+        oscPanel[0], oscPanel[1],
+        filterPanel.withRight (fIn.getX() + half - 2), filterPanel.withLeft (fIn.getX() + half + 2),
+        subPanel, noisePanel, uniPanel,
+        outPanel.withWidth (166).withBottom (polyModeBtn.getY() - 4) };   // Glide : son titre et son temps (pas POLY / MONO)
+    const juce::Button* switches[] { &osc[0].on, &osc[1].on, &filt[0].on, &filt[1].on, &subOn, &noiseOn, &uniOn, &glideOn };
+    for (int i = 0; i < 8; ++i)
+    {
+        if (proc.apvts.getRawParameterValue (kPowerIds[i])->load() > 0.5f) continue;
+        const auto zone = zones[i].translated (kOx, 0).toFloat().reduced (2.0f);
+        juce::Path veil;
+        veil.setUsingNonZeroWinding (false);   // les formes ajoutees ensuite sont des trous
+        veil.addRoundedRectangle (zone, 20.0f);
+        veil.addRoundedRectangle (switches[i]->getBounds().toFloat().reduced (2.0f), 11.0f);
+        if (i == 3) veil.addRoundedRectangle (route.getBounds().toFloat(), 10.0f);   // le routage sert aux deux filtres
+        if (Soft::knobStyle >= 1)   // knobs realistes : ils restent en couleur
+            forEachKnob ([&] (ModKnob* k)
+            {
+                if (k->isFader() || ! k->isVisible() || k->getParentComponent() != this) return;
+                const auto r = k->slider.getBounds().toFloat() + k->getPosition().toFloat();
+                if (zone.contains (r.getCentre())) veil.addEllipse (r.expanded (1.0f));
+            });
+        g.setColour (Soft::bg.withAlpha (0.64f));
+        g.fillPath (veil);
+    }
+}
+
 void AxonePanel::paintOverChildren (juce::Graphics& g)
 {
     if (learnMode)
@@ -1476,6 +1531,7 @@ static void releaseKeyboardGrab (juce::Component& c)
 void AxonePanel::timerCallback()
 {
     ++tick;
+    updateDimmer();
     if (auto* top = getTopLevelComponent()) releaseKeyboardGrab (*top);
     if (! auditRendererDone)
     {
