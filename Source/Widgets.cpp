@@ -48,21 +48,18 @@ void ModChip::paint (juce::Graphics& g)
     const bool bip = sl.bip.load();
     auto r = getLocalBounds().toFloat().reduced (0.5f);
     const auto col = Soft::source (src);
-    g.setColour (Soft::insetBg);
-    g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
-    g.setColour (col.withAlpha (Soft::dark ? 0.22f : 0.16f));
-    g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
-    g.setColour (col.withAlpha (0.85f));
-    g.drawRoundedRectangle (r, r.getHeight() * 0.5f, 1.0f);
-    // niveau : petite barre en bas
-    g.fillRoundedRectangle (r.getX() + 6.0f, r.getBottom() - 3.0f, (r.getWidth() - 12.0f) * std::abs (a), 2.0f, 1.0f);
+    // 1.1.75 : pastille pleine de la couleur de la source, code en 12,5 px, niveau en bas
+    const float rad = r.getHeight() * 0.5f;
+    g.setColour (col);
+    g.fillRoundedRectangle (r, rad);
+    g.setColour (juce::Colours::black.withAlpha (0.28f));
+    g.fillRoundedRectangle (r.getX() + 5.0f, r.getBottom() - 3.5f, r.getWidth() - 10.0f, 2.0f, 1.0f);
+    g.setColour (juce::Colours::white.withAlpha (0.95f));
+    g.fillRoundedRectangle (r.getX() + 5.0f, r.getBottom() - 3.5f, (r.getWidth() - 10.0f) * std::abs (a), 2.0f, 1.0f);
+    g.setColour (Soft::dark ? juce::Colour (0xff15172e) : juce::Colours::white);
+    g.setFont (Soft::font (12.5f, true));
+    g.drawText (Soft::sourceCode (src), getLocalBounds().withTrimmedBottom (3), juce::Justification::centred, false);
     juce::ignoreUnused (bip);
-    // toujours le code court : E1..E3, L1..L3, M1..M10 (1.1.25 : pas de nom long sous les molettes)
-    const juce::String name = Soft::sourceCode (src);
-    const auto f = Soft::font (getHeight() < 18 ? 10.0f : 11.5f, true);   // 1.1.62 : pastilles de 14 px
-    g.setColour (Soft::ink);
-    g.setFont (f);
-    g.drawText (name, getLocalBounds().reduced (4, 0).withTrimmedBottom (getHeight() < 18 ? 2 : 0), juce::Justification::centred, false);   // au-dessus de la barre
 }
 
 void ModChip::mouseDown (const juce::MouseEvent& e)

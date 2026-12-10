@@ -516,11 +516,6 @@ void GpuWaveView::paint (juce::Graphics& g)
         g.setColour (theme.accent.withAlpha (0.10f));
         g.fillRoundedRectangle (r.reduced (2.0f), rad);
     }
-    if (shownMorph >= 0)
-    {
-        g.setFont (Soft::mono (12.0f));
-        Soft::plateText (g, "morph " + juce::String (shownMorph) + " %", getLocalBounds().reduced (10, 8), juce::Justification::topRight, theme.coral);
-    }
     if (veil > 0.001f && veilImage.isValid()) { g.setOpacity (veil); g.drawImage (veilImage, getLocalBounds().toFloat()); g.setOpacity (1.0f); }
     paintGlFailure (g);
 }

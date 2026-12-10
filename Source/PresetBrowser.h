@@ -158,7 +158,7 @@ public:
     {
         static const std::map<juce::String, juce::uint32> m {
             { "Bass", 0xffd6456a }, { "Pluck", 0xffc27a00 }, { "Pad", 0xff4f46e5 }, { "Synth", 0xff0e8c83 }, { "Lead", 0xffa23bc9 },
-            { "Drone", 0xff1c7ed6 }, { "Keys", 0xff2f9e44 }, { "FX", 0xff6e7480 }, { "Arp", 0xffe8590c }, { "Hub", 0xff8fa61f } };
+            { "Drone", 0xff1c7ed6 }, { "Keys", 0xff2f9e44 }, { "FX", 0xff6e7480 }, { "Arp", 0xffe8590c }, { "Hub", 0xff8fa61f }, { "Init", 0xff7c8799 } };
         auto it = m.find (c);
         return it != m.end() ? juce::Colour (it->second) : Soft::muted;
     }
@@ -186,6 +186,11 @@ public:
         sendBtn.setColour (juce::TextButton::textColourOffId, Soft::accentDk);
         sendBtn.onClick = [this] { if (onSend) onSend (&sendBtn); };
         importBtn.onClick = [this] { importPresets(); };
+        {   // 1.1.75 : Sauvegarder en rouge, les autres comme l'en-tete
+            saveBtn.getProperties().set ("hdr", 2);
+            for (auto* b : { &importBtn, &sendBtn, &folderBtn, &closeBtn, &delBtn }) b->getProperties().set ("hdr", 1);
+            delBtn.getProperties().set ("hdrInk", (juce::int64) Soft::saveRed().getARGB());
+        }
         search.setTextToShowWhenEmpty (U8 ("Chercher un son\xe2\x80\xa6 (nom, th\xc3\xa8me ou auteur)"), Soft::muted);
         search.setFont (Soft::font (16.0f));
         search.setIndents (34, 0);
@@ -685,6 +690,34 @@ private:
         SectionButton (const juce::String& text, const juce::String& f) : juce::TextButton (text), filter (f) { setClickingTogglesState (false); }
         juce::String filter;
         std::function<void()> onRightClick;
+        // 1.1.75 : chaque section porte sa couleur : barre + teinte, la choisie en couleur pleine
+        void paintButton (juce::Graphics& g, bool over, bool down) override
+        {
+            auto r = getLocalBounds().toFloat().reduced (3.0f);
+            const float rad = juce::jmin (12.0f, r.getHeight() * 0.5f);
+            const auto col = filter.isEmpty() ? Soft::accent
+                           : AxoneProcessor::isUserSection (filter) ? Soft::accentDk : PresetBrowser::categoryColour (filter);
+            const bool on = getToggleState();
+            if (on)
+            {
+                juce::Path p; p.addRoundedRectangle (r, rad);
+                FastShadow::draw (g, juce::DropShadow (col.withAlpha (0.45f), 8, { 0, 2 }), p);
+                g.setGradientFill (juce::ColourGradient (col.brighter (0.10f), r.getX(), r.getY(), col.darker (0.22f), r.getX(), r.getBottom(), false));
+                g.fillPath (p);
+                g.setColour (juce::Colours::white);
+            }
+            else
+            {
+                getLookAndFeel().drawButtonBackground (g, *this, {}, over, down);
+                g.setColour (col.withAlpha (Soft::dark ? 0.16f : 0.10f));
+                g.fillRoundedRectangle (r, rad);
+                g.setColour (col);
+                g.fillRoundedRectangle (r.getX() + 7.0f, r.getY() + 8.0f, 4.0f, r.getHeight() - 16.0f, 2.0f);
+                g.setColour (Soft::ink);
+            }
+            g.setFont (Soft::font (14.0f, true));
+            g.drawText (getButtonText(), r.toNearestInt(), juce::Justification::centred, false);
+        }
         void mouseDown (const juce::MouseEvent& e) override
         {
             if (e.mods.isPopupMenu()) { if (onRightClick) onRightClick(); return; }

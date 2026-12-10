@@ -60,7 +60,7 @@ public:
     int preferredWidth() const  { return juce::jmax (66, knob + 10); }
     // 1.1.62 : pastilles sur deux lignes (codes seuls) : 16 px de plus vers le bas ; cette zone ne
     // prend la souris que sur les pastilles (hitTest), les commandes du dessous restent cliquables
-    static constexpr int kChipH = 14, kChipGap = 1, kChipY = 37;
+    static constexpr int kChipH = 16, kChipGap = 1, kChipY = 37;   // 1.1.75 : 14 -> 16 px
     int preferredHeight() const { return fader ? 30 : knob + kChipY + 2 * kChipH + kChipGap + 2; }
     int layoutHeight() const    { return fader ? 30 : knob + 58; }   // hauteur visible sans 2e ligne (centrage)
     bool hitTest (int x, int y) override;

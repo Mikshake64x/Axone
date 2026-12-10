@@ -46,6 +46,9 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
     catBtn.setTooltip (U8 ("Th\xc3\xa8me parcouru par les fl\xc3\xa8" "ches"));
     nameBtn.setTooltip (U8 ("Ouvrir le navigateur de pr\xc3\xa9r\xc3\xa9glages"));
     for (auto* b : { &prevBtn, &nextBtn, &catBtn, &nameBtn, &saveBtn }) addAndMakeVisible (b);
+    for (auto* b : std::initializer_list<juce::Button*> { &prevBtn, &nextBtn, &catBtn, &nameBtn, &undoBtn, &redoBtn, &patchBtn, &studioBtn, &audioBtn })
+        b->getProperties().set ("hdr", 1);   // 1.1.75 : en-tete en couleur
+    saveBtn.getProperties().set ("hdr", 2);  // Enregistrer en rouge
     // 1.1.55 : plus de bouton "i" dans l'en-tete (la fiche du son est dans le gestionnaire de presets)
     // etoiles : seulement dans le gestionnaire de presets (plus dans l'en-tete, 1.1.25)
     patchBtn.setClickingTogglesState (false);
@@ -2026,6 +2029,8 @@ void AxonePanel::updatePresetLabels()
     if (stars != nullptr) stars->repaint();
     catBtn.setButtonText (proc.presetFilter.isEmpty() ? juce::String ("Tous") + U8 (" \xe2\x96\xbe") : proc.presetFilter + U8 (" \xe2\x96\xbe"));
     catBtn.setColour (juce::TextButton::textColourOffId, proc.presetFilter.isEmpty() ? Soft::ink : PresetBrowser::categoryColour (proc.presetFilter));
+    if (proc.presetFilter.isEmpty()) catBtn.getProperties().remove ("hdrInk");
+    else catBtn.getProperties().set ("hdrInk", (juce::int64) PresetBrowser::categoryColour (proc.presetFilter).getARGB());
 }
 
 void AxonePanel::testMouse (juce::Component& c, juce::Point<float> local, int clicks, float dragDx)

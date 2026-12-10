@@ -497,6 +497,51 @@ namespace Soft
         juce::Image cache, oldCache;
         float mix = 1.0f;
     };
+
+    // 1.1.75 : boutons de l'en-tete. role 1 : bouton (texte et contour violets), 2 : Enregistrer (rouge plein)
+    inline juce::Colour saveRed() { return juce::Colour (dark ? 0xffe5484d : 0xffd93a40); }
+    inline juce::Colour hdrInk (const juce::Component& b, int role)
+    {
+        if (! b.isEnabled()) return muted.withAlpha (0.45f);
+        if (role == 2) return juce::Colours::white;
+        const juce::var keep = b.getProperties()["hdrInk"];   // couleur imposee (theme filtre, Supprimer)
+        if (! keep.isVoid()) return juce::Colour ((juce::uint32) (juce::int64) keep);
+        return dark ? accentDk : accent;
+    }
+    inline void hdrBackground (juce::Graphics& g, const juce::Button& b, juce::Rectangle<float> r, float rad, int role, bool over, bool down)
+    {
+        juce::Path p; p.addRoundedRectangle (r, rad);
+        if (role == 2)
+        {
+            const auto c = saveRed(), top = c.brighter (0.12f), bot = c.darker (0.18f);
+            FastShadow::draw (g, juce::DropShadow (top.withAlpha (dark ? 0.45f : 0.35f), 8, { 0, 2 }), p);
+            const auto rr = down ? r.translated (0.0f, 1.0f) : r;
+            g.setGradientFill (juce::ColourGradient (over ? top.brighter (0.10f) : top, rr.getX(), rr.getY(), over ? bot.brighter (0.10f) : bot, rr.getX(), rr.getBottom(), false));
+            g.fillRoundedRectangle (rr, rad);
+            g.setColour (juce::Colours::white.withAlpha (0.16f));
+            g.drawRoundedRectangle (rr.reduced (0.75f), rad - 0.75f, 1.0f);
+            return;
+        }
+        if (b.getToggleState() || down) inset (g, r, rad, 3);
+        else
+        {
+            FastShadow::draw (g, juce::DropShadow (shadow, 7, { 3, 3 }), p);
+            FastShadow::draw (g, juce::DropShadow (light, 7, { -3, -3 }), p);
+            g.setColour (over ? bg.brighter (0.03f) : bg);
+            g.fillPath (p);
+        }
+        g.setColour (accent.withAlpha (dark ? 0.40f : 0.30f));
+        g.drawRoundedRectangle (r.reduced (0.75f), rad - 0.75f, 1.0f);
+    }
+    // majuscules avec accents (toUpperCase laisse les lettres accentuees en minuscule)
+    inline juce::String upper (const juce::String& s)
+    {
+        return s.toUpperCase().replace (juce::CharPointer_UTF8 ("\xc3\xa9"), juce::CharPointer_UTF8 ("\xc3\x89"))
+                              .replace (juce::CharPointer_UTF8 ("\xc3\xa8"), juce::CharPointer_UTF8 ("\xc3\x88"))
+                              .replace (juce::CharPointer_UTF8 ("\xc3\xaa"), juce::CharPointer_UTF8 ("\xc3\x8a"))
+                              .replace (juce::CharPointer_UTF8 ("\xc3\xa0"), juce::CharPointer_UTF8 ("\xc3\x80"))
+                              .replace (juce::CharPointer_UTF8 ("\xc3\xa7"), juce::CharPointer_UTF8 ("\xc3\x87"));
+    }
 }
 
 class SoftLook : public juce::LookAndFeel_V4
@@ -571,6 +616,13 @@ public:
     void drawButtonText (juce::Graphics& g, juce::TextButton& b, bool over, bool down) override
     {
         if (b.getProperties().contains ("foot")) return;
+        if (b.getProperties().contains ("hdr"))
+        {
+            g.setColour (Soft::hdrInk (b, (int) b.getProperties()["hdr"]));
+            g.setFont (getTextButtonFont (b, b.getHeight()));
+            g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (6, 2).translated (0, down ? 1 : 0), juce::Justification::centred, 1, 0.8f);
+            return;
+        }
         if (! b.getProperties().contains ("power")) { juce::LookAndFeel_V4::drawButtonText (g, b, over, down); return; }
         const bool on = b.getToggleState();
         g.setColour (on ? (Soft::dark ? juce::Colour (0xff15172e) : juce::Colours::white)
@@ -594,6 +646,11 @@ public:
             const auto in = e.reduced (d * 0.16f);
             g.setGradientFill (juce::ColourGradient (juce::Colour (0xff878d9a), in.getX(), in.getY(), juce::Colour (0xffe4e8ee), in.getRight(), in.getBottom(), false));
             g.fillEllipse (in);
+            return;
+        }
+        if (b.getProperties().contains ("hdr"))
+        {
+            Soft::hdrBackground (g, b, r, rad, (int) b.getProperties()["hdr"], over, down);
             return;
         }
         if (b.getProperties().contains ("power"))
@@ -662,7 +719,7 @@ public:
     {
         g.setColour (Soft::muted);
         g.setFont (Soft::font (12.0f, true).withExtraKerningFactor (0.06f));
-        g.drawFittedText (text.toUpperCase(), area.withTrimmedLeft (20).withTrimmedRight (10), juce::Justification::bottomLeft, 1, 0.8f);
+        g.drawFittedText (Soft::upper (text), area.withTrimmedLeft (20).withTrimmedRight (10), juce::Justification::bottomLeft, 1, 0.8f);
     }
     void getIdealPopupMenuItemSize (const juce::String& text, bool isSeparator, int, int& w, int& h) override
     {
@@ -674,7 +731,29 @@ public:
                             bool isTicked, bool hasSubMenu, const juce::String& text, const juce::String& shortcutKeyText,
                             const juce::Drawable* icon, const juce::Colour* textColour) override
     {
-        juce::ignoreUnused (shortcutKeyText, icon, textColour);
+        juce::ignoreUnused (shortcutKeyText, icon);
+        if (textColour != nullptr && ! isSeparator)   // 1.1.75 : effets en couleur
+        {
+            const auto col = *textColour;
+            auto r = area.toFloat().reduced (10.0f, 2.0f);
+            if (isHighlighted && isActive)
+            {
+                g.setColour (col.withAlpha (Soft::dark ? 0.26f : 0.16f));
+                g.fillRoundedRectangle (r, 10.0f);
+                g.setColour (col.withAlpha (0.8f));
+                g.drawRoundedRectangle (r.reduced (0.6f), 9.4f, 1.2f);
+            }
+            // petite pedale : boitier arrondi, degrade, bouton blanc
+            auto sw = juce::Rectangle<float> (r.getX() + 8.0f, r.getCentreY() - 8.0f, 14.0f, 16.0f);
+            g.setGradientFill (juce::ColourGradient (col.brighter (0.15f), sw.getX(), sw.getY(), col.darker (0.25f), sw.getX(), sw.getBottom(), false));
+            g.fillRoundedRectangle (sw, 3.5f);
+            g.setColour (juce::Colours::white.withAlpha (0.9f));
+            g.fillEllipse (sw.getCentreX() - 2.5f, sw.getBottom() - 7.0f, 5.0f, 5.0f);
+            g.setColour (isHighlighted ? (Soft::dark ? col.brighter (0.25f) : col.darker (0.2f)) : (Soft::dark ? col.brighter (0.1f) : col.darker (0.1f)));
+            g.setFont (Soft::font (15.0f, true));
+            g.drawFittedText (text, r.withTrimmedLeft (32.0f).withTrimmedRight (8.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
+            return;
+        }
         if (isSeparator)
         {
             g.setColour (Soft::track);

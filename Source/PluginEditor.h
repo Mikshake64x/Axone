@@ -200,7 +200,7 @@ private:
             const float r = 7.0f, s = redo ? -1.0f : 1.0f;
             juce::Path arc;
             arc.addCentredArc (c.x, c.y + 1.5f, r, r, 0.0f, s * 2.1f, s * -1.35f, true);
-            const juce::Colour col = isEnabled() ? Soft::ink : Soft::muted.withAlpha (0.45f);
+            const juce::Colour col = Soft::hdrInk (*this, 1);   // 1.1.75 : violet de l'en-tete
             g.setColour (col);
             g.strokePath (arc, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
             const float a = s * -1.35f;
