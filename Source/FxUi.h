@@ -1195,21 +1195,15 @@ public:
         const float k = (float) getWidth() / 960.0f;
         auto R = [k] (float x, float y, float w, float h) { return juce::Rectangle<float> (x * k, y * k, w * k, h * k); };
         const auto body = getLocalBounds().toFloat().reduced (4.0f);
-        Pedal::body (g, body, t, style, (style == 0 ? 34.0f : 46.0f) * k, k);
+        Pedal::body (g, body, t, style, (style == 0 ? 30.0f : 40.0f) * k, k);
         if (style == 0)
         {
-            for (float x : { 24.0f, 936.0f })
-                for (float y : { 24.0f, 648.0f })
-                    Pedal::screw (g, { x * k, y * k }, 15.0f * k);
-            Pedal::plate (g, R (42.0f, 30.0f, 290.0f, 52.0f), title(), t, 0, 25.0f);
-            Pedal::tag (g, R (752.0f, 45.0f, 78.0f, 24.0f), Pedal::skin (t).tag);
+            for (float x : { 16.0f, 944.0f })
+                for (float y : { 16.0f, 454.0f })
+                    Pedal::screw (g, { x * k, y * k }, 13.0f * k);
+            Pedal::plate (g, R (32.0f, 16.0f, 268.0f, 50.0f), title(), t, 0, 25.0f);
         }
-        else
-        {
-            Pedal::plate (g, R (40.0f, 28.0f, 270.0f, 62.0f), title(), t, 1, 28.0f);
-            static const char* names[] { "EQ", "CHORUS", "DELAY", "REVERB", "DISTORTION", "COMPRESSOR" };
-            Pedal::tag (g, R (326.0f, 46.0f, 124.0f, 26.0f), t < Fx::kFirstMore ? juce::String (names[t]) : juce::String (Fx::moreDef (t).shortName));
-        }
+        else Pedal::plate (g, R (32.0f, 14.0f, 268.0f, 54.0f), title(), t, 1, 27.0f);
         for (auto& wl : wells) Pedal::well (g, wl.r.toFloat(), wl.radius);
         for (auto& l : labels)
         {
@@ -1220,21 +1214,17 @@ public:
         Pedal::led (g, ledPos, 14.0f * k, style == 0 ? juce::Colour (Pedal::skin (t).bright) : juce::Colours::white, onBtn.getToggleState());
     }
 
+    // 1.1.71 : la pedale ne couvre plus que les oscillateurs et les filtres : les ENV et les LFO
+    // restent visibles dessous, on les glisse sur ses knobs. Maquette de 960 x 470.
+    // Haut : nom, diode, modes. Milieu : graphe et knobs principaux. Bas : petits knobs, footswitch.
     void resized() override
     {
         wells.clear(); labels.clear();
-        const float k = (float) getWidth() / 960.0f;   // les maquettes font 960 x 672
+        const float k = (float) getWidth() / 960.0f;
         auto R = [k] (float x, float y, float w, float h) { return juce::Rectangle<float> (x * k, y * k, w * k, h * k).toNearestInt(); };
-        closeBtn.setBounds (style == 0 ? R (868.0f, 36.0f, 36.0f, 36.0f) : R (878.0f, 40.0f, 36.0f, 36.0f));
+        closeBtn.setBounds (R (894.0f, 23.0f, 36.0f, 36.0f));
         if (fxId < 0 || graph == nullptr) return;
         const int t = type();
-        auto place = [this, k] (int i, float cx, float y)
-        {
-            if (i < 0 || i >= (int) knobs.size()) return;
-            auto* kn = knobs[(size_t) i];
-            const int w = juce::jmax (kn->knobSize() + 14, 84);
-            kn->setBounds (juce::roundToInt (cx * k) - w / 2, juce::roundToInt (y * k), w, kn->preferredHeight());
-        };
         // knob centre dans un cadre (hauteur utile : le knob, son nom et sa valeur)
         auto centreIn = [this, k] (int i, float cx, float top, float height)
         {
@@ -1244,157 +1234,119 @@ public:
             const int y = juce::roundToInt ((top + height * 0.5f) * k - (float) (kn->knobSize() + 40) * 0.5f) - 1;
             kn->setBounds (juce::roundToInt (cx * k) - w / 2, y, w, kn->preferredHeight());
         };
+        // le Delay a deux jeux de knobs de temps (notes ou ms) : memes places
         auto centreT = [&centreIn, t] (int i, float cx, float top, float height)
         {
             centreIn (i, cx, top, height);
             if (t == Fx::DELAY && i < 2) centreIn (i + 2, cx, top, height);
         };
         auto well = [this, &R] (float x, float y, float w, float h, float radius) { wells.push_back ({ R (x, y, w, h), radius }); };
-        auto label = [this, &R] (const juce::String& s, float x, float y, float w, float h, float size = 11.0f, juce::Colour col = {}) { labels.push_back ({ s, R (x, y, w, h), size, col }); };
-        auto foot = [this, &R, k] (float x, float y, float d, float lx, float ly) { onBtn.setBounds (R (x, y, d, d)); ledPos = { lx * k, ly * k }; };
-        for (auto* s : segs) s->vertical = false;
+        auto label = [this, &R] (const juce::String& text, float x, float y, float w, float h, float size = 11.0f, juce::Colour col = {}) { labels.push_back ({ text, R (x, y, w, h), size, col }); };
+        auto frame = [this, k] (juce::Rectangle<int> r) { wells.push_back ({ r.expanded (juce::roundToInt (6.0f * k)), 20.0f }); };
+        for (auto* sg : segs) sg->vertical = false;
         if (tailView != nullptr) tailView->setVisible (false);
+        ledPos = { 326.0f * k, 41.0f * k };
 
         if (t == Fx::EQ)
         {
-            graph->setBounds (R (36.0f, 102.0f, 888.0f, 214.0f));
+            graph->setBounds (R (36.0f, 84.0f, 888.0f, 154.0f));
             static const char* band[] { "1 \xc2\xb7 GRAVE", "2 \xc2\xb7 M\xc3\x89" "DIUM", "3 \xc2\xb7 AIGU" };
             for (int b = 0; b < 3; ++b)
             {
-                const float x = 36.0f + (float) b * 254.0f;
-                well (x, 330.0f, 244.0f, 232.0f, 28.0f);
-                label (juce::String::fromUTF8 (band[b]), x, 337.0f, 244.0f, 20.0f, 13.0f, EqGraph::bandColour (b));
-                if (b != 1) segs[(size_t) (b == 0 ? 0 : 1)]->setBounds (R (x + 5.0f, 359.0f, 234.0f, 40.0f));
-                else label ("CLOCHE", x, 369.0f, 244.0f, 20.0f);
-                centreIn (3 * b + 1, x + 122.0f, 400.0f, 160.0f);
-                place (3 * b, x + 40.0f, 466.0f);
-                place (3 * b + 2, x + 204.0f, 466.0f);
+                const float x = 30.0f + (float) b * 236.0f;
+                well (x, 252.0f, 226.0f, 204.0f, 22.0f);
+                label (juce::String::fromUTF8 (band[b]), x, 258.0f, 226.0f, 18.0f, 13.0f, EqGraph::bandColour (b));
+                if (b != 1) segs[(size_t) (b == 0 ? 0 : 1)]->setBounds (R (x + 5.0f, 277.0f, 216.0f, 36.0f));
+                else label ("CLOCHE", x, 286.0f, 226.0f, 18.0f);
+                centreIn (3 * b + 1, x + 113.0f, 316.0f, 138.0f);
+                centreIn (3 * b, x + 36.0f, 340.0f, 112.0f);
+                centreIn (3 * b + 2, x + 190.0f, 340.0f, 112.0f);
             }
-            well (798.0f, 330.0f, 126.0f, 232.0f, 28.0f);
-            centreIn (9, 861.0f, 330.0f, 232.0f);
-            if (style == 0) foot (820.0f, 570.0f, 90.0f, 770.0f, 615.0f);
-            else            foot (434.0f, 574.0f, 90.0f, 398.0f, 620.0f);
+            well (738.0f, 252.0f, 94.0f, 204.0f, 22.0f);
+            centreIn (9, 785.0f, 252.0f, 204.0f);
+            onBtn.setBounds (R (842.0f, 308.0f, 92.0f, 92.0f));
+            ledPos = { 326.0f * k, 41.0f * k };
+            frame (graph->getBounds());
         }
-        else if (t == Fx::GEQ)
+        else
         {
-            well (36.0f, 102.0f, 888.0f, 56.0f, 22.0f);
-            segs[0]->setBounds (R (44.0f, 106.0f, 872.0f, 48.0f));
-            graph->setBounds (R (36.0f, 172.0f, 888.0f, 358.0f));
-            wells.push_back ({ graph->getBounds().expanded (juce::roundToInt (7.0f * k)), 22.0f });
-            well (36.0f, 544.0f, 200.0f, 116.0f, 22.0f);
-            centreIn (0, 136.0f, 544.0f, 116.0f);
-            foot (430.0f, 552.0f, 100.0f, 398.0f, 602.0f);
-        }
-        else if (style == 0)   // ---- A
-        {
-            well (36.0f, 102.0f, 888.0f, 56.0f, 22.0f);
-            segs[0]->setBounds (R (44.0f, 106.0f, 872.0f, 48.0f));
-            const bool side = t == Fx::DISTORTION || t == Fx::DELAY || t == Fx::COMP;
-            const float sw = 888.0f - (side ? 184.0f : 0.0f) - (t == Fx::COMP ? 144.0f : 0.0f);
-            if (tailView != nullptr)
+            well (350.0f, 14.0f, 532.0f, 54.0f, 20.0f);
+            segs[0]->setBounds (R (354.0f, 17.0f, 524.0f, 48.0f));
+            onBtn.setBounds (R (842.0f, 338.0f, 94.0f, 94.0f));
+            if (t == Fx::GEQ)
             {
-                graph->setBounds (R (36.0f, 172.0f, sw, 104.0f));
-                tailView->setBounds (R (36.0f, 278.0f, sw, 66.0f));
-                tailView->setVisible (true);
+                graph->setBounds (R (36.0f, 84.0f, 888.0f, 254.0f));
+                frame (graph->getBounds());
+                well (30.0f, 352.0f, 220.0f, 104.0f, 22.0f);
+                centreIn (0, 140.0f, 352.0f, 104.0f);
+                onBtn.setBounds (R (842.0f, 356.0f, 94.0f, 94.0f));
             }
-            else graph->setBounds (R (36.0f, 172.0f, sw, 172.0f));
-            if (t == Fx::COMP && meter != nullptr)
+            else if (! smallKnobs.empty())
             {
-                well (36.0f + sw + 14.0f, 172.0f, 130.0f, 172.0f, 22.0f);
-                meter->setBounds (R (36.0f + sw + 18.0f, 175.0f, 122.0f, 166.0f));
-            }
-            if (side)
-            {
-                well (754.0f, 172.0f, 170.0f, 172.0f, 22.0f);
-                if (t == Fx::DISTORTION)
+                // milieu : graphe a gauche, knobs principaux a droite
+                const int n = (int) mainKnobs.size();
+                const float knobsW = t == Fx::COMP ? 466.0f : n >= 4 ? 520.0f : 440.0f;
+                const float meterW = t == Fx::COMP && meter != nullptr ? 124.0f : 0.0f;
+                const float gw = 900.0f - knobsW - 22.0f - meterW;
+                if (tailView != nullptr)
                 {
-                    label (U8 ("SUR\xc3\x89" "CHANT."), 754.0f, 177.0f, 170.0f, 18.0f);
-                    segs[1]->vertical = true;
-                    segs[1]->setBounds (R (764.0f, 200.0f, 150.0f, 134.0f));
-                }
-                else if (t == Fx::DELAY)
-                {
-                    label ("TEMPO", 754.0f, 179.0f, 170.0f, 18.0f);
-                    btns[0]->setBounds (R (764.0f, 204.0f, 150.0f, 58.0f));
-                    btns[1]->setBounds (R (764.0f, 270.0f, 150.0f, 58.0f));
+                    graph->setBounds (R (36.0f, 86.0f, gw, 124.0f));
+                    tailView->setBounds (R (36.0f, 213.0f, gw, 81.0f));
+                    tailView->setVisible (true);
+                    frame (graph->getBounds().getUnion (tailView->getBounds()));
                 }
                 else
                 {
-                    label (U8 ("CARACT\xc3\x88RE"), 754.0f, 176.0f, 170.0f, 16.0f);
-                    segs[1]->vertical = true;
-                    segs[1]->setBounds (R (762.0f, 195.0f, 154.0f, 106.0f));
-                    for (int i = 0; i < 3; ++i) btns[(size_t) i]->setBounds (R (760.0f + (float) i * 53.0f, 306.0f, 52.0f, 34.0f));
+                    graph->setBounds (R (36.0f, 86.0f, gw, 208.0f));
+                    frame (graph->getBounds());
                 }
-            }
-            const bool small = ! smallKnobs.empty();
-            const float span = small ? 888.0f : 755.0f;
-            well (36.0f, 354.0f, span, small ? 180.0f : 294.0f, 24.0f);
-            for (size_t i = 0; i < mainKnobs.size(); ++i)
-                centreT (mainKnobs[i], 36.0f + span * ((float) i + 0.5f) / (float) mainKnobs.size(), 354.0f, small ? 180.0f : 294.0f);
-            if (small)
-            {
-                well (36.0f, 540.0f, 755.0f, 120.0f, 22.0f);
-                for (size_t i = 0; i < smallKnobs.size(); ++i)
-                    centreIn (smallKnobs[i], 36.0f + 755.0f * ((float) i + 0.5f) / (float) smallKnobs.size(), 540.0f, 120.0f);
-            }
-            foot (818.0f, 546.0f, 100.0f, 362.0f, 56.0f);
-        }
-        else   // ---- B
-        {
-            well (30.0f, 110.0f, 900.0f, 422.0f, 34.0f);
-            segs[0]->setBounds (R (46.0f, 124.0f, 868.0f, 48.0f));
-            {
-                std::vector<int> row;
-                for (auto& o : otherKnobs) row.push_back (o.first);
-                if (bigKnob >= 0) row.insert (row.begin() + (int) row.size() / 2, bigKnob);
-                auto widthOf = [this] (int i) { return (float) (knobSizeFor (i) + 14); };
-                float used = 0.0f;
-                for (int i : row) used += widthOf (i) / k;
-                const float gap = (900.0f - used) / (float) (row.size() + 1);
-                float x = 30.0f;
-                for (int i : row)
+                if (meterW > 0.0f)
                 {
-                    const float w = widthOf (i) / k;
-                    centreT (i, x + gap + w * 0.5f, 174.0f, 248.0f);
-                    x += gap + w;
+                    well (36.0f + gw + 14.0f, 80.0f, 116.0f, 220.0f, 20.0f);
+                    meter->setBounds (R (36.0f + gw + 18.0f, 85.0f, 108.0f, 210.0f));
+                }
+                const float kx = 930.0f - knobsW;
+                well (kx, 80.0f, knobsW, 220.0f, 22.0f);
+                for (int i = 0; i < n; ++i)
+                    centreT (mainKnobs[(size_t) i], kx + knobsW * ((float) i + 0.5f) / (float) n, 80.0f, 220.0f);
+                // bas : petits knobs, puis les boutons propres a l'effet
+                const float extra = t == Fx::DELAY ? 138.0f : t == Fx::COMP ? 208.0f : 0.0f;
+                const float sw = 802.0f - extra;
+                well (30.0f, 314.0f, sw, 142.0f, 22.0f);
+                for (size_t i = 0; i < smallKnobs.size(); ++i)
+                    centreIn (smallKnobs[i], 30.0f + sw * ((float) i + 0.5f) / (float) smallKnobs.size(), 314.0f, 142.0f);
+                const float x = 30.0f + sw + 10.0f;
+                if (t == Fx::DELAY)
+                {
+                    btns[0]->setBounds (R (x, 322.0f, 124.0f, 58.0f));
+                    btns[1]->setBounds (R (x, 390.0f, 124.0f, 58.0f));
+                }
+                else if (t == Fx::COMP)
+                {
+                    segs[1]->vertical = true;
+                    segs[1]->setBounds (R (x, 322.0f, 122.0f, 128.0f));
+                    for (int i = 0; i < 3; ++i) btns[(size_t) i]->setBounds (R (x + 128.0f, 320.0f + (float) i * 45.0f, 68.0f, 40.0f));
                 }
             }
-            const float sw = t == Fx::COMP ? 690.0f : 840.0f;
-            graph->setBounds (R (60.0f, 422.0f, sw, 98.0f));
-            if (t == Fx::COMP && meter != nullptr) meter->setBounds (R (760.0f, 414.0f, 140.0f, 112.0f));
-            const bool small = ! smallKnobs.empty();
-            if (small)
+            else
             {
-                well (30.0f, 540.0f, 760.0f, 122.0f, 26.0f);
-                for (size_t i = 0; i < smallKnobs.size(); ++i)
-                    centreIn (smallKnobs[i], 30.0f + 760.0f * ((float) i + 0.5f) / (float) smallKnobs.size(), 540.0f, 122.0f);
-                foot (816.0f, 556.0f, 100.0f, 866.0f, 543.0f);
+                // pas de petits knobs : graphe sur toute la largeur, knobs en bas
+                graph->setBounds (R (36.0f, 86.0f, 888.0f, 208.0f));
+                frame (graph->getBounds());
+                const float extra = t == Fx::DISTORTION ? 142.0f : 0.0f;
+                const float sw = 802.0f - extra;
+                well (30.0f, 314.0f, sw, 142.0f, 22.0f);
+                for (size_t i = 0; i < mainKnobs.size(); ++i)
+                    centreIn (mainKnobs[i], 30.0f + sw * ((float) i + 0.5f) / (float) mainKnobs.size(), 314.0f, 142.0f);
+                if (t == Fx::DISTORTION)
+                {
+                    const float x = 30.0f + sw + 10.0f;
+                    well (x, 314.0f, 128.0f, 142.0f, 20.0f);
+                    label (U8 ("SUR\xc3\x89" "CHANT."), x, 319.0f, 128.0f, 18.0f);
+                    segs[1]->vertical = true;
+                    segs[1]->setBounds (R (x + 6.0f, 340.0f, 116.0f, 110.0f));
+                }
             }
-            else foot (430.0f, 556.0f, 100.0f, 398.0f, 608.0f);
-            if (t == Fx::DISTORTION)
-            {
-                well (652.0f, 576.0f, 268.0f, 54.0f, 20.0f);
-                segs[1]->setBounds (R (660.0f, 580.0f, 252.0f, 46.0f));
-                label (U8 ("SUR\xc3\x89" "CHANTILLONNAGE"), 652.0f, 636.0f, 268.0f, 18.0f, 11.0f, juce::Colours::white);
-            }
-            else if (t == Fx::DELAY)
-            {
-                btns[0]->setBounds (R (620.0f, 40.0f, 114.0f, 40.0f));
-                btns[1]->setBounds (R (740.0f, 40.0f, 114.0f, 40.0f));
-            }
-            else if (t == Fx::COMP)
-            {
-                well (460.0f, 38.0f, 270.0f, 46.0f, 18.0f);
-                segs[1]->setBounds (R (464.0f, 38.0f, 262.0f, 46.0f));
-                for (int i = 0; i < 3; ++i) btns[(size_t) i]->setBounds (R (736.0f + (float) i * 45.0f, 43.0f, 44.0f, 36.0f));
-            }
-        }
-        // cadre arrondi autour des graphes poses directement sur le corps (sinon coins carres)
-        if (t != Fx::GEQ && (t == Fx::EQ || style == 0))
-        {
-            auto frame = graph->getBounds();
-            if (tailView != nullptr && tailView->isVisible()) frame = frame.getUnion (tailView->getBounds());
-            wells.push_back ({ frame.expanded (juce::roundToInt (7.0f * k)), 22.0f });
         }
         updateStates();
     }
@@ -1403,47 +1355,25 @@ private:
     struct Well { juce::Rectangle<int> r; float radius; };
     struct Label { juce::String text; juce::Rectangle<int> r; float size; juce::Colour col; };
     int style = 0, builtChoice = 0;   // 0 = A neopunk, 1 = B soft
-    std::vector<int> mainKnobs, smallKnobs;        // indices des knobs de la rangee principale / du bas
-    int bigKnob = -1;                              // B : le gros knob du centre
-    std::vector<std::pair<int, float>> otherKnobs; // B : les knobs a cote (indice, position)
+    std::vector<int> mainKnobs, smallKnobs;        // indices des knobs principaux / du bas
     juce::Point<float> ledPos;
 
-    // quels knobs vont ou, selon l'effet et le style
+    // quels knobs vont ou, selon l'effet
     void makeLayout()
     {
-        mainKnobs.clear(); smallKnobs.clear(); otherKnobs.clear(); bigKnob = -1;
+        mainKnobs.clear(); smallKnobs.clear();
         switch (type())
         {
-            case Fx::CHORUS:
-                if (style == 0) { mainKnobs = { 0, 1, 2, 6 }; smallKnobs = { 3, 4, 5, 7 }; }
-                else { bigKnob = 0; otherKnobs = { { 1, 150.0f }, { 2, 300.0f }, { 6, 735.0f } }; smallKnobs = { 3, 4, 5, 7 }; }
-                break;
-            case Fx::DELAY:
-                if (style == 0) { mainKnobs = { 0, 4, 1 }; smallKnobs = { 5, 6, 7, 8, 9, 10 }; }
-                else { bigKnob = 4; otherKnobs = { { 0, 225.0f }, { 1, 735.0f } }; smallKnobs = { 5, 6, 7, 8, 9, 10 }; }
-                break;
-            case Fx::COMP:
-                if (style == 0) { mainKnobs = { 0, 1, 2, 5 }; smallKnobs = { 3, 4, 6, 7, 8, 9 }; }
-                else { bigKnob = 0; otherKnobs = { { 1, 150.0f }, { 2, 300.0f }, { 5, 735.0f } }; smallKnobs = { 3, 4, 6, 7, 8, 9 }; }
-                break;
-            case Fx::DISTORTION:
-                if (style == 0) mainKnobs = { 0, 1, 2, 3 };
-                else { bigKnob = 0; otherKnobs = { { 1, 150.0f }, { 2, 300.0f }, { 3, 735.0f } }; }
-                break;
-            case Fx::REVERB:
-                if (style == 0) { mainKnobs = { 0, 1, 2 }; smallKnobs = { 3, 4, 5, 6, 7, 8 }; }
-                else { bigKnob = 2; otherKnobs = { { 3, 150.0f }, { 4, 300.0f }, { 0, 660.0f }, { 1, 810.0f } }; smallKnobs = { 5, 6, 7, 8 }; }
-                break;
+            case Fx::CHORUS:     mainKnobs = { 0, 1, 2, 6 }; smallKnobs = { 3, 4, 5, 7 }; break;
+            case Fx::DELAY:      mainKnobs = { 0, 4, 1 };    smallKnobs = { 5, 6, 7, 8, 9, 10 }; break;
+            case Fx::COMP:       mainKnobs = { 0, 1, 2, 5 }; smallKnobs = { 3, 4, 6, 7, 8, 9 }; break;
+            case Fx::DISTORTION: mainKnobs = { 0, 1, 2, 3 }; break;
+            case Fx::REVERB:     mainKnobs = { 0, 1, 2 };    smallKnobs = { 3, 4, 5, 6, 7, 8 }; break;
             default:
                 if (type() >= Fx::kFirstMore && type() != Fx::GEQ)
                 {
                     const auto& d = Fx::moreDef (type());
                     for (int i = 0; i < d.nKnobs; ++i) (d.knobs[i].main ? mainKnobs : smallKnobs).push_back (i);
-                    if (style == 1 && ! mainKnobs.empty())
-                    {
-                        bigKnob = mainKnobs[0];
-                        for (size_t i = 1; i < mainKnobs.size(); ++i) otherKnobs.push_back ({ mainKnobs[i], 0.0f });
-                    }
                 }
                 break;
         }
@@ -1451,13 +1381,11 @@ private:
     int knobSizeFor (int i) const
     {
         const int t = type();
-        if (t == Fx::EQ) return (i == 9 || i % 3 == 1) ? 108 : 52;
-        if (t == Fx::GEQ) return 62;
+        if (t == Fx::EQ) return i == 9 ? 62 : i % 3 == 1 ? 94 : 50;
+        if (t == Fx::GEQ) return 56;
         const int j = t == Fx::DELAY && (i == 2 || i == 3) ? i - 2 : i;   // knobs de temps en ms : comme les notes
-        if (j == bigKnob) return 220;
-        for (auto& o : otherKnobs) if (o.first == j) return 124;
-        for (int s : smallKnobs) if (s == i) return 62;
-        return smallKnobs.empty() ? 166 : 128;
+        for (int small : smallKnobs) if (small == j) return 62;
+        return smallKnobs.empty() ? 94 : 110;
     }
 
     ModKnob* knob (const char* id, const juce::String& label, int size)

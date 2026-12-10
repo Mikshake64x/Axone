@@ -1278,7 +1278,7 @@ void AxonePanel::resized()
     if (fxSlots != nullptr) fxSlots->setBounds (fxPanel.reduced (14).withTrimmedTop (28));
     xyBtn.setBounds (fxPanel.getRight() - 100, fxPanel.getY() + 7, 86, 24);
     if (xyPage != nullptr) xyPage->setBounds (pad, 82, 1180, 922 - 82 - 14);
-    if (fxWin != nullptr) fxWin->setBounds (pad, 82, 1180, 922 - 82 - 14);   // la rangee du bas (cases) reste visible   // les macros sont dans la colonne de gauche
+    if (fxWin != nullptr) fxWin->setBounds (pad, 82, 1180, 660 - 82);   // 1.1.71 : ENV / LFO et la rangee du bas restent visibles
 
     // bande de modulation
     {   // ENV / LFO sous les filtres : 1.1.46, 8 onglets sur la meme largeur (avant 6 de 191 px)

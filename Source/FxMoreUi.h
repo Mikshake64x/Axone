@@ -311,6 +311,6 @@ private:
             if (lane[v].isEmpty()) chip ({ x1 + 104.0f, y - 12.0f, 90.0f, 24.0f }, "son direct", false);
         }
         chip ({ x3, yM - 13.0f, 80.0f, 26.0f }, after.isEmpty() ? juce::String ("SORTIE") : "puis " + after[0], true);
-        gridText (g, U8 ("Les p\xc3\xa9" "dales plac\xc3\xa9" "es apr\xc3\xa8s le Splitter remplissent la voie A, puis la voie B."), hint, juce::Justification::centred);
+        gridText (g, U8 ("Apr\xc3\xa8s le Splitter : la voie A, puis la voie B."), hint, juce::Justification::centred);
     }
 };
