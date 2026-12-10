@@ -391,6 +391,7 @@ namespace
         x->setAttribute ("tooltips", p.tooltipsOn);
         x->setAttribute ("wood", p.woodStyle);
         x->setAttribute ("logo", p.logoStyle);
+        x->setAttribute ("pedals", p.pedalStyle);
         x->setAttribute ("knobs", p.knobStyle);
         x->setAttribute ("light", p.lightView);
         x->setAttribute ("tune", (double) p.tuneA4);
@@ -433,6 +434,7 @@ void AxoneProcessor::loadPrefs()
     tooltipsOn = x->getBoolAttribute ("tooltips", tooltipsOn);
     woodStyle = juce::jlimit (0, 2, x->getIntAttribute ("wood", woodStyle));
     logoStyle = juce::jlimit (0, 1, x->getIntAttribute ("logo", logoStyle));
+    pedalStyle = juce::jlimit (0, 2, x->getIntAttribute ("pedals", pedalStyle));
     knobStyle = juce::jlimit (0, 3, x->getIntAttribute ("knobs", knobStyle));
     lightView = x->getBoolAttribute ("light", lightView);
     tuneA4 = juce::jlimit (400.0f, 480.0f, (float) x->getDoubleAttribute ("tune", tuneA4));

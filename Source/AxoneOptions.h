@@ -17,6 +17,7 @@ public:
         int waveStyle = 0;
         int windowSize = 2;        // indice dans AxoneProcessor::windowPcts() (200, 195... 100... 50 %)
         int wood = 1;              // 0 sans, 1 Classic, 2 New
+        int pedals = 0;            // 1.1.68 : 0 par effet, 1 A, 2 B
         int logo = 0;              // 1.1.65 : 0 le nom (B), 1 pastille + nom (D)
         int knobs = 0;             // 0 Soft, 1 Aluminium, 2 Soft-touch (1.1.38)
         bool dark = false, light = false, tooltips = true;
@@ -58,6 +59,7 @@ public:
         pages[kDesign].setChoice (s.waveStyle == 2 ? 1 : 0);   // lignes : Standard, Neon
         woodSeg.setSelected (juce::jlimit (0, 2, s.wood));
         logoSeg.setSelected (juce::jlimit (0, 1, s.logo));
+        pedalSeg.setSelected (juce::jlimit (0, 2, s.pedals));
         knobSeg.setSelected (juce::jlimit (0, 3, s.knobs));
         darkSwitch.setOn (s.dark);
         lightSwitch.setOn (s.light);
@@ -124,7 +126,7 @@ public:
     }
 
     std::function<void()> onDismiss;
-    std::function<void (int)> onWaveStyle, onWindowSize, onLineWidth, onPersist, onTimeWin, onBendRange, onWood, onKnobs, onLogo;
+    std::function<void (int)> onWaveStyle, onWindowSize, onLineWidth, onPersist, onTimeWin, onBendRange, onWood, onKnobs, onLogo, onPedals;
     std::function<void (bool)> onDark, onLight, onTooltips, onLearn;
     std::function<void (float)> onTune;
     std::function<void (const juce::String&, const juce::String&)> onAuthor;   // nom, site
@@ -166,6 +168,9 @@ private:
             p.addGroup ("Logo", U8 ("Le logo de Sunny en haut \xc3\xa0 gauche."));
             p.addRow (Icon::palette, juce::Colour (0xff5e5ce6), "Logo", U8 ("Nom : le mot seul \xc2\xb7 Pastille : rond + mot"), &logoSeg, logoSeg.getIdealWidth());
             logoSeg.onChange = [this] (int i) { if (onLogo) onLogo (i); };
+            p.addGroup (U8 ("P\xc3\xa9" "dales"), U8 ("Le look du multi-effet. Mix : EQ et Distorsion en B, les autres en A."));
+            p.addRow (Icon::palette, juce::Colour (0xffff2d55), U8 ("P\xc3\xa9" "dales"), U8 ("A : n\xc3\xa9opunk \xc2\xb7 B : soft"), &pedalSeg, pedalSeg.getIdealWidth());
+            pedalSeg.onChange = [this] (int i) { if (onPedals) onPedals (i); };
             p.addGroup ("Cadre", U8 ("Le bois de Sevenpack Alpha (bois de Sunny) autour du synth\xc3\xa9."));
             p.addRow (Icon::palette, juce::Colour (0xffa2845e), "Bois", U8 ("Classic : ch\xc3\xaane clair \xc2\xb7 New : planches"), &woodSeg, woodSeg.getIdealWidth());
             woodSeg.onChange = [this] (int i) { if (onWood) onWood (i); };
@@ -280,6 +285,7 @@ private:
 
     OptionsUi::Segmented woodSeg { { "Sans", "Classic", "New" } };
     OptionsUi::Segmented logoSeg { { "Nom", "Pastille" } };
+    OptionsUi::Segmented pedalSeg { { "Mix", "A", "B" } };
     OptionsUi::Segmented knobSeg { { "Soft", "Aluminium", "Soft-touch", "Chrome" } };
     OptionsUi::Switch darkSwitch, lightSwitch, tipSwitch, learnSwitch;
     OptionsUi::ValueSlider widthSlider, persistSlider, tuneSlider;

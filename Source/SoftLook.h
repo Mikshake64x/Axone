@@ -570,6 +570,7 @@ public:
     // 1.1.66 : interrupteurs de section (propriete "power") : ON en violet plein, OFF gris
     void drawButtonText (juce::Graphics& g, juce::TextButton& b, bool over, bool down) override
     {
+        if (b.getProperties().contains ("foot")) return;
         if (! b.getProperties().contains ("power")) { juce::LookAndFeel_V4::drawButtonText (g, b, over, down); return; }
         const bool on = b.getToggleState();
         g.setColour (on ? (Soft::dark ? juce::Colour (0xff15172e) : juce::Colours::white)
@@ -581,6 +582,20 @@ public:
     {
         auto r = b.getLocalBounds().toFloat().reduced (3.0f);
         const float rad = juce::jmin (12.0f, r.getHeight() * 0.5f);
+        if (b.getProperties().contains ("foot"))   // 1.1.68 : footswitch des pedales (metal)
+        {
+            const float d = (float) juce::jmin (b.getWidth(), b.getHeight()) - 6.0f;
+            auto e = juce::Rectangle<float> (d, d).withCentre (b.getLocalBounds().toFloat().getCentre());
+            if (down) e = e.translated (0.0f, 2.0f);
+            g.setColour (juce::Colours::black.withAlpha (down ? 0.25f : 0.40f));
+            g.fillEllipse (e.translated (1.0f, down ? 1.5f : 3.5f));
+            g.setGradientFill (juce::ColourGradient (juce::Colour (over ? 0xffeef1f6 : 0xffdde1e9), e.getX(), e.getY(), juce::Colour (0xff737a88), e.getRight(), e.getBottom(), false));
+            g.fillEllipse (e);
+            const auto in = e.reduced (d * 0.16f);
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xff878d9a), in.getX(), in.getY(), juce::Colour (0xffe4e8ee), in.getRight(), in.getBottom(), false));
+            g.fillEllipse (in);
+            return;
+        }
         if (b.getProperties().contains ("power"))
         {
             auto c = b.getToggleState() ? Soft::accent : (Soft::dark ? juce::Colour (0xff343944) : juce::Colour (0xffc8ccd4));

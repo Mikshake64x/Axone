@@ -582,6 +582,13 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
         o.onWaveStyle = [this] (int i) { proc.waveStyle = i; applyWaveStyles(); };
         o.onDark = [this] (bool b) { applyTheme (b); };
         o.onWood = [this] (int i) { proc.woodStyle = juce::jlimit (0, 2, i); if (onWoodChanged) onWoodChanged(); };
+        o.onPedals = [this] (int i)
+        {
+            proc.pedalStyle = juce::jlimit (0, 2, i);
+            if (fxOpen()) openFx (fxWin->fxId);
+            fxSlots->repaint();
+            proc.savePrefsIfChanged();
+        };
         o.onLogo = [this] (int i) { proc.logoStyle = juce::jlimit (0, 1, i); bgCache = {}; repaint(); proc.savePrefsIfChanged(); };
         o.onKnobs = [this] (int i)
         {
@@ -1783,6 +1790,7 @@ AxoneOptions::State AxonePanel::optionsState() const
     s.waveStyle = proc.waveStyle;
     s.wood = proc.woodStyle;
     s.logo = proc.logoStyle;
+    s.pedals = proc.pedalStyle;
     s.knobs = proc.knobStyle;
     s.dark = proc.darkMode;
     s.light = proc.lightView;
