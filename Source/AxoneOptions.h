@@ -17,6 +17,7 @@ public:
         int waveStyle = 0;
         int windowSize = 2;        // indice dans AxoneProcessor::windowPcts() (200, 195... 100... 50 %)
         int wood = 1;              // 0 sans, 1 Classic, 2 New
+        int logo = 0;              // 1.1.65 : 0 le nom (B), 1 pastille + nom (D)
         int knobs = 0;             // 0 Soft, 1 Aluminium, 2 Soft-touch (1.1.38)
         bool dark = false, light = false, tooltips = true;
         float tune = 440.0f;
@@ -56,6 +57,7 @@ public:
     {
         pages[kDesign].setChoice (s.waveStyle == 2 ? 1 : 0);   // lignes : Standard, Neon
         woodSeg.setSelected (juce::jlimit (0, 2, s.wood));
+        logoSeg.setSelected (juce::jlimit (0, 1, s.logo));
         knobSeg.setSelected (juce::jlimit (0, 3, s.knobs));
         darkSwitch.setOn (s.dark);
         lightSwitch.setOn (s.light);
@@ -122,7 +124,7 @@ public:
     }
 
     std::function<void()> onDismiss;
-    std::function<void (int)> onWaveStyle, onWindowSize, onLineWidth, onPersist, onTimeWin, onBendRange, onWood, onKnobs;
+    std::function<void (int)> onWaveStyle, onWindowSize, onLineWidth, onPersist, onTimeWin, onBendRange, onWood, onKnobs, onLogo;
     std::function<void (bool)> onDark, onLight, onTooltips, onLearn;
     std::function<void (float)> onTune;
     std::function<void (const juce::String&, const juce::String&)> onAuthor;   // nom, site
@@ -161,6 +163,9 @@ private:
             for (int i = 0; i < 2; ++i)
                 p.addChoiceRow (styles[i].badge, juce::Colour (styles[i].col), U8 (styles[i].title), U8 (styles[i].sub), i == 0,
                                 [this, i] { pages[kDesign].setChoice (i); if (onWaveStyle) onWaveStyle (styleOf[i]); });
+            p.addGroup ("Logo", U8 ("Le logo de Sunny en haut \xc3\xa0 gauche."));
+            p.addRow (Icon::palette, juce::Colour (0xff5e5ce6), "Logo", U8 ("Nom : le mot seul \xc2\xb7 Pastille : rond + mot"), &logoSeg, logoSeg.getIdealWidth());
+            logoSeg.onChange = [this] (int i) { if (onLogo) onLogo (i); };
             p.addGroup ("Cadre", U8 ("Le bois de Sevenpack Alpha (bois de Sunny) autour du synth\xc3\xa9."));
             p.addRow (Icon::palette, juce::Colour (0xffa2845e), "Bois", U8 ("Classic : ch\xc3\xaane clair \xc2\xb7 New : planches"), &woodSeg, woodSeg.getIdealWidth());
             woodSeg.onChange = [this] (int i) { if (onWood) onWood (i); };
@@ -274,6 +279,7 @@ private:
     juce::SharedResourcePointer<OptionsUi::IconSet> icons;
 
     OptionsUi::Segmented woodSeg { { "Sans", "Classic", "New" } };
+    OptionsUi::Segmented logoSeg { { "Nom", "Pastille" } };
     OptionsUi::Segmented knobSeg { { "Soft", "Aluminium", "Soft-touch", "Chrome" } };
     OptionsUi::Switch darkSwitch, lightSwitch, tipSwitch, learnSwitch;
     OptionsUi::ValueSlider widthSlider, persistSlider, tuneSlider;

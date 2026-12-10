@@ -155,6 +155,7 @@ public:
     int waveStyle = 0;      // vue des frames : 0 Standard, 1 Maillage, 2 Neon, 3 Cristal, 4 Cristal clair
     bool tooltipsOn = true; // infobulles
     int knobStyle = 0;      // Options > Knobs : 0 Soft, 1 Aluminium, 2 Soft-touch (1.1.38), 3 Chrome (1.1.39)
+    int logoStyle = 0;      // 1.1.65 : logo en haut a gauche : 0 le nom (B), 1 pastille + nom (D)
     int woodStyle = 1;      // cadre bois (bois de Sunny, comme Sevenpack Alpha) : 0 sans, 1 Classic, 2 New
     int windowPct = 100;    // Options > Taille : 125, 110, 100, 90, 80, 70, 60 ou 50 %
     bool darkMode = false;  // theme sombre (bouton en haut)

@@ -1,6 +1,7 @@
 #include "FastShadow.h"
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "LogoPaths.h"
 
 #if JucePlugin_Build_Standalone
  juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
@@ -581,6 +582,7 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
         o.onWaveStyle = [this] (int i) { proc.waveStyle = i; applyWaveStyles(); };
         o.onDark = [this] (bool b) { applyTheme (b); };
         o.onWood = [this] (int i) { proc.woodStyle = juce::jlimit (0, 2, i); if (onWoodChanged) onWoodChanged(); };
+        o.onLogo = [this] (int i) { proc.logoStyle = juce::jlimit (0, 1, i); bgCache = {}; repaint(); proc.savePrefsIfChanged(); };
         o.onKnobs = [this] (int i)
         {
             proc.knobStyle = juce::jlimit (0, 3, i);
@@ -1338,22 +1340,25 @@ void AxonePanel::drawMain (juce::Graphics& g)
     g.fillAll (Soft::bg);
 
     {   // logo + titre
-        auto logo = juce::Rectangle<float> (22.0f, 20.0f, 42.0f, 42.0f);
-        juce::Path p; p.addEllipse (logo);
-        FastShadow::draw (g, juce::DropShadow (Soft::shadow, 12, { 5, 5 }), p);
-        FastShadow::draw (g, juce::DropShadow (Soft::light, 12, { -5, -5 }), p);
-        g.setColour (Soft::bg); g.fillPath (p);
-        const auto c = logo.getCentre();
-        g.setColour (Soft::accent);
-        g.fillEllipse (c.x - 3.5f, c.y - 3.5f, 7.0f, 7.0f);
-        for (int i = 0; i < 4; ++i)
+        // 1.1.65 : logo de Sunny, deux presentations au choix (Options > Design > Logo)
+        auto wordmark = [&g] (float x, float h, juce::Colour letters, juce::Colour o)
         {
-            const float a = (float) i * juce::MathConstants<float>::halfPi;
-            g.drawLine (c.x + std::cos (a) * 7.0f, c.y + std::sin (a) * 7.0f, c.x + std::cos (a) * 13.0f, c.y + std::sin (a) * 13.0f, 1.8f);
+            const auto t = juce::AffineTransform::scale (h / 100.0f).translated (x, 41.0f - h * 0.5f);
+            g.setColour (letters); g.fillPath (Logo::wordLetters(), t);
+            g.setColour (o);       g.fillPath (Logo::wordO(), t);
+        };
+        if (proc.logoStyle == 0)
+            wordmark (24.0f, 32.0f, Soft::ink, Soft::accent);          // B : le nom, son O en couleur
+        else
+        {
+            const auto disc = juce::Rectangle<float> (22.0f, 20.0f, 42.0f, 42.0f);   // D : pastille + nom
+            g.setColour (Soft::accent);
+            g.fillEllipse (disc);
+            const float h = 29.0f;
+            g.setColour (Soft::dark ? Soft::bg : juce::Colours::white);
+            g.fillPath (Logo::picto(), juce::AffineTransform::scale (h / 100.0f).translated (disc.getCentreX() - Logo::kPictoWidth * h / 200.0f, disc.getCentreY() - h * 0.5f));
+            wordmark (76.0f, 23.0f, Soft::ink, Soft::ink);
         }
-        g.setColour (Soft::ink);
-        g.setFont (Soft::font (24.0f, true).withExtraKerningFactor (0.18f));
-        g.drawText ("AXONE", 78, 22, 140, 38, juce::Justification::centredLeft);
         Soft::inset (g, { 278.0f, 29.0f, 156.0f, 24.0f }, 12.0f, 3);
         g.setColour (Soft::muted);
         g.setFont (Soft::mono (11.0f));
@@ -1721,6 +1726,7 @@ AxoneOptions::State AxonePanel::optionsState() const
     AxoneOptions::State s;
     s.waveStyle = proc.waveStyle;
     s.wood = proc.woodStyle;
+    s.logo = proc.logoStyle;
     s.knobs = proc.knobStyle;
     s.dark = proc.darkMode;
     s.light = proc.lightView;
