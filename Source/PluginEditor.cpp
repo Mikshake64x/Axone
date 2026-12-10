@@ -335,6 +335,9 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
     browser->onClose = [this] { closeBrowser(); };
     browser->onLoaded = [this] { updatePresetLabels(); };
     browser->onSave = [this] (juce::Component* c) { showSaveDialog (c); };
+    browser->onSend = [this] (juce::Component* c) { showHubSend (c); };
+    if (juce::SystemStats::getEnvironmentVariable ("AXONE_HUBSEND", {}).isNotEmpty())
+        juce::Timer::callAfterDelay (1500, [safe = juce::Component::SafePointer<AxonePanel> (this)] { if (safe != nullptr) safe->showHubSend (&safe->saveBtn); });
     addChildComponent (*browser);
     updatePresetLabels();
     addAndMakeVisible (optionsBtn);
@@ -2170,6 +2173,32 @@ void AxonePanel::showSaveDialog (juce::Component* anchor)
     panel->setLookAndFeel (&getLookAndFeel());
     auto* a = anchor != nullptr ? anchor : static_cast<juce::Component*> (&saveBtn);
     juce::CallOutBox::launchAsynchronously (std::move (panel), a->getScreenBounds(), nullptr);
+}
+
+// 1.1.72 : le son en cours part dans la section "Presets dev" du Hub
+void AxonePanel::showHubSend (juce::Component* anchor)
+{
+    auto panel = std::make_unique<HubSendPanel> (proc);
+    panel->setLookAndFeel (&getLookAndFeel());
+    const auto test = juce::SystemStats::getEnvironmentVariable ("AXONE_HUBSEND", {});
+    if (test.isNotEmpty())   // essais : le panneau dans la fenetre (une bulle se ferme sans le premier plan)
+    {
+        hubTest = std::move (panel);
+        addAndMakeVisible (*hubTest);
+        hubTest->setCentrePosition (getWidth() / 2, getHeight() / 2);
+        juce::Component::SafePointer<HubSendPanel> safe (hubTest.get());
+        if (test == "send")
+        {
+            juce::Timer::callAfterDelay (1000, [safe] { if (safe != nullptr) safe->send(); });
+            juce::Timer::callAfterDelay (4000, [safe]
+            {
+                if (safe != nullptr)
+                    juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("axone_hubsend.txt").replaceWithText (safe->statusText());
+            });
+        }
+        return;
+    }
+    juce::CallOutBox::launchAsynchronously (std::move (panel), anchor->getScreenBounds(), nullptr);
 }
 
 // Le navigateur passe devant les ecrans des tables (OpenGL) : suspendus pendant ce temps

@@ -8,6 +8,7 @@
 #include "AxoneOptions.h"
 #include "GpuWaveView.h"
 #include "PresetBrowser.h"
+#include "HubSendUi.h"
 #include "PatchView.h"
 #include "HeaderButtons.h"
 #include "UniScope.h"
@@ -170,6 +171,8 @@ private:
     void stepPreset (int dir);
     void showCategoryMenu();
     void showSaveDialog (juce::Component* anchor = nullptr);
+    void showHubSend (juce::Component* anchor);   // 1.1.72
+    std::unique_ptr<HubSendPanel> hubTest;        // captures et essais (AXONE_HUBSEND)
     void openBrowser();
     void closeBrowser();
     void updatePresetLabels();

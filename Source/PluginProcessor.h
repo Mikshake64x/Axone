@@ -210,6 +210,7 @@ public:
     void ensureFactoryPresets();
     juce::String presetName { "Init" }, presetCategory, presetFilter;   // filtre : theme suivi par les fleches (vide = tous)
     juce::File presetFile;
+    std::unique_ptr<juce::ThreadPool> hubJobs;           // 1.1.72 : envoi au Hub (cree au premier envoi)
     juce::String presetAuthor, presetSite, presetNote;   // 1.1.48 : du son charge (bulle "i" de l'en-tete)
     juce::String authorName, authorSite;                 // Options > Jeu > Auteur : repris a chaque enregistrement
     std::atomic<int> presetVersion { 0 };

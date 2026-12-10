@@ -3,6 +3,7 @@
 #include "FastShadow.h"
 #include "PluginProcessor.h"
 #include "SoftLook.h"
+#include "HubSync.h"
 
 //==============================================================================
 // Etoiles de notation (0..5). Clic sur une etoile : note ; reclic sur la meme : 0.
@@ -157,7 +158,7 @@ public:
     {
         static const std::map<juce::String, juce::uint32> m {
             { "Bass", 0xffd6456a }, { "Pluck", 0xffc27a00 }, { "Pad", 0xff4f46e5 }, { "Synth", 0xff0e8c83 }, { "Lead", 0xffa23bc9 },
-            { "Drone", 0xff1c7ed6 }, { "Keys", 0xff2f9e44 }, { "FX", 0xff6e7480 }, { "Arp", 0xffe8590c } };
+            { "Drone", 0xff1c7ed6 }, { "Keys", 0xff2f9e44 }, { "FX", 0xff6e7480 }, { "Arp", 0xffe8590c }, { "Hub", 0xff8fa61f } };
         auto it = m.find (c);
         return it != m.end() ? juce::Colour (it->second) : Soft::muted;
     }
@@ -180,6 +181,10 @@ public:
         for (auto* b : { &delBtn, &folderBtn, &closeBtn, &importBtn, &saveBtn }) addAndMakeVisible (b);
         // 1.1.31 : enregistrer le son en cours, importer des .axpreset (copies dans le dossier des sons)
         saveBtn.onClick = [this] { if (onSave) onSave (&saveBtn); };
+        // 1.1.72 : envoyer le son choisi au Hub (developpeur seulement, voir HubSync.h)
+        addChildComponent (sendBtn);
+        sendBtn.setColour (juce::TextButton::textColourOffId, Soft::accentDk);
+        sendBtn.onClick = [this] { if (onSend) onSend (&sendBtn); };
         importBtn.onClick = [this] { importPresets(); };
         search.setTextToShowWhenEmpty (U8 ("Chercher un son\xe2\x80\xa6 (nom, th\xc3\xa8me ou auteur)"), Soft::muted);
         search.setFont (Soft::font (16.0f));
@@ -205,6 +210,7 @@ public:
 
     std::function<void()> onClose, onLoaded;
     std::function<void (juce::Component*)> onSave;   // ouvre le panneau Enregistrer sous ce bouton
+    std::function<void (juce::Component*)> onSend;   // 1.1.72 : ouvre le panneau Envoyer au Hub
 
     void focusSearch() { search.grabKeyboardFocus(); }
     void importFiles() { importPresets(); }   // aussi depuis le menu des themes de l'en-tete
@@ -213,6 +219,8 @@ public:
     {
         rebuildSections();
         items = proc.presetList();
+        sendBtn.setVisible (HubSync::enabled());
+        sendBtn.setColour (juce::TextButton::textColourOffId, Soft::accentDk);
         // recherche : nom ou theme, sans tenir compte des majuscules ni des accents
         const auto q = fold (search.getText().trim());
         if (q.isNotEmpty())
@@ -283,6 +291,7 @@ public:
         importBtn.setBounds (bottom.removeFromLeft (130));
         bottom.removeFromLeft (10);
         saveBtn.setBounds (bottom.removeFromLeft (150));
+        sendBtn.setBounds (bottom.withTrimmedLeft (10).withTrimmedRight (10).removeFromLeft (150));
         r.removeFromBottom (12);
         auto left = r.removeFromLeft (150);
         layoutSections (left);
@@ -800,7 +809,7 @@ private:
     List list;
     InfoStrip info;
     juce::TextButton delBtn { "Supprimer" }, folderBtn { "Ouvrir le dossier" }, closeBtn { "Fermer" }, clearBtn { "x" };
-    juce::TextButton importBtn { "Importer" }, saveBtn { "Sauvegarder" };
+    juce::TextButton importBtn { "Importer" }, saveBtn { "Sauvegarder" }, sendBtn { "Envoyer au Hub" };
     std::unique_ptr<juce::FileChooser> chooser;
     SearchBox search;
     std::vector<AxoneProcessor::PresetInfo> items;
