@@ -198,6 +198,9 @@ public:
         folderBtn.onClick = [] { AxoneProcessor::presetRoot().startAsProcess(); };
         closeBtn.onClick = [this] { if (onClose) onClose(); };
         setWantsKeyboardFocus (true);
+        // 1.1.71 : l'ecran cache derriere continue de s'animer ; sans ca, toute la page (87 lignes de
+        // texte) etait repeinte 30 fois par seconde. Gardee en image : repeinte seulement au besoin.
+        setBufferedToImage (true);
     }
 
     std::function<void()> onClose, onLoaded;
@@ -401,6 +404,7 @@ private:
             {
                 const int y = 4 + i * kRow;
                 auto r = juce::Rectangle<int> (4, y, getWidth() - 8, kRow - 4);
+                if (! g.clipRegionIntersects (r.expanded (0, 4))) continue;   // 1.1.71 : seulement les lignes visibles
                 const auto& p = it[(size_t) i];
                 const bool cur = p.file == owner->proc.presetFile;
                 if (i == owner->selected)

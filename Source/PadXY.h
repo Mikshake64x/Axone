@@ -14,6 +14,7 @@ public:
     explicit PadPage (AxoneProcessor& p) : proc (p)
     {
         setOpaque (true);
+        setBufferedToImage (true);   // 1.1.71 : sinon repeint a chaque animation de l'ecran cache derriere
         close.onClick = [this] { if (onClose) onClose(); };
         addAndMakeVisible (close);
         for (int a = 0; a < 2; ++a)
@@ -204,7 +205,13 @@ private:
     void timerCallback() override
     {
         if (! down && state() != sig) fill();
-        if (! down && ! trail.empty()) trail.erase (trail.begin());
-        repaint();
+        bool moved = false;
+        if (! down && ! trail.empty()) { trail.erase (trail.begin()); moved = true; }
+        // 1.1.71 : repeint seulement si quelque chose a bouge (avant : toute la page 30 fois par seconde)
+        const auto at = position();
+        juce::String now;
+        now << at.x << "," << at.y << (Soft::dark ? "d" : "l") << proc.padX << proc.padY;
+        if (moved || now != shown) { shown = now; repaint(); }
     }
+    juce::String shown;
 };

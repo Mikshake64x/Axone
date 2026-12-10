@@ -121,20 +121,26 @@ juce::ValueTree AxoneProcessor::makePatch (const juce::String& name, const juce:
 void AxoneProcessor::applyPatch (const juce::ValueTree& patch)
 {
     LinkMute linkMute (*this);   // pas de suivi LINK pendant le chargement
-    // tout revient a sa valeur de depart, puis les valeurs du preset
-    for (auto* p : getParameters())
-        p->setValueNotifyingHost (p->getDefaultValue());
-    // ENV 1 : les presets qui ne la precisent pas gardent les anciennes valeurs par defaut (avant 1.1.17)
+    // tout revient a sa valeur de depart, puis les valeurs du preset. 1.1.71 : la valeur finale est
+    // calculee d'abord, et seuls les reglages qui changent sont ecrits (avant : plus de 1400 ecritures
+    // a chaque son, chacune signalee a l'hote, et l'audio pouvait passer par les valeurs par defaut)
     {
+        const auto& all = getParameters();
+        std::vector<float> want ((size_t) all.size());
+        for (int i = 0; i < all.size(); ++i) want[(size_t) i] = all[i]->getDefaultValue();
+        auto put = [&want] (juce::RangedAudioParameter* rp, float v) { want[(size_t) rp->getParameterIndex()] = rp->convertTo0to1 (v); };
         const auto params = patch.getChildWithName ("PARAMS");
+        // ENV 1 : les presets qui ne la precisent pas gardent les anciennes valeurs par defaut (avant 1.1.17)
         static const std::pair<const char*, float> legacy[] { { "e1_a", 4.0f }, { "e1_d", 300.0f }, { "e1_s", 0.75f }, { "e1_r", 350.0f } };
         for (auto& [id, v] : legacy)
             if (! params.getChildWithProperty ("id", juce::String (id)).isValid())
-                if (auto* rp = apvts.getParameter (id)) rp->setValueNotifyingHost (rp->convertTo0to1 (v));
+                if (auto* rp = apvts.getParameter (id)) put (rp, v);
+        for (auto v : params)
+            if (auto* rp = apvts.getParameter (v.getProperty ("id").toString()))
+                put (rp, (float) v.getProperty ("v"));
+        for (int i = 0; i < all.size(); ++i)
+            if (all[i]->getValue() != want[(size_t) i]) all[i]->setValueNotifyingHost (want[(size_t) i]);
     }
-    for (auto v : patch.getChildWithName ("PARAMS"))
-        if (auto* rp = apvts.getParameter (v.getProperty ("id").toString()))
-            rp->setValueNotifyingHost (rp->convertTo0to1 ((float) v.getProperty ("v")));
     migrateLink (patch.getProperty ("version").toString());
     for (int i = 0; i < SynthEngine::kSlots; ++i) removeMod (i);
     const auto modsTree = patch.getChildWithName ("MODS");

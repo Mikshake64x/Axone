@@ -483,6 +483,95 @@ bool AxoneProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
     return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
 }
 
+// Tout change sans arret pendant que le moteur calcule : notes (jusqu'a 24), les ~900 reglages
+// (oscillateurs, unisson, filtres, sub, noise, ENV, LFO, effets), modulations, pedales
+// ajoutees / retirees / deplacees, sons charges. On verifie : jamais de valeur aberrante.
+void AxoneProcessor::stressAudio (const juce::File& log, double seconds)
+{
+    constexpr double sr = 48000.0;
+    constexpr int maxBlock = 512;
+    auto p = std::make_unique<AxoneProcessor>();
+    p->setPlayConfigDetails (0, 2, sr, maxBlock);
+    p->prepareToPlay (sr, maxBlock);
+    juce::Array<juce::File> presets;
+    presetRoot().getChildFile ("Usine").findChildFiles (presets, juce::File::findFiles, true, "*.axpreset");
+    juce::Random rnd (20261210);
+    juce::AudioBuffer<float> buf (2, maxBlock);
+    juce::Array<int> held;
+    const auto& params = p->getParameters();
+    const juce::int64 total = (juce::int64) (seconds * sr);
+    juce::int64 done = 0, nextReport = 0, bad = 0, blocks = 0, loads = 0, changes = 0;
+    float peak = 0.0f;
+    double busy = 0.0, worst = 0.0;
+    juce::String last;
+    while (done < total)
+    {
+        static const int sizes[] { 32, 64, 128, 256, 441, 512 };
+        const int n = sizes[rnd.nextInt (6)];
+        buf.setSize (2, n, false, false, true);
+        buf.clear();
+        juce::MidiBuffer midi;
+        if (rnd.nextInt (12) == 0)
+        {
+            if (held.size() < 24 && rnd.nextInt (5) < 3) { const int note = 24 + rnd.nextInt (72); held.add (note); midi.addEvent (juce::MidiMessage::noteOn (1, note, 0.2f + 0.8f * rnd.nextFloat()), rnd.nextInt (n)); }
+            else if (! held.isEmpty()) { const int i = rnd.nextInt (held.size()); midi.addEvent (juce::MidiMessage::noteOff (1, held[i]), rnd.nextInt (n)); held.remove (i); }
+        }
+        if (rnd.nextInt (500) == 0) midi.addEvent (juce::MidiMessage::controllerEvent (1, 64, rnd.nextBool() ? 127 : 0), 0);
+        if (rnd.nextInt (60) == 0) midi.addEvent (juce::MidiMessage::pitchWheel (1, rnd.nextInt (16384)), 0);
+        if (rnd.nextInt (3) == 0)
+            for (int j = 1 + rnd.nextInt (4); --j >= 0;)
+            {
+                auto* prm = params[rnd.nextInt (params.size())];
+                const float r = rnd.nextFloat();
+                prm->setValueNotifyingHost (r < 0.1f ? 0.0f : r > 0.9f ? 1.0f : rnd.nextFloat());
+                ++changes;
+            }
+        if (rnd.nextInt (40) == 0)   // une pedale arrive, s'allume, part, ou change de place
+        {
+            const int what = rnd.nextInt (4);
+            const int shown = p->fxShown.load();
+            if (what == 0) { const int id = p->addFxType (rnd.nextInt (Fx::kCount)); last = "pedale ajoutee " + juce::String (id); }
+            else if (what == 1 && shown > 0) { const int id = p->fxAt (rnd.nextInt (shown)); p->removeFx (id); last = "pedale retiree " + juce::String (id); }
+            else if (what == 2 && shown > 1)
+            {
+                int o[Fx::kSlots];
+                for (int s = 0; s < Fx::kSlots; ++s) o[s] = p->fxAt (s);
+                std::swap (o[rnd.nextInt (shown)], o[rnd.nextInt (shown)]);
+                p->setFxOrder (o);
+                last = "pedales deplacees";
+            }
+            else if (shown > 0)
+                if (auto* on = p->apvts.getParameter (Fx::onPid (p->fxAt (rnd.nextInt (shown))))) on->setValueNotifyingHost (1.0f);
+        }
+        if (rnd.nextInt (50) == 0) p->addMod (rnd.nextInt (Params::kNumSources), rnd.nextInt (Params::modTargets().size()), rnd.nextFloat() * 2.0f - 1.0f);
+        if (rnd.nextInt (70) == 0) p->removeMod (rnd.nextInt (SynthEngine::kSlots));
+        if (rnd.nextInt (1500) == 0 && ! presets.isEmpty()) { const auto f = presets[rnd.nextInt (presets.size())]; p->loadPreset (f); ++loads; last = "son charge " + f.getFileNameWithoutExtension(); }
+        const double t0 = juce::Time::getMillisecondCounterHiRes();
+        p->processBlock (buf, midi);
+        const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+        busy += ms;
+        worst = juce::jmax (worst, ms / (1000.0 * n / sr));
+        ++blocks;
+        done += n;
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < n; ++i)
+            {
+                const float v = buf.getSample (c, i);
+                if (! std::isfinite (v)) { if (bad++ == 0) log.getSiblingFile ("axone_stress_bad.txt").replaceWithText ("premiere valeur aberrante a " + juce::String (done / sr, 1) + " s, apres : " + last); }
+                else peak = juce::jmax (peak, std::abs (v));
+            }
+        if (done >= nextReport || done >= total)
+        {
+            nextReport += (juce::int64) (10 * sr);
+            log.replaceWithText (juce::String (done >= total ? "FINI " : "en cours ") + juce::String (done / sr, 0) + " s de son, " + juce::String (blocks) + " blocs, "
+                                 + juce::String (changes) + " reglages changes, " + juce::String (loads) + " sons charges\nvaleurs aberrantes : " + juce::String (bad)
+                                 + ", crete " + juce::String (juce::Decibels::gainToDecibels (peak), 1) + " dB, calcul " + juce::String (busy / (done / sr * 10.0), 1)
+                                 + " % du temps reel, pire bloc " + juce::String (worst * 100.0, 0) + " %\n");
+        }
+    }
+    p->releaseResources();
+}
+
 juce::String AxoneProcessor::renderOffline (AxoneProcessor& src, const juce::File& wav, const juce::String& sets, int notes, double seconds, const juce::String& change)
 {
     constexpr double sr = 48000.0;
@@ -515,6 +604,7 @@ juce::String AxoneProcessor::renderOffline (AxoneProcessor& src, const juce::Fil
         buf.setSize (2, n, false, false, true);
         buf.clear();
         juce::MidiBuffer midi;
+        if (pos == 0 && sets.contains ("wheel=max")) { midi.addEvent (juce::MidiMessage::pitchWheel (1, 16383), 0); midi.addEvent (juce::MidiMessage::noteOn (1, 120, 0.8f), 1); }   // banc d'essai : molette en butee, note tres aigue
         for (int k = 0; k < juce::jlimit (1, 8, notes); ++k)
         {
             if (pos == 0) midi.addEvent (juce::MidiMessage::noteOn (1, chord[k], 0.8f), k * 3);
@@ -526,7 +616,15 @@ juce::String AxoneProcessor::renderOffline (AxoneProcessor& src, const juce::Fil
             static const auto env = juce::SystemStats::getEnvironmentVariable ("AXONE_RENDERSWITCH", {});
             const auto sw = change.isNotEmpty() ? change : env;
             const int every = (int) (0.4 * sr);
-            if (sw.startsWithChar ('~'))
+            if (sw.startsWith ("chain:"))   // "chain:cho+dly/dly+cho" : les pedales changent de place toutes les 0,4 s
+            {
+                if (pos > 0 && pos / every != (pos - block) / every && pos < offAt)
+                {
+                    const auto orders = juce::StringArray::fromTokens (sw.fromFirstOccurrenceOf (":", false, false), "/", "");
+                    p->setFxOrderString (orders[(pos / every - 1) % juce::jmax (1, orders.size())].replaceCharacter ('+', ','));
+                }
+            }
+            else if (sw.startsWithChar ('~'))
             {
                 const auto range = juce::StringArray::fromTokens (sw.fromFirstOccurrenceOf (":", false, false), ",", "");
                 auto* prm = p->apvts.getParameter (sw.substring (1).upToFirstOccurrenceOf (":", false, false));

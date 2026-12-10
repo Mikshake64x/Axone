@@ -26,6 +26,7 @@ public:
     explicit PatchView (AxoneProcessor& p) : proc (p)
     {
         setOpaque (true);
+        setBufferedToImage (true);   // 1.1.71 : l'ecran cache derriere s'anime ; le patch n'est repeint qu'au besoin
         closeX.onClick = [this] { if (onClose) onClose(); };
         addAndMakeVisible (closeX);
         const juce::StringArray srcs { "osc1", "osc2", "sub", "noise" };

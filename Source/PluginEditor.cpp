@@ -185,6 +185,33 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
                 delay += 2200;
             }
         }
+        // AXONE_STRESSAUDIO=fichier (+ AXONE_STRESSSEC=n) : mega stress test du moteur, sans carte son
+        const auto sa = juce::SystemStats::getEnvironmentVariable ("AXONE_STRESSAUDIO", {});
+        if (sa.isNotEmpty())
+            juce::Timer::callAfterDelay (1500, [sa]
+            { AxoneProcessor::stressAudio (juce::File (sa), juce::SystemStats::getEnvironmentVariable ("AXONE_STRESSSEC", "300").getDoubleValue()); });
+        // AXONE_PRESETBENCH=fichier : charge tous les sons d'usine a la suite et note le temps de chacun
+        const auto pb = juce::SystemStats::getEnvironmentVariable ("AXONE_PRESETBENCH", {});
+        if (pb.isNotEmpty())
+            juce::Timer::callAfterDelay (2000, [safe = juce::Component::SafePointer<AxonePanel> (this), pb]
+            {
+                if (safe == nullptr) return;
+                juce::Array<juce::File> files;
+                AxoneProcessor::presetRoot().getChildFile ("Usine").findChildFiles (files, juce::File::findFiles, true, "*.axpreset");
+                double total = 0.0, worst = 0.0;
+                int changes = 0;
+                for (int pass = 0; pass < 2; ++pass)
+                    for (auto& f : files)
+                    {
+                        const double t0 = juce::Time::getMillisecondCounterHiRes();
+                        safe->proc.loadPreset (f);
+                        safe->updatePresetLabels(); safe->fillTableBox (0); safe->fillTableBox (1);
+                        const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+                        total += ms; worst = juce::jmax (worst, ms); ++changes;
+                    }
+                juce::File (pb).replaceWithText (juce::String (changes) + " chargements, moyenne " + juce::String (total / juce::jmax (1, changes), 1)
+                                                 + " ms, pire " + juce::String (worst, 1) + " ms\n");
+            });
         // AXONE_RENDERBATCH=liste : une ligne "fichier.wav|reglages|changement" par rendu de 4 s (banc d'essai des effets)
         const auto rb = juce::SystemStats::getEnvironmentVariable ("AXONE_RENDERBATCH", {});
         if (rb.isNotEmpty())
@@ -1610,6 +1637,56 @@ void AxonePanel::timerCallback()
                 static int extra = -1;
                 if (extra < 0) extra = proc.addMod (SynthEngine::srcLfo0 + 1, Params::modTargetIndex ("o2_pos"), 0.4f);
                 else { proc.removeMod (extra); extra = -1; }
+            }
+            else if (modTest == 9)   // 1.1.71 : mega stress de l'interface (muet : MASTER au minimum)
+            {
+                static juce::Random rnd (4242);
+                auto* master = proc.apvts.getParameter ("master");
+                const auto& all = proc.getParameters();
+                for (int j = 0; j < 3; ++j)
+                {
+                    auto* q = all[rnd.nextInt (all.size())];
+                    if (q != master) q->setValueNotifyingHost (rnd.nextFloat());
+                }
+                if (auditTick % 4 == 0)
+                    switch (rnd.nextInt (18))
+                    {
+                        case 0:  openBrowser(); break;
+                        case 1:  if (browser->isVisible()) closeBrowser(); break;
+                        case 2:  fadePatch (! patchOpen()); break;
+                        case 3:  setStudioMode (! studioOpen()); break;
+                        case 4:  if (padOpen()) closePad(); else openPad(); break;
+                        case 5:
+                        case 6:  if (proc.fxShown.load() > 0) openFx (proc.fxAt (rnd.nextInt (proc.fxShown.load()))); break;
+                        case 7:  closeFx(); break;
+                        case 8:  { const int id = proc.addFxType (rnd.nextInt (Fx::kCount)); if (id >= 0 && rnd.nextBool()) openFx (id); break; }
+                        case 9:  if (proc.fxShown.load() > 0) { const int id = proc.fxAt (rnd.nextInt (proc.fxShown.load())); if (fxOpen() && fxWin->fxId == id) closeFx(); proc.removeFx (id); } break;
+                        case 10: if (proc.fxShown.load() > 1)
+                                 {
+                                     int o[Fx::kSlots];
+                                     for (int s = 0; s < Fx::kSlots; ++s) o[s] = proc.fxAt (s);
+                                     std::swap (o[rnd.nextInt (proc.fxShown.load())], o[rnd.nextInt (proc.fxShown.load())]);
+                                     proc.setFxOrder (o);
+                                 }
+                                 break;
+                        case 11: proc.addMod (rnd.nextInt (Params::kNumSources), rnd.nextInt (Params::modTargets().size()), rnd.nextFloat() * 2.0f - 1.0f); break;
+                        case 12: proc.removeMod (rnd.nextInt (SynthEngine::kSlots)); break;
+                        case 13:
+                        {
+                            juce::Array<juce::File> fs;
+                            AxoneProcessor::presetRoot().findChildFiles (fs, juce::File::findFiles, true, "*.axpreset");
+                            if (! fs.isEmpty()) { proc.loadPreset (fs[rnd.nextInt (fs.size())]); updatePresetLabels(); fillTableBox (0); fillTableBox (1); }
+                            break;
+                        }
+                        case 14: if (fxOpen()) fxWin->clickRandomChoice (rnd); break;
+                        case 15: selectSource (rnd.nextInt (Params::kNumEnvs + Params::kNumLfos)); break;
+                        case 16: if (options.isVisible()) closeOptions(); else if (rnd.nextInt (3) == 0) openOptions(); break;
+                        default: if (rnd.nextInt (6) == 0) themeBtn.triggerClick(); break;
+                    }
+                if (master != nullptr && master->getValue() > 0.0f) master->setValueNotifyingHost (0.0f);
+                if (auditTick % 300 == 0)
+                    juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("axone_modtest.txt")
+                        .replaceWithText (juce::String (auditTick) + " tics, toujours vivant\n");
             }
             else if (modTest == 8)   // 1.1.64 : boutons de modele des effets en rafale, fenetres ouvertes
             {

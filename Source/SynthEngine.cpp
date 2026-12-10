@@ -850,12 +850,12 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
             r.s2 = modNorm (tg.send2[o], vm);
             r.so = modNorm (tg.sendOut[o], vm);
             panGains (tableValue (o, 6, 0, vm), r.pl, r.pr);
-            r.inc[kMaxUni] = f / sr;
+            r.inc[kMaxUni] = juce::jmin (0.999, f / sr);   // 1.1.71 : jamais plus d'un tour par echantillon
             double maxInc = r.inc[kMaxUni];
             for (int j = 0; j < r.nUni; ++j)
             {
                 const float sp = r.nUni == 1 ? 0.0f : (float) j / (float) (r.nUni - 1) * 2.0f - 1.0f;
-                r.inc[j] = f * std::pow (2.0, sp * detune / 1200.0) / sr;
+                r.inc[j] = juce::jmin (0.999, f * std::pow (2.0, sp * detune / 1200.0) / sr);
                 maxInc = juce::jmax (maxInc, r.inc[j]);
                 const float ang = (sp * width + 1.0f) * juce::MathConstants<float>::pi * 0.25f;
                 const float g = juce::MathConstants<float>::sqrt2 / std::sqrt ((float) r.nUni);
@@ -893,11 +893,11 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
                 {
                     const double st2 = v.pitch + 12.0 * oct2 + semi2 + fine2 * 0.01 + wheelSemis + (double) modNorm (tg.pitch, vm) + lag;
                     const double f2 = tune * std::pow (2.0, (st2 - 69.0) / 12.0);
-                    r.inc2[kMaxUni] = f2 / sr;
+                    r.inc2[kMaxUni] = juce::jmin (0.999, f2 / sr);
                     maxInc2 = r.inc2[kMaxUni];
                     for (int j = 0; j < r.nUni; ++j)
                     {
-                        r.inc2[j] = r.inc[j] * (f2 / f);
+                        r.inc2[j] = juce::jmin (0.999, r.inc[j] * (f2 / f));
                         maxInc2 = juce::jmax (maxInc2, r.inc2[j]);
                     }
                 }
@@ -926,7 +926,9 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
         if (subOn)
         {
             const double st = v.pitch + 12.0 * subOct + wheelSemis + (double) modNorm (tg.pitch, vm) + pitchLag;
-            subInc = (float) (tune * std::pow (2.0, (st - 69.0) / 12.0) / sr);
+            // 1.1.71 : plafond a la moitie de l'echantillonnage. Avant : tres aigu (note + octaves + PITCH
+            // + molette), la phase avancait de plus d'un tour par echantillon et le niveau partait a l'infini
+            subInc = juce::jmin (0.49f, (float) (tune * std::pow (2.0, (st - 69.0) / 12.0) / sr));
             const float l = modNorm (tg.sLevel, vm);
             subLvl = l * l;
             subS1 = modNorm (tg.sSend1, vm);

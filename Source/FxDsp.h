@@ -1105,6 +1105,9 @@ public:
         for (auto* b : { &spInL, &spInR, &spAL, &spAR }) b->assign (tmpL.size(), 0.0f);
         started = false;
         for (auto& s : soft) s = false;
+        orderAmt = 1.0f;
+        for (auto* b : { &dryL, &dryR, &orderGate, &bothGate }) b->assign (tmpL.size(), 0.0f);
+        chainGate = nullptr;
         rampStep = 1.0f / (0.02f * (float) sr);
         for (auto& w : amt) w = 0.0f;
     }
@@ -1113,9 +1116,25 @@ public:
     {
         if ((int) tmpL.size() < n)   // secours seulement
         {
-            for (auto* b : { &tmpL, &tmpR, &xfL, &xfR, &gateBuf, &revGate, &spGate, &spInL, &spInR, &spAL, &spAR }) b->resize ((size_t) n);
+            for (auto* b : { &tmpL, &tmpR, &xfL, &xfR, &gateBuf, &revGate, &spGate, &spInL, &spInR, &spAL, &spAR, &dryL, &dryR, &orderGate, &bothGate }) b->resize ((size_t) n);
         }
-        const auto packed = orderPacked.load (std::memory_order_relaxed);
+        // 1.1.71 : deplacer, retirer ou ajouter une pedale changeait le chemin du son d'un coup (clic).
+        // La chaine s'efface en 20 ms, prend le nouvel ordre, puis revient.
+        const auto wantOrder = orderPacked.load (std::memory_order_relaxed);
+        if (! started) curOrder = wantOrder;
+        const bool moving = wantOrder != curOrder || orderAmt < 1.0f;
+        const bool leaving = wantOrder != curOrder;
+        if (moving)
+        {
+            std::copy (L, L + n, dryL.data()); std::copy (R, R + n, dryR.data());
+            for (int i = 0; i < n; ++i)
+            {
+                orderAmt = leaving ? juce::jmax (0.0f, orderAmt - rampStep) : juce::jmin (1.0f, orderAmt + rampStep);
+                orderGate[(size_t) i] = smoothStep (orderAmt);
+            }
+        }
+        chainGate = moving ? orderGate.data() : nullptr;   // les lignes a retard se ferment avec la chaine
+        const auto packed = curOrder;
         for (int slot = 0; slot < kSlots; ++slot)
         {
             const int id = unpack (packed, slot);
@@ -1123,6 +1142,17 @@ public:
             if (typeOf (id) == SPLIT) slot = runSplit (slot, id, packed, L, R, n, bpm);
             else runSlot (id, L, R, n, bpm);
         }
+        if (moving)
+        {
+            for (int i = 0; i < n; ++i)
+            {
+                const float g = orderGate[(size_t) i];
+                L[i] = dryL[(size_t) i] + (L[i] - dryL[(size_t) i]) * g;
+                R[i] = dryR[(size_t) i] + (R[i] - dryR[(size_t) i]) * g;
+            }
+            if (leaving && orderAmt <= 0.0f) curOrder = wantOrder;
+        }
+        chainGate = nullptr;
         started = true;
     }
 
@@ -1174,10 +1204,16 @@ private:
             if (ty == DELAY) dly[k].tail.addSilence (n); else if (ty == REVERB) rev[k][0].tail.addSilence (n); else if (ty == COMP) cmp[k].meterDb.store (0.0f);
             return;
         }
-        if (st == Stage::Full) { run (id, L, R, n, bpm, nullptr); return; }
+        if (st == Stage::Full) { run (id, L, R, n, bpm, chainGate); return; }
         std::copy (L, L + n, tmpL.data()); std::copy (R, R + n, tmpR.data());
         // l'effet ouvre ou ferme aussi l'ecriture de ses lignes a retard
-        run (id, tmpL.data(), tmpR.data(), n, bpm, soft[id] ? gateBuf.data() : nullptr);
+        const float* lines = soft[id] ? gateBuf.data() : chainGate;
+        if (soft[id] && chainGate != nullptr)
+        {
+            for (int i = 0; i < n; ++i) bothGate[(size_t) i] = gateBuf[(size_t) i] * chainGate[i];
+            lines = bothGate.data();
+        }
+        run (id, tmpL.data(), tmpR.data(), n, bpm, lines);
         for (int i = 0; i < n; ++i)
         {
             L[i] += (tmpL[(size_t) i] - L[i]) * gateBuf[(size_t) i];
@@ -1398,7 +1434,11 @@ private:
     }
     Sw sw[kIds] {};
     bool dip[kIds] {}, soft[kIds] {}, started = false;
-    std::vector<float> gateBuf, revGate, spGate, spInL, spInR, spAL, spAR;
+    std::vector<float> gateBuf, revGate, spGate, spInL, spInR, spAL, spAR, dryL, dryR;
+    std::vector<float> orderGate, bothGate;
+    const float* chainGate = nullptr;
+    juce::uint64 curOrder = 0;   // l'ordre joue (rejoint orderPacked en fondu)
+    float orderAmt = 1.0f;
     std::unique_ptr<More> more[kInst][kCount - kFirstMore];
     Smooth spPan[kInst][4], spMs[kInst][2];
     bool splitFresh[kInst] {};
