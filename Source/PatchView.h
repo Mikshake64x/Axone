@@ -315,7 +315,7 @@ private:
     juce::Point<float> scopeIn() const { const auto& s = node ("scope"); return { s.pos.x, s.pos.y + 39.0f }; }
     juce::Rectangle<float> outPill() const { return { (float) getWidth() - 140.0f, (float) getHeight() * 0.5f - 28.0f, 110.0f, 56.0f }; }
     // chaine d'effets juste avant OUT
-    int fxCount() const { return juce::jlimit (0, (int) Fx::kCount, proc.fxShown.load()); }   // 1.1.47 : effets ajoutes
+    int fxCount() const { return juce::jlimit (0, (int) Fx::kSlots, proc.fxShown.load()); }   // 1.1.47 : effets ajoutes
     // 1.1.62 : le Biband Unisson (graves mono) est juste apres la somme, avant les effets : 1re pastille
     juce::Rectangle<float> chainChip (int k) const   // k = 0 : Biband ; k >= 1 : effet k - 1
     {
@@ -393,7 +393,7 @@ private:
         g.setColour (on ? col : Soft::track); g.fillEllipse (fxLed (c).reduced (2.0f));
         g.setColour (on ? Soft::ink : Soft::muted);
         g.setFont (Soft::font (13.0f, true));
-        g.drawText (shortName[Fx::typeOf (id)] + FxUi::instSuffix (id), c.withTrimmedTop (8.0f).withTrimmedBottom (24.0f), juce::Justification::centredBottom);
+        g.drawText (Fx::typeOf (id) < Fx::kFirstMore ? shortName[Fx::typeOf (id)] + FxUi::instSuffix (id) : FxUi::shortName (id), c.withTrimmedTop (8.0f).withTrimmedBottom (24.0f), juce::Justification::centredBottom);
         g.setColour (Soft::muted);
         g.setFont (Soft::mono (10.0f));
         g.drawText (juce::String (s + 1), c.withTrimmedTop (c.getHeight() - 22.0f).withTrimmedBottom (4.0f), juce::Justification::centred);

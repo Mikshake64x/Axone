@@ -5,7 +5,7 @@
 #include <atomic>
 #include <array>
 
-// Moteur d'Axone : 8 voix, 2 oscillateurs table d'onde + bruit par voix,
+// Moteur d'Axone : 16 voix, 2 oscillateurs table d'onde + bruit par voix,
 // unisson jusqu'a 16 voix avec graves mono (crossover Linkwitz-Riley sur le
 // bus : l'oscillateur central passe en bas, l'unisson en haut), glide,
 // filtre par voix (SVF, MOG a echelle, formants), 3 enveloppes par voix,
@@ -13,11 +13,11 @@
 class SynthEngine
 {
 public:
-    static constexpr int kVoices = 8;
+    static constexpr int kVoices = 16;   // 1.1.70 : 8 auparavant (notes coupees avec de gros accords)
     static constexpr int kMaxUni = 16;
     static constexpr int kSlots = 96;
     static constexpr int kChunk = 32;
-    static constexpr int kMaxTargets = 512;   // 1.1.62 : + copies des effets   // 1.1.58 : + reglages du multi-effet
+    static constexpr int kMaxTargets = 768;   // 1.1.70 : + nouvelles pedales ; 1.1.62 : + copies des effets   // 1.1.58 : + reglages du multi-effet
     // sources : 0..2 ENV, 3..5 LFO, 6..13 macros
     static constexpr int srcEnv0 = 0, srcLfo0 = Params::kNumEnvs, srcMacro0 = Params::kNumEnvs + Params::kNumLfos;
 

@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "SoftLook.h"
 #include "FastShadow.h"
+#include "FxDsp.h"   // 1.1.70 : couleurs des nouvelles pedales
 
 // 1.1.68 : habillage "pedale de guitare" du multi-effet (maquettes Design/apercus/pedales).
 // Deux styles : A neopunk (motifs francs, vis, nom sur plaque noire) et B soft (formes rondes,
@@ -19,7 +20,19 @@ namespace Pedal
             { 0xffc4b0ff, 0xff8b5cf6, 0xff4a2aae, "FX-06" },    // Reverb
             { 0xffff7a5c, 0xffee2a37, 0xff8f1020, "FX-01" },    // Distorsion
             { 0xffff8fd0, 0xffec4899, 0xff8e1c58, "FX-02" } };  // Compresseur
-        return s[juce::jlimit (0, 5, type)];
+        if (type < Fx::kFirstMore) return s[juce::jlimit (0, 5, type)];
+        static const auto more = []
+        {
+            static const char* tags[] { "FX-07", "FX-08", "FX-09", "FX-10", "FX-11", "FX-12", "FX-13", "FX-14", "FX-15", "FX-16", "FX-17" };
+            std::array<Skin, Fx::kCount - Fx::kFirstMore> a {};
+            for (int t = Fx::kFirstMore; t < Fx::kCount; ++t)
+            {
+                const auto& d = Fx::moreDef (t);
+                a[(size_t) (t - Fx::kFirstMore)] = { d.bright, d.top, d.bottom, tags[t - Fx::kFirstMore] };
+            }
+            return a;
+        }();
+        return more[(size_t) juce::jlimit (0, (int) more.size() - 1, type - Fx::kFirstMore)];
     }
 
     // 0 = A, 1 = B. choix (Options > Design > Pedales) : 0 = le choix par effet, 1 = tout A, 2 = tout B
@@ -48,6 +61,9 @@ namespace Pedal
                     g.fillRect (x + b.x, c.y - D, b.w, 2.0f * D);
                 }
         };
+        // les nouvelles pedales reprennent un des six motifs
+        static const int shared[] { 4, 5, 2, 1, 2, 5, 3, 3, 0, 5, 4 };
+        if (type >= Fx::kFirstMore) type = shared[juce::jlimit (0, 10, type - Fx::kFirstMore)];
         switch (type)
         {
             case 4: stripes (22.0f, 0.0f, { { -w * 0.20f, w * 0.045f, 0xfffdfdfd }, { -w * 0.125f, w * 0.13f, 0xff0b0b10 }, { w * 0.035f, w * 0.035f, 0xfffdfdfd } }); break;

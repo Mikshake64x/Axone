@@ -230,7 +230,8 @@ void AxoneProcessor::migrateLink (const juce::String& savedVersion)
 // ordre du multi-effet en texte (etat, presets) : "eq,cho,dly,rev" ; 1.1.62 : copies "dly2", "rev3"
 namespace
 {
-    const char* const kFxKeys[] { "eq", "cho", "dly", "rev", "dist", "comp" };
+    const char* const kFxKeys[] { "eq", "cho", "dly", "rev", "dist", "comp",
+                                  "sat", "fuzz", "wah", "phaser", "flanger", "rack", "reverse", "dim", "filter", "geq", "split" };
     juce::String fxKey (int id) { const int k = Fx::instOf (id); return juce::String (kFxKeys[Fx::typeOf (id)]) + (k > 0 ? juce::String (k + 1) : juce::String()); }
     int fxFromKey (juce::String t)
     {
@@ -496,6 +497,8 @@ juce::String AxoneProcessor::renderOffline (AxoneProcessor& src, const juce::Fil
         const auto pf = juce::SystemStats::getEnvironmentVariable ("AXONE_RENDERPRESET", {});
         if (pf.isNotEmpty()) p->loadPreset (juce::File (pf));
     }
+    for (auto& kv : juce::StringArray::fromTokens (sets, ";", ""))   // banc d'essai : "fxorder=wah,eq" place les pedales
+        if (kv.trim().startsWith ("fxorder=")) p->setFxOrderString (kv.fromFirstOccurrenceOf ("=", false, false));
     for (auto& kv : juce::StringArray::fromTokens (sets, ";", ""))
         if (auto* prm = p->apvts.getParameter (kv.upToFirstOccurrenceOf ("=", false, false).trim()))
             prm->setValueNotifyingHost (prm->convertTo0to1 (kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue()));

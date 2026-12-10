@@ -1463,7 +1463,7 @@ void AxonePanel::paint (juce::Graphics& g)
     g.drawImage (bgCache, getLocalBounds().toFloat());
     g.setColour (Soft::muted);
     g.setFont (Soft::mono (13.0f));
-    g.drawText ("VOIX " + juce::String (proc.engine.activeVoices.load()) + " / 8", tempo->getRight() + 8, 20, 110, 40, juce::Justification::centredLeft);
+    g.drawText ("VOIX " + juce::String (proc.engine.activeVoices.load()) + " / " + juce::String ((int) SynthEngine::kVoices), tempo->getRight() + 8, 20, 110, 40, juce::Justification::centredLeft);
 }
 
 namespace

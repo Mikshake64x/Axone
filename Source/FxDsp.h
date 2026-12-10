@@ -17,10 +17,12 @@
 namespace Fx
 {
 constexpr double kPi = 3.14159265358979323846;
-enum Id { EQ = 0, CHORUS, DELAY, REVERB, DISTORTION, COMP, kCount };   // 1.1.47 : + Distorsion, 1.1.54 : + Compresseur
+enum Id { EQ = 0, CHORUS, DELAY, REVERB, DISTORTION, COMP,          // 1.1.47 : + Distorsion, 1.1.54 : + Compresseur
+          SAT, FUZZ, WAH, PHASER, FLANGER, RACK, REVERSE, DIMENSION, FILTER, GEQ, SPLIT, kCount };   // 1.1.70 (FxMore.h)
 inline const char* onParamId (int id)
 {
-    static const char* n[] { "eq_on", "ch_on", "dl_on", "rv_on", "ds_on", "cp_on" };
+    static const char* n[] { "eq_on", "ch_on", "dl_on", "rv_on", "ds_on", "cp_on",
+                             "sa_on", "fz_on", "wa_on", "ph_on", "fl_on", "rk_on", "rs_on", "dm_on", "ft_on", "gq_on", "sp_on" };
     return n[id < 0 ? 0 : id >= kCount ? kCount - 1 : id];
 }
 // 1.1.62 : jusqu'a 3 exemplaires d'un meme effet. Un effet = type + kCount * exemplaire
@@ -153,6 +155,8 @@ struct DelayLine
     inline float readInt (int d) const noexcept { return buf[(size_t) ((w - d) & mask)]; }
     inline void push (float x) noexcept { buf[(size_t) w] = x; w = (w + 1) & mask; }
 };
+
+#include "FxMore.h"
 
 //------------------------------------------------------------------------------
 class Eq
@@ -822,6 +826,8 @@ struct Distortion
                 return x == 0.0f ? 0.0f : (x > 0.0f ? 1.0f : -1.0f) * (1.0f - std::exp (-std::abs (g * x)));
             case 3:   // Dure : ecretage a 0,6
                 return juce::jlimit (-0.6f, 0.6f, x * g);
+            case 5:   // Wavefolder (1.1.70) : au-dela du plafond le signal se replie sur lui-meme (sinus)
+                return std::sin (juce::jlimit (-64.0f, 64.0f, x * g) * 1.5707963f);
             default:  // Asymetrique : +40 dB, atan (1,5 x) / atan (1,5) en positif, 0,5 x en negatif, -30 dB
             {
                 const float in = x * 100.0f * g;
@@ -1029,10 +1035,10 @@ private:
 class Chain
 {
 public:
-    // effet de la case 1..6 (1.1.62 : 5 bits par case, identifiants 0..kIds-1)
-    std::atomic<int> orderPacked { 0 | (1 << 5) | (2 << 10) | (3 << 15) | (4 << 20) | (5 << 25) };
-    static int unpack (int packed, int slot) { return (packed >> (slot * 5)) & 31; }
-    static int pack (const int* o) { int v = 0; for (int i = 0; i < kSlots; ++i) v |= (o[i] & 31) << (i * 5); return v; }
+    // effet de la case 1..6 (1.1.70 : 6 bits par case, identifiants 0..kIds-1)
+    std::atomic<juce::uint64> orderPacked { (juce::uint64) (1 << 6 | 2 << 12 | 3 << 18 | 4 << 24) | ((juce::uint64) 5 << 30) };
+    static int unpack (juce::uint64 packed, int slot) { return (int) ((packed >> (slot * 6)) & 63u); }
+    static juce::uint64 pack (const int* o) { juce::uint64 v = 0; for (int i = 0; i < kSlots; ++i) v |= (juce::uint64) (o[i] & 63) << (i * 6); return v; }
 
     // 1.1.58 : un reglage = sa valeur brute + son parametre + son index de cible de modulation
     struct MP { std::atomic<float>* raw = nullptr; juce::RangedAudioParameter* p = nullptr; int t = -1; };
@@ -1059,6 +1065,13 @@ public:
         q.cpRatio = r ("cp_ratio"); q.cpChar = r ("cp_char"); q.cpInput = r ("cp_input"); q.cpAttack = r ("cp_attack"); q.cpRelease = r ("cp_release");
         q.cpKnee = r ("cp_knee"); q.cpExpand = r ("cp_expand"); q.cpOutput = r ("cp_output"); q.cpMix = r ("cp_mix");
         q.cpHp = r ("cp_hp"); q.cpHpf = r ("cp_hpf"); q.cpBell = r ("cp_bell"); q.cpBellf = r ("cp_bellf"); q.cpBellg = r ("cp_bellg"); q.cpLink = r ("cp_link");
+        for (int t = kFirstMore; t < kCount; ++t)   // 1.1.70 : les pedales decrites par FxMore.h
+        {
+            const auto& d = moreDef (t);
+            auto rx = [&s, k, &d] (const char* key) { const auto id = pid (juce::String (d.prefix) + "_" + key, k); return MP { s.getRawParameterValue (id), s.getParameter (id), Params::modTargetIndex (id) }; };
+            q.more[t - kFirstMore].mode = rx ("mode");
+            for (int i = 0; i < d.nKnobs; ++i) q.more[t - kFirstMore].knob[i] = rx (d.knobs[i].key);
+        }
         }
     }
 
@@ -1069,6 +1082,13 @@ public:
             eq[k].prepare (sr); cho[k].prepare (sr); dly[k].prepare (sr); dist[k].prepare (sr, block); cmp[k].prepare (sr);
             rev[k][0].prepare (sr); rev[k][1].prepare (sr);
             rev[k][1].meter = &rev[k][0].tail;
+            for (int t = kFirstMore; t < kCount; ++t)
+            {
+                auto& u = more[k][t - kFirstMore];
+                if (u == nullptr) u = makeMore (t);
+                if (u != nullptr) u->prepare (sr);
+            }
+            splitFresh[k] = true;
             revCur[k] = 0; revModel[k] = -1; revFade[k] = 1.0f;
         }
         for (auto& s : sw) s = {};
@@ -1081,6 +1101,8 @@ public:
         xfR.assign (tmpR.size(), 0.0f);
         gateBuf.assign (tmpL.size(), 0.0f);
         revGate.assign (tmpL.size(), 0.0f);
+        spGate.assign (tmpL.size(), 0.0f);
+        for (auto* b : { &spInL, &spInR, &spAL, &spAR }) b->assign (tmpL.size(), 0.0f);
         started = false;
         for (auto& s : soft) s = false;
         rampStep = 1.0f / (0.02f * (float) sr);
@@ -1089,64 +1111,156 @@ public:
 
     void process (float* L, float* R, int n, double bpm)
     {
-        if ((int) tmpL.size() < n) { tmpL.resize ((size_t) n); tmpR.resize ((size_t) n); xfL.resize ((size_t) n); xfR.resize ((size_t) n); gateBuf.resize ((size_t) n); revGate.resize ((size_t) n); }   // secours seulement
-        const int packed = orderPacked.load (std::memory_order_relaxed);
+        if ((int) tmpL.size() < n)   // secours seulement
+        {
+            for (auto* b : { &tmpL, &tmpR, &xfL, &xfR, &gateBuf, &revGate, &spGate, &spInL, &spInR, &spAL, &spAR }) b->resize ((size_t) n);
+        }
+        const auto packed = orderPacked.load (std::memory_order_relaxed);
         for (int slot = 0; slot < kSlots; ++slot)
         {
             const int id = unpack (packed, slot);
             if (id < 0 || id >= kIds) continue;
-            const int ty = typeOf (id), k = instOf (id);
-            // 1.1.64 : un choix qui change (voix, mode, courbe, type) ferait un clic : l'effet
-            // s'efface en 20 ms, prend le nouveau choix, puis revient (sans se vider)
-            const bool isOn = on[id] != nullptr && on[id]->load() > 0.5f;
-            const Sw want = wanted (id);
-            if (amt[id] <= 0.0f) sw[id] = want;
-            const bool changing = want.a != sw[id].a || want.b != sw[id].b;
-            if (changing) dip[id] = true;
-            if (! isOn) dip[id] = false;
-            const float target = isOn && ! changing ? 1.0f : 0.0f;
-            if (target == 0.0f && amt[id] <= 0.0f)                    // eteint : le son passe tel quel
-            {
-                if (ty == DELAY) dly[k].tail.addSilence (n); else if (ty == REVERB) rev[k][0].tail.addSilence (n); else if (ty == COMP) cmp[k].meterDb.store (0.0f);
-                continue;
-            }
-            if (amt[id] <= 0.0f)                                        // rallume : on repart d'un effet vide
-            {
-                soft[id] = started;   // 1.1.69 : au tout premier bloc, la rampe d'origine ; ensuite en douceur
-                if (! dip[id])
-                {
-                    if (ty == EQ) eq[k].reset(); else if (ty == CHORUS) cho[k].reset(); else if (ty == DELAY) dly[k].reset(); else if (ty == DISTORTION) dist[k].reset(); else if (ty == COMP) cmp[k].reset();
-                    else { rev[k][0].reset(); rev[k][1].reset(); revModel[k] = -1; revFade[k] = 1.0f; }
-                }
-                dip[id] = false;
-            }
-            const bool full = target == 1.0f && amt[id] >= 1.0f;
-            float* pl = full ? L : tmpL.data();
-            float* pr = full ? R : tmpR.data();
-            const float* gate = nullptr;
-            if (full) soft[id] = true;
-            else
-            {
-                std::copy (L, L + n, pl); std::copy (R, R + n, pr);
-                // fondu marche / arret, calcule avant : l'effet ouvre ou ferme aussi l'ecriture de ses lignes
-                for (int i = 0; i < n; ++i)
-                {
-                    // arrive a la cible, il y reste (avant : il oscillait entre 100 % et 99,9 % a chaque echantillon)
-                    if (target > amt[id]) amt[id] = juce::jmin (1.0f, amt[id] + rampStep);
-                    else if (target < amt[id]) amt[id] = juce::jmax (0.0f, amt[id] - rampStep);
-                    gateBuf[(size_t) i] = soft[id] ? smoothStep (amt[id]) : amt[id];
-                }
-                if (soft[id]) gate = gateBuf.data();
-            }
-            run (id, pl, pr, n, bpm, gate);
-            if (! full)
-                for (int i = 0; i < n; ++i)
-                {
-                    L[i] += (pl[i] - L[i]) * gateBuf[(size_t) i];
-                    R[i] += (pr[i] - R[i]) * gateBuf[(size_t) i];
-                }
+            if (typeOf (id) == SPLIT) slot = runSplit (slot, id, packed, L, R, n, bpm);
+            else runSlot (id, L, R, n, bpm);
         }
         started = true;
+    }
+
+private:
+    enum class Stage { Off, Full, Fading };
+    // marche / arret d'une pedale ; en fondu, remplit gate avec l'ouverture echantillon par echantillon
+    Stage advance (int id, int n, float* gate)
+    {
+        const int ty = typeOf (id), k = instOf (id);
+        // 1.1.64 : un choix qui change (voix, mode, courbe, type) ferait un clic : l'effet
+        // s'efface en 20 ms, prend le nouveau choix, puis revient (sans se vider)
+        const bool isOn = on[id] != nullptr && on[id]->load() > 0.5f;
+        const Sw want = wanted (id);
+        if (amt[id] <= 0.0f) sw[id] = want;
+        const bool changing = want.a != sw[id].a || want.b != sw[id].b;
+        if (changing) dip[id] = true;
+        if (! isOn) dip[id] = false;
+        const float target = isOn && ! changing ? 1.0f : 0.0f;
+        if (target == 0.0f && amt[id] <= 0.0f) return Stage::Off;
+        if (amt[id] <= 0.0f)                                        // rallume : on repart d'un effet vide
+        {
+            soft[id] = started;   // 1.1.69 : au tout premier bloc, la rampe d'origine ; ensuite en douceur
+            if (! dip[id])
+            {
+                if (ty == EQ) eq[k].reset(); else if (ty == CHORUS) cho[k].reset(); else if (ty == DELAY) dly[k].reset(); else if (ty == DISTORTION) dist[k].reset(); else if (ty == COMP) cmp[k].reset();
+                else if (ty == REVERB) { rev[k][0].reset(); rev[k][1].reset(); revModel[k] = -1; revFade[k] = 1.0f; }
+                else if (ty == SPLIT) splitFresh[k] = true;
+                else if (auto& u = more[k][ty - kFirstMore]; u != nullptr) u->reset();
+            }
+            dip[id] = false;
+        }
+        if (target == 1.0f && amt[id] >= 1.0f) { soft[id] = true; return Stage::Full; }
+        for (int i = 0; i < n; ++i)
+        {
+            // arrive a la cible, il y reste (avant : il oscillait entre 100 % et 99,9 % a chaque echantillon)
+            if (target > amt[id]) amt[id] = juce::jmin (1.0f, amt[id] + rampStep);
+            else if (target < amt[id]) amt[id] = juce::jmax (0.0f, amt[id] - rampStep);
+            gate[i] = soft[id] ? smoothStep (amt[id]) : amt[id];
+        }
+        return Stage::Fading;
+    }
+
+    void runSlot (int id, float* L, float* R, int n, double bpm)
+    {
+        const int ty = typeOf (id), k = instOf (id);
+        const Stage st = advance (id, n, gateBuf.data());
+        if (st == Stage::Off)                                       // eteint : le son passe tel quel
+        {
+            if (ty == DELAY) dly[k].tail.addSilence (n); else if (ty == REVERB) rev[k][0].tail.addSilence (n); else if (ty == COMP) cmp[k].meterDb.store (0.0f);
+            return;
+        }
+        if (st == Stage::Full) { run (id, L, R, n, bpm, nullptr); return; }
+        std::copy (L, L + n, tmpL.data()); std::copy (R, R + n, tmpR.data());
+        // l'effet ouvre ou ferme aussi l'ecriture de ses lignes a retard
+        run (id, tmpL.data(), tmpR.data(), n, bpm, soft[id] ? gateBuf.data() : nullptr);
+        for (int i = 0; i < n; ++i)
+        {
+            L[i] += (tmpL[(size_t) i] - L[i]) * gateBuf[(size_t) i];
+            R[i] += (tmpR[(size_t) i] - R[i]) * gateBuf[(size_t) i];
+        }
+    }
+
+    // 1.1.70 : Splitter. Les NA pedales suivantes forment la voie A, les NB d'apres la voie B.
+    // "Deux chaines" : les deux recoivent le meme son, puis on les melange.
+    // "M / S" : A traite le centre, B traite les cotes. Eteint : tout reste en serie.
+    // s = ouverture du splitter (0 = serie, 1 = separe) : le passage de l'un a l'autre est continu.
+    int runSplit (int slot, int id, juce::uint64 packed, float* L, float* R, int n, double bpm)
+    {
+        const int k = instOf (id);
+        const Stage st = advance (id, n, spGate.data());
+        if (st == Stage::Off) return slot;
+        const bool midSide = sw[id].a == 1;
+        const int na = juce::jmin (sw[id].b / 8, kSlots - 1 - slot);
+        const int nb = juce::jmin (sw[id].b % 8, kSlots - 1 - slot - na);
+        auto open = [&] (int i) noexcept { return st == Stage::Full ? 1.0f : spGate[(size_t) i]; };
+        // entree de la voie A
+        for (int i = 0; i < n; ++i)
+        {
+            spInL[(size_t) i] = L[i]; spInR[(size_t) i] = R[i];
+            if (midSide) { const float m = 0.5f * (L[i] + R[i]), s = open (i); L[i] += (m - L[i]) * s; R[i] += (m - R[i]) * s; }
+        }
+        auto lane = [&] (int first, int count)
+        {
+            for (int j = first; j < first + count; ++j)
+            {
+                const int other = unpack (packed, j);
+                if (other >= 0 && other < kIds && typeOf (other) != SPLIT) runSlot (other, L, R, n, bpm);
+            }
+        };
+        lane (slot + 1, na);
+        for (int i = 0; i < n; ++i)
+        {
+            spAL[(size_t) i] = L[i]; spAR[(size_t) i] = R[i];
+            float bl = spInL[(size_t) i], br = spInR[(size_t) i];
+            if (midSide) { bl = 0.5f * (bl - br); br = bl; }
+            const float s = open (i);
+            L[i] += (bl - L[i]) * s; R[i] += (br - R[i]) * s;
+        }
+        lane (slot + 1 + na, nb);
+        // melange des deux voies
+        const auto& m = par[k].more[SPLIT - kFirstMore];
+        auto val = [this] (const MP& x)
+        {
+            if (x.raw == nullptr) return 0.0f;
+            if (mods != nullptr && x.t >= 0 && x.p != nullptr && mods[x.t] != 0.0f)
+                return x.p->convertFrom0to1 (juce::jlimit (0.0f, 1.0f, x.p->getValue() + mods[x.t]));
+            return x.raw->load();
+        };
+        const float ga = More::db (val (m.knob[2])), gb = More::db (val (m.knob[3])), pa = val (m.knob[4]), pb = val (m.knob[5]);
+        const float target[4] { ga * juce::jmin (1.0f, 1.0f - pa), ga * juce::jmin (1.0f, 1.0f + pa), gb * juce::jmin (1.0f, 1.0f - pb), gb * juce::jmin (1.0f, 1.0f + pb) };
+        const float msTarget[2] { ga, gb };
+        if (splitFresh[k])
+        {
+            for (int j = 0; j < 4; ++j) spPan[k][j].snap (target[j]);
+            for (int j = 0; j < 2; ++j) spMs[k][j].snap (msTarget[j]);
+            splitFresh[k] = false;
+        }
+        const float a = smoothCoef (1.0 / rampStep / 0.02, 0.012);
+        for (int i = 0; i < n; ++i)
+        {
+            const float al = spPan[k][0].next (target[0], a), ar = spPan[k][1].next (target[1], a);
+            const float bl = spPan[k][2].next (target[2], a), br = spPan[k][3].next (target[3], a);
+            const float gm = spMs[k][0].next (msTarget[0], a), gs = spMs[k][1].next (msTarget[1], a);
+            float outL, outR;
+            if (midSide)
+            {
+                const float mid = 0.5f * (spAL[(size_t) i] + spAR[(size_t) i]) * gm, side = 0.5f * (L[i] + R[i]) * gs;
+                outL = mid + side; outR = mid - side;
+            }
+            else
+            {
+                outL = 0.5f * (spAL[(size_t) i] * al + L[i] * bl);
+                outR = 0.5f * (spAR[(size_t) i] * ar + R[i] * br);
+            }
+            const float s = open (i);
+            L[i] += (outL - L[i]) * s; R[i] += (outR - R[i]) * s;
+        }
+        return slot + na + nb;
     }
 
 private:
@@ -1203,6 +1317,18 @@ private:
                               v (q.cpBellg, 6.0f), v (q.cpLink, 1.0f) > 0.5f };
             cmp[k].fast = modded;
             cmp[k].process (L, R, n, p);
+        }
+        else if (id >= kFirstMore)
+        {
+            const auto& d = moreDef (id);
+            const auto& m = q.more[id - kFirstMore];
+            float val[kMaxKnobs] {};
+            for (int i = 0; i < d.nKnobs; ++i) val[i] = v (m.knob[i], d.knobs[i].def);
+            if (auto& u = more[k][id - kFirstMore]; u != nullptr)
+            {
+                u->fast = modded;
+                u->process (L, R, n, val, d.nKnobs, sw[fullId].a, gate);
+            }
         }
         else
         {
@@ -1265,12 +1391,17 @@ private:
             case DELAY:      return { c (q.dlMode), 0 };
             case DISTORTION: return { c (q.dsType), c (q.dsOs) };
             case COMP:       return { c (q.cpRatio), c (q.cpChar) };
-            default:         return {};
+            case SPLIT:      { const auto& m = q.more[SPLIT - kFirstMore]; return { c (m.mode), juce::roundToInt (m.knob[0].raw != nullptr ? m.knob[0].raw->load() : 0.0f) * 8
+                                                                                   + juce::roundToInt (m.knob[1].raw != nullptr ? m.knob[1].raw->load() : 0.0f) }; }
+            default:         return typeOf (id) >= kFirstMore ? Sw { c (q.more[typeOf (id) - kFirstMore].mode), 0 } : Sw {};
         }
     }
     Sw sw[kIds] {};
     bool dip[kIds] {}, soft[kIds] {}, started = false;
-    std::vector<float> gateBuf, revGate;
+    std::vector<float> gateBuf, revGate, spGate, spInL, spInR, spAL, spAR;
+    std::unique_ptr<More> more[kInst][kCount - kFirstMore];
+    Smooth spPan[kInst][4], spMs[kInst][2];
+    bool splitFresh[kInst] {};
 
     Eq eq[kInst]; Chorus cho[kInst]; Delay dly[kInst]; Reverb rev[kInst][2]; Distortion dist[kInst];
     int revCur[kInst] {}, revModel[kInst] {};
@@ -1293,6 +1424,7 @@ private:
     MP rvModel {}, rvSend {}, rvMix {}, rvSize {}, rvDecay {}, rvPre {}, rvDamp {}, rvWidth {}, rvLow {}, rvHigh {};
     MP cpRatio {}, cpChar {}, cpInput {}, cpAttack {}, cpRelease {}, cpKnee {}, cpExpand {}, cpOutput {}, cpMix {};
     MP cpHp {}, cpHpf {}, cpBell {}, cpBellf {}, cpBellg {}, cpLink {};
+    struct Extra { MP mode {}; MP knob[kMaxKnobs] {}; } more[kCount - kFirstMore];
     };
     Par par[kInst];
 };

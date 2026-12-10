@@ -49,12 +49,14 @@ inline juce::String instSuffix (int id) { return Fx::instOf (id) > 0 ? " " + juc
 inline juce::String name (int id)
 {
     static const char* n[] { "EQ 3 bandes", "Chorus", "Delay", "Reverb", "Distorsion", "Compresseur" };
-    return n[Fx::typeOf (id)] + instSuffix (id);
+    const int t = Fx::typeOf (id);
+    return juce::String (t < Fx::kFirstMore ? n[t] : Fx::moreDef (t).name) + instSuffix (id);
 }
 inline juce::String shortName (int id)   // cases du panneau (1.1.47 : 5 colonnes, plus etroites)
 {
     static const char* n[] { "EQ", "CHORUS", "DELAY", "REVERB", "DISTO", "COMP" };
-    return n[Fx::typeOf (id)] + instSuffix (id);
+    const int t = Fx::typeOf (id);
+    return juce::String (t < Fx::kFirstMore ? n[t] : Fx::moreDef (t).shortName) + instSuffix (id);
 }
 inline juce::String onId (int id) { return Fx::onPid (id); }
 // 1.1.62 : exemplaire de la fenetre d'effet ouverte. Ses graphes et ses ecrans lisent les reglages
@@ -104,6 +106,14 @@ inline juce::String summary (AxoneProcessor& p, int id)
     auto pq = [&p, k] (const char* b) { return pvRaw (p, Fx::pid (b, k)); };
     auto tq = [&p, k] (const char* b) { return txtRaw (p, Fx::pid (b, k)); };
     if (pvRaw (p, onId (id)) < 0.5f) return U8 ("\xc3\xa9teint \xc2\xb7 son direct");
+    if (const int t = Fx::typeOf (id); t >= Fx::kFirstMore)
+    {
+        const auto& d = Fx::moreDef (t);
+        const juce::String pre = juce::String (d.prefix) + "_";
+        auto q = [&] (const char* key) { return txtRaw (p, Fx::pid (pre + key, k)); };
+        if (t == Fx::SPLIT) return q ("mode") + U8 (" \xc2\xb7 ") + q ("na") + " / " + q ("nb");
+        return q ("mode") + U8 (" \xc2\xb7 ") + q (d.knobs[0].key);
+    }
     switch (Fx::typeOf (id))
     {
         case 0:
@@ -278,11 +288,12 @@ private:
         juce::PopupMenu m;
         m.addSectionHeader ("Ajouter un effet");
         const std::vector<std::pair<juce::String, std::vector<int>>> groups {
-            { "Saturation", { Fx::DISTORTION } },
-            { "Dynamique", { Fx::COMP } },
-            { U8 ("\xc3\x89galisation"), { Fx::EQ } },
-            { "Modulation", { Fx::CHORUS } },
-            { "Espace", { Fx::DELAY, Fx::REVERB } } };
+            { "Saturation", { Fx::DISTORTION, Fx::SAT, Fx::FUZZ } },
+            { "Filtres", { Fx::WAH, Fx::FILTER } },
+            { U8 ("Dynamique et \xc3\xa9galisation"), { Fx::COMP, Fx::EQ, Fx::GEQ } },
+            { "Modulation", { Fx::CHORUS, Fx::PHASER, Fx::FLANGER, Fx::DIMENSION } },
+            { "Espace", { Fx::DELAY, Fx::RACK, Fx::REVERSE, Fx::REVERB } },
+            { "Routage", { Fx::SPLIT } } };
         for (auto& gr : groups)
         {
             m.addSectionHeader (gr.first);
@@ -1084,6 +1095,8 @@ private:
     bool wasDark = Soft::dark;
 };
 
+#include "FxMoreUi.h"
+
 //==============================================================================
 // Fenetre d'un effet
 class Window : public juce::Component, private juce::Timer
@@ -1161,7 +1174,12 @@ public:
     {
         const int t = type();
         juce::String s;
-        if (t == Fx::DELAY) s = txt (proc, "dl_mode");
+        if (t >= Fx::kFirstMore)
+        {
+            const auto& d = Fx::moreDef (t);
+            s = style == 1 ? txt (proc, juce::String (d.prefix) + "_mode") : juce::String (d.name);
+        }
+        else if (t == Fx::DELAY) s = txt (proc, "dl_mode");
         else if (t == Fx::DISTORTION) s = txt (proc, "ds_type");
         else if (style == 1)
             s = t == Fx::EQ ? juce::String ("3 bandes") : txt (proc, t == Fx::CHORUS ? "ch_voices" : t == Fx::REVERB ? "rv_model" : "cp_char");
@@ -1190,7 +1208,7 @@ public:
         {
             Pedal::plate (g, R (40.0f, 28.0f, 270.0f, 62.0f), title(), t, 1, 28.0f);
             static const char* names[] { "EQ", "CHORUS", "DELAY", "REVERB", "DISTORTION", "COMPRESSOR" };
-            Pedal::tag (g, R (326.0f, 46.0f, 124.0f, 26.0f), names[t]);
+            Pedal::tag (g, R (326.0f, 46.0f, 124.0f, 26.0f), t < Fx::kFirstMore ? juce::String (names[t]) : juce::String (Fx::moreDef (t).shortName));
         }
         for (auto& wl : wells) Pedal::well (g, wl.r.toFloat(), wl.radius);
         for (auto& l : labels)
@@ -1256,6 +1274,16 @@ public:
             centreIn (9, 861.0f, 330.0f, 232.0f);
             if (style == 0) foot (820.0f, 570.0f, 90.0f, 770.0f, 615.0f);
             else            foot (434.0f, 574.0f, 90.0f, 398.0f, 620.0f);
+        }
+        else if (t == Fx::GEQ)
+        {
+            well (36.0f, 102.0f, 888.0f, 56.0f, 22.0f);
+            segs[0]->setBounds (R (44.0f, 106.0f, 872.0f, 48.0f));
+            graph->setBounds (R (36.0f, 172.0f, 888.0f, 358.0f));
+            wells.push_back ({ graph->getBounds().expanded (juce::roundToInt (7.0f * k)), 22.0f });
+            well (36.0f, 544.0f, 200.0f, 116.0f, 22.0f);
+            centreIn (0, 136.0f, 544.0f, 116.0f);
+            foot (430.0f, 552.0f, 100.0f, 398.0f, 602.0f);
         }
         else if (style == 0)   // ---- A
         {
@@ -1362,7 +1390,7 @@ public:
             }
         }
         // cadre arrondi autour des graphes poses directement sur le corps (sinon coins carres)
-        if (t == Fx::EQ || style == 0)
+        if (t != Fx::GEQ && (t == Fx::EQ || style == 0))
         {
             auto frame = graph->getBounds();
             if (tailView != nullptr && tailView->isVisible()) frame = frame.getUnion (tailView->getBounds());
@@ -1406,13 +1434,25 @@ private:
                 if (style == 0) { mainKnobs = { 0, 1, 2 }; smallKnobs = { 3, 4, 5, 6, 7, 8 }; }
                 else { bigKnob = 2; otherKnobs = { { 3, 150.0f }, { 4, 300.0f }, { 0, 660.0f }, { 1, 810.0f } }; smallKnobs = { 5, 6, 7, 8 }; }
                 break;
-            default: break;
+            default:
+                if (type() >= Fx::kFirstMore && type() != Fx::GEQ)
+                {
+                    const auto& d = Fx::moreDef (type());
+                    for (int i = 0; i < d.nKnobs; ++i) (d.knobs[i].main ? mainKnobs : smallKnobs).push_back (i);
+                    if (style == 1 && ! mainKnobs.empty())
+                    {
+                        bigKnob = mainKnobs[0];
+                        for (size_t i = 1; i < mainKnobs.size(); ++i) otherKnobs.push_back ({ mainKnobs[i], 0.0f });
+                    }
+                }
+                break;
         }
     }
     int knobSizeFor (int i) const
     {
         const int t = type();
         if (t == Fx::EQ) return (i == 9 || i % 3 == 1) ? 108 : 52;
+        if (t == Fx::GEQ) return 62;
         const int j = t == Fx::DELAY && (i == 2 || i == 3) ? i - 2 : i;   // knobs de temps en ms : comme les notes
         if (j == bigKnob) return 220;
         for (auto& o : otherKnobs) if (o.first == j) return 124;
@@ -1510,10 +1550,21 @@ private:
         {
             graph = new DistGraph (proc);
             auto* s = seg ("ds_type");
-            s->subs = { "chaude", "nasale", "musicale", "nette", U8 ("une moiti\xc3\xa9") };
+            s->subs = { "chaude", "nasale", "musicale", "nette", U8 ("une moiti\xc3\xa9"), U8 ("repli\xc3\xa9") };
             seg ("ds_os");
             knob ("ds_drive", "DRIVE", 70); knob ("ds_tone", "TON", 70); knob ("ds_level", "NIVEAU", 70); knob ("ds_mix", "MIX", 70);
             help = U8 ("\xc3\x97" "2 / \xc3\x97" "4 : la courbe travaille plus vite que l'audio, les aigus ne se replient pas. \xc3\x97" "1 : le son brut, comme l'original.");
+        }
+        else if (type() >= Fx::kFirstMore)
+        {
+            const auto& d = Fx::moreDef (type());
+            const juce::String pre = juce::String (d.prefix) + "_";
+            graph = new MoreGraph (proc, fxId);
+            seg ((pre + "mode").toRawUTF8());
+            if (type() == Fx::GEQ) knob ("gq_out", "SORTIE", 64);
+            else
+                for (int i = 0; i < d.nKnobs; ++i)
+                    knob ((pre + d.knobs[i].key).toRawUTF8(), juce::String::fromUTF8 (d.knobs[i].label), 64);
         }
         else
         {
@@ -1587,6 +1638,16 @@ private:
     // delay : notes ou ms selon SYNC, TEMPS D grise si inutile, HAAS seulement en mode Haas
     void updateStates()
     {
+        if (type() == Fx::WAH && knobs.size() >= 6)   // en Manuel, le son ne pilote rien
+        {
+            const float a = pv (proc, "wa_mode") > 0.5f ? 1.0f : 0.4f;
+            knobs[1]->setAlpha (a); knobs[4]->setAlpha (a); knobs[5]->setAlpha (a);
+        }
+        if (type() == Fx::SPLIT && knobs.size() >= 6)   // en M / S, pas de panoramique
+        {
+            const float a = pv (proc, "sp_mode") > 0.5f ? 0.4f : 1.0f;
+            knobs[4]->setAlpha (a); knobs[5]->setAlpha (a);
+        }
         if (type() == Fx::COMP && knobs.size() >= 10)   // reglages du detecteur grises si leur filtre est coupe
         {
             const float hp = pv (proc, "cp_hp") > 0.5f ? 1.0f : 0.4f, bell = pv (proc, "cp_bell") > 0.5f ? 1.0f : 0.4f;

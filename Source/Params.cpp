@@ -304,7 +304,7 @@ namespace Params
         // 1.1.47 : Distorsion du multi-effet (5 courbes, filtre, niveau, mix, surechantillonnage)
         l.add (std::make_unique<APB> (juce::ParameterID { Fx::pid ("ds_on", inst), 1 }, Fx::pname ("Distorsion On", inst), false));
         l.add (std::make_unique<APC> (juce::ParameterID { Fx::pid ("ds_type", inst), 1 }, Fx::pname ("Distorsion Courbe", inst),
-                                      juce::StringArray { "Tube", "Diode", "Douce", "Dure", "Asym." }, 1));
+                                      juce::StringArray { "Tube", "Diode", "Douce", "Dure", "Asym.", "Wavefolder" }, 1));
         l.add (std::make_unique<APF> (juce::ParameterID { Fx::pid ("ds_drive", inst), 1 }, Fx::pname ("Distorsion Drive", inst), juce::NormalisableRange<float> (-12.0f, 36.0f), 0.0f, fmt (dbv)));
         l.add (std::make_unique<APF> (juce::ParameterID { Fx::pid ("ds_tone", inst), 1 }, Fx::pname ("Distorsion Ton", inst), skewed (200.0f, 20000.0f, 3000.0f), 20000.0f, fmt (hz)));
         l.add (std::make_unique<APF> (juce::ParameterID { Fx::pid ("ds_level", inst), 1 }, Fx::pname ("Distorsion Niveau", inst), juce::NormalisableRange<float> (-36.0f, 12.0f), 0.0f, fmt (dbv)));
@@ -345,6 +345,33 @@ namespace Params
                                           juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, fmt (pct)));
         // 1.1.62 : exemplaires 2 et 3 de chaque effet du multi-effet (a la fin : rien ne bouge avant)
         for (int inst = 1; inst < Fx::kInst; ++inst) { fxA (inst); fxB (inst); }
+        // 1.1.70 : les nouvelles pedales (FxMore.h), 3 exemplaires chacune, a la fin
+        auto number = [] (float v) { return juce::String (juce::roundToInt (v)); };
+        auto side = [] (float v) { const int n = juce::roundToInt (std::abs (v) * 100.0f); return n == 0 ? juce::String ("C") : juce::String (v < 0.0f ? "G " : "D ") + juce::String (n); };
+        for (int inst = 0; inst < Fx::kInst; ++inst)
+            for (int t = Fx::kFirstMore; t < Fx::kCount; ++t)
+            {
+                const auto& d = Fx::moreDef (t);
+                const juce::String pre = juce::String (d.prefix) + "_", title (d.name);
+                l.add (std::make_unique<APB> (juce::ParameterID { Fx::pid (pre + "on", inst), 1 }, Fx::pname (title + " On", inst), false));
+                juce::StringArray modes;
+                for (int m = 0; m < 6 && d.modes[m] != nullptr; ++m) modes.add (juce::String::fromUTF8 (d.modes[m]));
+                l.add (std::make_unique<APC> (juce::ParameterID { Fx::pid (pre + "mode", inst), 1 }, Fx::pname (title + " Mode", inst), modes, d.defMode));
+                for (int i = 0; i < d.nKnobs; ++i)
+                {
+                    const auto& k = d.knobs[i];
+                    const auto id = Fx::pid (pre + k.key, inst);
+                    const auto name = Fx::pname (title + " " + k.name, inst);
+                    const auto range = k.unit == Fx::uInt ? juce::NormalisableRange<float> (k.lo, k.hi, 1.0f)
+                                     : k.centre > 0.0f ? skewed (k.lo, k.hi, k.centre) : juce::NormalisableRange<float> (k.lo, k.hi);
+                    if (k.unit == Fx::uHz)       F (id, name, range, k.def, fmt (hz));
+                    else if (k.unit == Fx::uMs)  F (id, name, range, k.def, fmt (ms));
+                    else if (k.unit == Fx::uDb)  F (id, name, range, k.def, fmt (dbv));
+                    else if (k.unit == Fx::uInt) F (id, name, range, k.def, fmt (number));
+                    else if (k.unit == Fx::uPan) F (id, name, range, k.def, fmt (side));
+                    else                         F (id, name, range, k.def, fmt (pct));
+                }
+            }
         return l;
     }
 
@@ -419,6 +446,13 @@ namespace Params
             for (int l = 1; l <= kNumLfos; ++l) a.add ("l" + juce::String (l) + "_drift");   // 1.1.62
             for (int inst = 1; inst < Fx::kInst; ++inst)                                    // 1.1.62 : copies des effets
                 for (auto* k : fxMods) a.add (Fx::pid (k, inst));
+            for (int inst = 0; inst < Fx::kInst; ++inst)                                    // 1.1.70 : nouvelles pedales
+                for (int t = Fx::kFirstMore; t < Fx::kCount; ++t)
+                {
+                    const auto& d = Fx::moreDef (t);
+                    for (int i = 0; i < d.nKnobs; ++i)
+                        if (d.knobs[i].unit != Fx::uInt) a.add (Fx::pid (juce::String (d.prefix) + "_" + d.knobs[i].key, inst));
+                }
             return a;
         }();
         return t;
