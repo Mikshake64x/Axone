@@ -8,7 +8,7 @@
 class HubSendPanel : public juce::Component
 {
 public:
-    explicit HubSendPanel (AxoneProcessor& p) : proc (p)
+    explicit HubSendPanel (AxoneProcessor& p) : proc (p), developer (HubSync::isDeveloper())
     {
         patch = proc.makePatch (proc.presetName, proc.presetCategory);
         if (proc.presetAuthor.isNotEmpty()) patch.setProperty ("author", proc.presetAuthor, nullptr);
@@ -20,7 +20,7 @@ public:
 
         newTagBtn.onClick = [this] { newTag.setVisible (true); newTag.grabKeyboardFocus(); newTagBtn.setVisible (false); };
         addAndMakeVisible (newTagBtn);
-        for (auto* ed : { &newTag, &note })
+        for (auto* ed : { &newTag, &note, &pseudo })
         {
             ed->setColour (juce::TextEditor::backgroundColourId, juce::Colours::transparentBlack);
             ed->setColour (juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
@@ -28,6 +28,19 @@ public:
             ed->setColour (juce::TextEditor::textColourId, Soft::ink);
             ed->setColour (juce::TextEditor::highlightColourId, Soft::accent.withAlpha (0.3f));
         }
+        // sans cle developpeur : qui envoie (retenu pour la fois suivante)
+        pseudo.setFont (Soft::font (14.5f, true));
+        pseudo.setInputRestrictions (40);
+        pseudo.setIndents (10, 0);
+        pseudo.setJustification (juce::Justification::centredLeft);
+        pseudo.setTextToShowWhenEmpty (U8 ("Ton pseudo"), Soft::muted);
+        const auto saved = HubSync::config().pseudo;
+        const auto forced = juce::SystemStats::getEnvironmentVariable ("AXONE_PSEUDO", {});   // essais
+        pseudo.setText (forced.isNotEmpty() ? forced : saved.isNotEmpty() ? saved : proc.authorName, juce::dontSendNotification);
+        pseudo.applyColourToAllText (Soft::ink);
+        addChildComponent (pseudo);
+        pseudo.setVisible (! developer);
+
         newTag.setFont (Soft::font (13.5f, true));
         newTag.setInputRestrictions (24);
         newTag.setTextToShowWhenEmpty (U8 ("Nom du tag, puis Entr\xc3\xa9" "e"), Soft::muted);
@@ -72,6 +85,13 @@ public:
         m.name = proc.presetName;
         m.category = proc.presetCategory;
         m.note = note.getText().trim();
+        m.author = developer ? proc.presetAuthor : pseudo.getText().trim();
+        if (! developer)
+        {
+            if (m.author.isEmpty()) { setStatus (U8 ("\xc3\x89" "cris ton pseudo."), Soft::coral); pseudo.grabKeyboardFocus(); return; }
+            HubSync::remember ("pseudo", m.author);
+            m.sender = HubSync::senderId();
+        }
         for (auto* c : chips) if (c->getToggleState()) m.tags.add (c->getName());
         auto copy = patch.createCopy();
         if (m.note.isNotEmpty()) copy.setProperty ("note", m.note, nullptr);
@@ -100,7 +120,7 @@ public:
         g.drawText ("Envoyer au Hub", 16, 12, 200, 24, juce::Justification::centredLeft);
         g.setColour (Soft::muted);
         g.setFont (Soft::font (13.0f));
-        g.drawText ("section Presets dev", 16, 12, getWidth() - 32, 24, juce::Justification::centredRight);
+        g.drawText (developer ? "section Presets dev" : U8 ("envoy\xc3\xa9 \xc3\xa0 Side Key System"), 16, 12, getWidth() - 32, 24, juce::Justification::centredRight);
 
         label (g, "SON", 46);
         const juce::Rectangle<float> son (16.0f, 64.0f, (float) getWidth() - 32.0f, 40.0f);
@@ -114,10 +134,15 @@ public:
         g.setFont (Soft::font (13.0f));
         g.drawText (proc.presetCategory, son.withTrimmedRight (14.0f), juce::Justification::centredRight, true);
 
-        label (g, "CE QUI PART", 114);
-        const juce::Rectangle<float> box (16.0f, 132.0f, (float) getWidth() - 32.0f, (float) filesH());
+        if (! developer)
+        {
+            label (g, "TON PSEUDO", 114);
+            Soft::inset (g, juce::Rectangle<float> (16.0f, 132.0f, (float) getWidth() - 32.0f, 36.0f), 14.0f, 3);
+        }
+        label (g, "CE QUI PART", filesY());
+        const juce::Rectangle<float> box (16.0f, (float) filesY() + 18.0f, (float) getWidth() - 32.0f, (float) filesH());
         Soft::inset (g, box, 14.0f, 3);
-        int y = 138;
+        int y = filesY() + 24;
         fileRow (g, y, true, "Le preset", {});
         y += kFileRow;
         for (auto& t : tables)
@@ -165,7 +190,8 @@ private:
     }
 
     int filesH() const { return 12 + kFileRow * (1 + juce::jmax (1, (int) tables.size())); }
-    int tagsY() const { return 132 + filesH() + 12; }
+    int filesY() const { return developer ? 114 : 176; }   // le pseudo prend une rangee
+    int tagsY() const { return filesY() + 18 + filesH() + 12; }
     int noteY() const { return tagsY() + 24 + chipRows * 32 + 6; }
 
     // les tags a la suite, autant de rangees qu'il faut
@@ -180,6 +206,7 @@ private:
             c.setBounds (x, y, w, 28);
             x += w + 6;
         };
+        pseudo.setBounds (22, 134, width - 44, 32);
         for (auto* c : chips)
             place (*c, juce::roundToInt (juce::GlyphArrangement::getStringWidth (juce::Font (Soft::font (13.0f, true)), c->getName())) + 26);
         place (newTagBtn, 104);
@@ -232,7 +259,7 @@ private:
         sent = error.isEmpty();
         if (sent)
         {
-            setStatus (U8 ("Envoy\xc3\xa9 : le son est dans le Hub."), Soft::accentDk);
+            setStatus (developer ? U8 ("Envoy\xc3\xa9 : le son est dans le Hub.") : U8 ("Envoy\xc3\xa9, merci !"), Soft::accentDk);
             ok.setVisible (false);
             cancel.setButtonText ("Fermer");
         }
@@ -246,6 +273,8 @@ private:
     void close() { if (auto* box = findParentComponentOfClass<juce::CallOutBox>()) box->dismiss(); }
 
     AxoneProcessor& proc;
+    const bool developer;
+    juce::TextEditor pseudo;
     juce::ValueTree patch;
     std::vector<HubSync::Table> tables;
     juce::OwnedArray<TagChip> chips;

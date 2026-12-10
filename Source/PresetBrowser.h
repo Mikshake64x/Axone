@@ -181,8 +181,8 @@ public:
         for (auto* b : { &delBtn, &folderBtn, &closeBtn, &importBtn, &saveBtn }) addAndMakeVisible (b);
         // 1.1.31 : enregistrer le son en cours, importer des .axpreset (copies dans le dossier des sons)
         saveBtn.onClick = [this] { if (onSave) onSave (&saveBtn); };
-        // 1.1.72 : envoyer le son choisi au Hub (developpeur seulement, voir HubSync.h)
-        addChildComponent (sendBtn);
+        // 1.1.73 : envoyer le son choisi a Side Key System (tout le monde, voir HubSync.h)
+        addAndMakeVisible (sendBtn);
         sendBtn.setColour (juce::TextButton::textColourOffId, Soft::accentDk);
         sendBtn.onClick = [this] { if (onSend) onSend (&sendBtn); };
         importBtn.onClick = [this] { importPresets(); };
@@ -219,7 +219,6 @@ public:
     {
         rebuildSections();
         items = proc.presetList();
-        sendBtn.setVisible (HubSync::enabled());
         sendBtn.setColour (juce::TextButton::textColourOffId, Soft::accentDk);
         // recherche : nom ou theme, sans tenir compte des majuscules ni des accents
         const auto q = fold (search.getText().trim());

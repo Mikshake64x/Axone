@@ -5,13 +5,14 @@
 // Le paquet est un zip : preset.axpreset + tables/<nom>.wav pour les tables PERSO seulement
 // (les tables integrees, "builtin:", "premium:" et "analog:", sont deja dans Axone). Dans le preset,
 // une table jointe est notee "hubtable:<nom>" ; le Hub remet le chemin local a l'installation.
-// Reserve au developpeur : rien ne s'affiche sans %APPDATA%\SideKeySystem\devsync.json (ecrit par le Hub).
+// 1.1.73 : TOUT LE MONDE peut envoyer (un pseudo, rien a installer). Avec la cle developpeur dans
+// %APPDATA%\SideKeySystem\devsync.json, l'envoi est celui du developpeur ; lui seul voit les sons.
 namespace HubSync
 {
     inline const char* const kTableKeys[] { "table1", "table2", "table1b", "table2b" };
     inline const char* const kTableSlots[] { "OSC 1, table 1", "OSC 2, table 1", "OSC 1, table 2", "OSC 2, table 2" };
 
-    struct Config { juce::String key, server; juce::StringArray tags; };
+    struct Config { juce::String key, server, pseudo; juce::StringArray tags; };
 
     inline juce::File configFile()
     {
@@ -27,12 +28,30 @@ namespace HubSync
         const auto v = juce::JSON::parse (configFile());
         c.key = v.getProperty ("key", {}).toString().trim();
         c.server = v.getProperty ("server", "https://license.sidekey.fr").toString().trim();
+        c.pseudo = v.getProperty ("pseudo", {}).toString().trim();
         if (auto* a = v.getProperty ("tags", {}).getArray())
             for (auto& t : *a) c.tags.addIfNotAlreadyThere (t.toString());
         return c;
     }
 
-    inline bool enabled() { return config().key.isNotEmpty(); }
+    inline bool isDeveloper() { return config().key.isNotEmpty(); }
+
+    inline void remember (const char* name, const juce::var& value)
+    {
+        auto v = juce::JSON::parse (configFile());
+        if (v.getDynamicObject() == nullptr) v = juce::var (new juce::DynamicObject());
+        v.getDynamicObject()->setProperty (name, value);
+        configFile().getParentDirectory().createDirectory();
+        configFile().replaceWithText (juce::JSON::toString (v));
+    }
+
+    // tire au hasard au premier envoi : le serveur ne laisse remplacer un son qu'a celui qui l'a envoye
+    inline juce::String senderId()
+    {
+        auto id = juce::JSON::parse (configFile()).getProperty ("sender", {}).toString();
+        if (id.length() < 16) { id = juce::Uuid().toString(); remember ("sender", id); }
+        return id;
+    }
 
     inline juce::StringArray defaultTags()
     {
@@ -50,14 +69,12 @@ namespace HubSync
     // un tag ajoute par l'utilisateur est propose les fois suivantes
     inline void rememberTag (const juce::String& tag)
     {
-        auto v = juce::JSON::parse (configFile());
-        auto* o = v.getDynamicObject();
-        if (o == nullptr || tag.isEmpty() || defaultTags().contains (tag)) return;
+        if (tag.isEmpty() || defaultTags().contains (tag)) return;
         juce::Array<juce::var> list;
-        if (auto* a = o->getProperty ("tags").getArray()) list = *a;
+        const auto saved = juce::JSON::parse (configFile()).getProperty ("tags", {});
+        if (auto* a = saved.getArray()) list = *a;
         list.addIfNotAlreadyThere (tag);
-        o->setProperty ("tags", list);
-        configFile().replaceWithText (juce::JSON::toString (v));
+        remember ("tags", list);
     }
 
     inline bool isCustomTable (const juce::String& src)
@@ -116,7 +133,7 @@ namespace HubSync
 
     struct Message
     {
-        juce::String name, category, note;
+        juce::String name, category, note, author, sender;
         juce::StringArray tags, tables;
         juce::MemoryBlock package;
     };
@@ -133,14 +150,17 @@ namespace HubSync
         o->setProperty ("name", m.name);
         o->setProperty ("category", m.category);
         o->setProperty ("note", m.note);
-        o->setProperty ("machine", juce::SystemStats::getComputerName());
+        const bool developer = c.key.isNotEmpty();
+        o->setProperty ("machine", developer ? juce::SystemStats::getComputerName() : juce::String());   // rien sur le PC des autres
+        o->setProperty ("author", m.author);
+        if (! developer) o->setProperty ("sender", m.sender);
         o->setProperty ("tags", list (m.tags));
         o->setProperty ("tables", list (m.tables));
         o->setProperty ("package", b64.toString());
         int status = 0;
-        auto url = juce::URL (c.server + "/v1/dev-presets").withPOSTData (juce::JSON::toString (body, true));
+        auto url = juce::URL (c.server + (developer ? "/v1/dev-presets" : "/v1/dev-presets/submit")).withPOSTData (juce::JSON::toString (body, true));
         auto stream = url.createInputStream (juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inPostData)
-                                                 .withExtraHeaders ("Authorization: Bearer " + c.key + "\r\nContent-Type: application/json")
+                                                 .withExtraHeaders ((developer ? "Authorization: Bearer " + c.key + "\r\n" : juce::String()) + "Content-Type: application/json")
                                                  .withConnectionTimeoutMs (30000)
                                                  .withStatusCode (&status)
                                                  .withHttpRequestCmd ("POST"));
@@ -148,7 +168,9 @@ namespace HubSync
         if (status == 200 && (bool) reply.getProperty ("ok", false)) return {};
         if (status == 401) return juce::String::fromUTF8 ("Cl\xc3\xa9 dev refus\xc3\xa9" "e.");
         if (status == 404) return juce::String::fromUTF8 ("Le serveur n'a pas encore la section presets.");
-        if (status == 413) return juce::String::fromUTF8 ("Trop gros : 9 Mo au maximum.");
+        if (status == 413) return juce::String::fromUTF8 ("Trop gros : les tables de ce son d\xc3\xa9passent la limite.");
+        if (status == 429) return juce::String::fromUTF8 ("Trop d'envois aujourd'hui : r\xc3\xa9" "essaie demain.");
+        if (status == 507) return juce::String::fromUTF8 ("La bo\xc3\xaete de r\xc3\xa9" "ception est pleine, pr\xc3\xa9viens Side Key System.");
         if (status == 0) return juce::String::fromUTF8 ("Pas de connexion au serveur.");
         return "Erreur du serveur (" + juce::String (status) + ").";
     }
