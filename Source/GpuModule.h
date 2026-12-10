@@ -87,7 +87,8 @@ public:
     void updateGlArea();
     // 1.1.59 : ecran pose sur d'autres commandes (fenetres d'effets) : son rendu est une image
     // que son paint() peint a sa place (paintGlImage), au lieu d'un trou dans l'interface
-    void setCompositeAsImage (bool b) { asImage = b; }
+    // 1.1.64 : opaque, pour qu'une nouvelle image ne fasse pas repeindre la fenetre derriere
+    void setCompositeAsImage (bool b) { asImage = b; setOpaque (b); }
 
     // Options > Image : anticrénelage (0/2/4/8), synchro verticale, images/s
     // (>= 60 : calé sur l'écran, sinon cadence fixe)

@@ -513,6 +513,17 @@ juce::String AxoneProcessor::renderOffline (AxoneProcessor& src, const juce::Fil
             if (pos == 0) midi.addEvent (juce::MidiMessage::noteOn (1, chord[k], 0.8f), k * 3);
             if (offAt >= pos && offAt < pos + n) midi.addEvent (juce::MidiMessage::noteOff (1, chord[k]), offAt - pos);
         }
+        // verification (1.1.64) : AXONE_RENDERSWITCH="rv_model:1,2,4,0" change ce choix toutes les 0,4 s
+        {
+            static const auto sw = juce::SystemStats::getEnvironmentVariable ("AXONE_RENDERSWITCH", {});
+            const int every = (int) (0.4 * sr);
+            if (sw.isNotEmpty() && pos > 0 && pos / every != (pos - block) / every && pos < offAt)
+            {
+                const auto values = juce::StringArray::fromTokens (sw.fromFirstOccurrenceOf (":", false, false), ",", "");
+                if (auto* prm = p->apvts.getParameter (sw.upToFirstOccurrenceOf (":", false, false)))
+                    prm->setValueNotifyingHost (prm->convertTo0to1 (values[(pos / every - 1) % juce::jmax (1, values.size())].getFloatValue()));
+            }
+        }
         const double t0 = juce::Time::getMillisecondCounterHiRes();
         p->processBlock (buf, midi);
         busy += juce::Time::getMillisecondCounterHiRes() - t0;
@@ -543,25 +554,29 @@ void AxoneProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     clipOs = std::make_unique<juce::dsp::Oversampling<float>> (2, 2, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false);
     clipOs->initProcessing ((size_t) clipOsBlock);
     for (auto& c : clipper) { c.setOversamplingFactor (4); c.setCeilingDb (-0.5f); c.reset(); }
+    clipDry.setSize (2, clipOsBlock);
+    // deja allume au demarrage : pas de fondu (son identique)
+    clipMix = apvts.getRawParameterValue ("sc_on")->load() > 0.5f ? 1.0f : 0.0f;
+    clipWarm = 0;
 }
 
 void AxoneProcessor::softClip (juce::AudioBuffer<float>& buffer)
 {
     if (scOn == nullptr) scOn = apvts.getRawParameterValue ("sc_on");
-    const bool on = scOn->load() > 0.5f && clipOs != nullptr && buffer.getNumChannels() >= 2;
-    if (! on)
-    {
-        if (clipWasOn) { clipOs->reset(); for (auto& c : clipper) c.reset(); }
-        clipWasOn = false;
-        clipLevel.store (0.0f);
-        return;
-    }
-    clipWasOn = true;
+    if (clipOs == nullptr || buffer.getNumChannels() < 2) { clipLevel.store (0.0f); return; }
+    const bool on = scOn->load() > 0.5f;
+    if (! on && clipMix <= 0.0f) { clipWarm = 0; clipLevel.store (0.0f); return; }
+    // on vient de l'allumer : filtres vides, on les laisse se remplir (son direct) avant le fondu
+    if (on && clipMix <= 0.0f && clipWarm == 0) { clipOs->reset(); for (auto& c : clipper) c.reset(); clipWarm = 128; }
+    const float step = 1.0f / (0.012f * (float) juce::jmax (8000.0, rate.load()));   // fondu de 12 ms
     juce::dsp::AudioBlock<float> all (buffer.getArrayOfWritePointers(), 2, (size_t) buffer.getNumSamples());
     float act = 0.0f;
     for (size_t start = 0; start < all.getNumSamples(); start += (size_t) clipOsBlock)
     {
-        auto blk = all.getSubBlock (start, juce::jmin ((size_t) clipOsBlock, all.getNumSamples() - start));
+        const int n = (int) juce::jmin ((size_t) clipOsBlock, all.getNumSamples() - start);
+        auto blk = all.getSubBlock (start, (size_t) n);
+        const bool blend = ! on || clipMix < 1.0f;
+        if (blend) for (int ch = 0; ch < 2; ++ch) clipDry.copyFrom (ch, 0, blk.getChannelPointer ((size_t) ch), n);
         auto up = clipOs->processSamplesUp (blk);
         for (size_t ch = 0; ch < 2; ++ch)
         {
@@ -570,8 +585,20 @@ void AxoneProcessor::softClip (juce::AudioBuffer<float>& buffer)
             act = juce::jmax (act, clipper[ch].getClipAmount());
         }
         clipOs->processSamplesDown (blk);
+        if (! blend) continue;
+        float* L = blk.getChannelPointer (0);
+        float* R = blk.getChannelPointer (1);
+        const float* dl = clipDry.getReadPointer (0);
+        const float* dr = clipDry.getReadPointer (1);
+        for (int i = 0; i < n; ++i)
+        {
+            if (on && clipWarm > 0) --clipWarm;
+            else clipMix = juce::jlimit (0.0f, 1.0f, clipMix + (on ? step : -step));
+            L[i] = dl[i] + clipMix * (L[i] - dl[i]);
+            R[i] = dr[i] + clipMix * (R[i] - dr[i]);
+        }
     }
-    clipLevel.store (act);
+    clipLevel.store (on ? act : 0.0f);
 }
 
 void AxoneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)

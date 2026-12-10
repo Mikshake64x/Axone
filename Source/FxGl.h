@@ -40,7 +40,7 @@ public:
     Theme getTheme();
     Soft::InsetFrame frame;   // creux comme le LFO, par-dessus l'ecran
     void resized() override { frame.setBounds (getLocalBounds()); }
-    int maxFrameRate() const override { return 60; }
+    int maxFrameRate() const override { return 30; }   // 1.1.64 : petites machines (30 i/s suffisent)
     // effet eteint (ou rien a montrer) : plus d'image, sauf si un reglage ou le theme change
     bool wantsFrame() override { return animating() || stateSig() != drawnSig.load(); }
 

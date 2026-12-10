@@ -242,7 +242,10 @@ private:
     SoftClipper clipper[2];
     std::unique_ptr<juce::dsp::Oversampling<float>> clipOs;
     int clipOsBlock = 0;
-    bool clipWasOn = false;
+    // 1.1.64 : allumer / couper le soft clip en fondu (avant : saut = clic)
+    float clipMix = 0.0f;            // 0 = son direct, 1 = soft clip
+    int clipWarm = 0;                // echantillons d'amorcage du surechantillonneur avant le fondu
+    juce::AudioBuffer<float> clipDry;
     std::atomic<float>* scOn = nullptr;
     void softClip (juce::AudioBuffer<float>& buffer);
 public:

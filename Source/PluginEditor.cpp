@@ -1519,6 +1519,20 @@ void AxonePanel::timerCallback()
                 if (extra < 0) extra = proc.addMod (SynthEngine::srcLfo0 + 1, Params::modTargetIndex ("o2_pos"), 0.4f);
                 else { proc.removeMod (extra); extra = -1; }
             }
+            else if (modTest == 8)   // 1.1.64 : boutons de modele des effets en rafale, fenetres ouvertes
+            {
+                static juce::Random rnd (99);
+                if (auditTick % 40 == 0 || ! fxOpen())
+                {
+                    const int type = rnd.nextInt (Fx::kCount);
+                    if (! proc.isFxShown (type)) proc.addFx (type);
+                    openFx (type);
+                }
+                else if (auditTick % 2 == 0) fxWin->clickRandomChoice (rnd);
+                if (auditTick % 300 == 0)
+                    juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("axone_modtest.txt")
+                        .replaceWithText (juce::String (auditTick) + " tics, toujours vivant\n");
+            }
             else if (modTest == 7 && auditTick == 64)   // 1.1.62 : pastilles sur deux lignes (capture)
             {
                 const int E1 = 0, E2 = 1, L1 = SynthEngine::srcLfo0, L2 = SynthEngine::srcLfo0 + 1, M3 = Params::kNumEnvs + Params::kNumLfos + 2, M10 = Params::kNumEnvs + Params::kNumLfos + 9;
@@ -1994,9 +2008,10 @@ void AxonePanel::openBrowser()
     parkTables (true);   // 1.1.58 : avant, seulement suspendus : ils passaient devant la page des presets
     browser->setVisible (true);
     updateSrcGl();
-    browser->toFront (true);
+    // 1.1.64 : la page des presets ne prend plus le clavier (Ableton garde le clavier MIDI) ;
+    // un clic dans la recherche le donne
+    browser->toFront (false);
     browser->refresh();
-    browser->focusSearch();
     nameBtn.setToggleState (true, juce::dontSendNotification);
 }
 

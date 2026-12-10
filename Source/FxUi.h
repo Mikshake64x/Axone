@@ -469,7 +469,10 @@ public:
     void mouseUp (const juce::MouseEvent& e) override
     {
         const int n = juce::jmax (1, items.size());
-        const int i = juce::jlimit (0, n - 1, (int) (((float) e.x - 3.0f + kGap * 0.5f) / (cellW() + kGap)));
+        pick (juce::jlimit (0, n - 1, (int) (((float) e.x - 3.0f + kGap * 0.5f) / (cellW() + kGap))));
+    }
+    void pick (int i)
+    {
         att.setValueAsCompleteGesture ((float) i);
         if (onPicked) onPicked (i);
     }
@@ -1087,8 +1090,16 @@ public:
     // 1.1.62 : molettes de la fenetre ouverte (le panneau les rafraichit comme les siennes :
     // pastilles, valeur modulee, MIDI Learn)
     const std::vector<ModKnob*>& modKnobs() const { return knobs; }
+    // verification (AXONE_MODTEST=8) : un clic au hasard sur les boutons du haut de la fenetre
+    void clickRandomChoice (juce::Random& r)
+    {
+        if (segs.empty()) return;
+        auto* s = segs[(size_t) r.nextInt ((int) segs.size())];
+        if (s->items.size() > 0) s->pick (r.nextInt (s->items.size()));
+    }
     explicit Window (AxoneProcessor& p) : proc (p)
     {
+        setOpaque (true);   // 1.1.64 : rien a peindre derriere
         closeBtn.onClick = [this] { if (onClose) onClose(); };
         addAndMakeVisible (closeBtn);
         addAndMakeVisible (onBtn);
@@ -1120,9 +1131,36 @@ public:
     // ecrans OpenGL de la fenetre (fondu clair / sombre)
     const std::vector<FxGl::LineView*>& glViews() const { return gl; }
 
+    // 1.1.64 : le fond (reliefs floutes) est garde en image. Avant, chaque rafraichissement des
+    // diodes ou d'un ecran le recalculait : un coeur entier, plantages sur les petites machines.
     void paint (juce::Graphics& g) override
     {
         GlCompositor::excludeHoles (g, *this);   // 1.1.59 : ecrans OpenGL de la fenetre dessous
+        const float sc = juce::jmax (0.5f, g.getInternalContext().getPhysicalPixelScaleFactor());
+        const int w = juce::jmax (1, juce::roundToInt ((float) getWidth() * sc)), h = juce::jmax (1, juce::roundToInt ((float) getHeight() * sc));
+        juce::String key;
+        key << fxId << ' ' << w << ' ' << h << ' ' << (int) Soft::bg.getARGB() << ' ' << (int) Soft::ink.getARGB() << ' ' << (int) Soft::shadow.getARGB()
+            << ' ' << proc.fx.orderPacked.load() << ' ' << (int) cards.size() << ' ' << descRect.toString() << helpRect.toString()
+            << help;
+        if (key != bgKey || ! bgImg.isValid())
+        {
+            bgKey = key;
+            bgImg = juce::Image (juce::Image::RGB, w, h, false, juce::SoftwareImageType());
+            juce::Graphics ig (bgImg);
+            ig.addTransform (juce::AffineTransform::scale ((float) w / (float) juce::jmax (1, getWidth()), (float) h / (float) juce::jmax (1, getHeight())));
+            paintBackground (ig);
+        }
+        g.drawImage (bgImg, getLocalBounds().toFloat());
+        if (fxId >= 0 && descRect.getWidth() > 0)   // texte du modele choisi, en direct
+        {
+            g.setColour (Soft::ink);
+            g.setFont (Soft::font (13.0f));
+            g.drawFittedText (description(), descRect.reduced (14, 6), juce::Justification::centredLeft, 2, 0.9f);
+        }
+    }
+
+    void paintBackground (juce::Graphics& g)
+    {
         g.fillAll (Soft::bg);
         const auto b = getLocalBounds().toFloat().reduced (4.0f);
         Soft::raised (g, b, 22.0f, 9);
@@ -1151,9 +1189,6 @@ public:
         if (descRect.getWidth() > 0)
         {
             Soft::inset (g, descRect.toFloat(), 14.0f, 3);
-            g.setColour (Soft::ink);
-            g.setFont (Soft::font (13.0f));
-            g.drawFittedText (description(), descRect.reduced (14, 6), juce::Justification::centredLeft, 2, 0.9f);
         }
         if (helpRect.getWidth() > 0)
         {
@@ -1481,5 +1516,7 @@ private:
     std::vector<Title> titles;
     juce::Rectangle<int> descRect, helpRect;
     juce::String help, sig;
+    juce::Image bgImg;      // 1.1.64 : fond de la fenetre en cache
+    juce::String bgKey;
 };
 } // namespace FxUi

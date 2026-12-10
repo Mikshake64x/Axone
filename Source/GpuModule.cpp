@@ -668,12 +668,13 @@ void GlCompositor::fillHoles (juce::Image& img, juce::Component& painter, float 
         auto shot = c->grab (m);
         if (! shot.isValid()) continue;
         const auto r = painter.getLocalArea (m, m->getLocalBounds()).toFloat() * scale;
-        // sous l'image du composant (son calque 2D garde sa transparence)
+        // sous l'image du composant (son calque 2D garde sa transparence) ; un ecran en mode
+        // image est opaque dans le cliche : sa capture se pose par-dessus
         juce::Image under (juce::Image::ARGB, img.getWidth(), img.getHeight(), true);
         {
             juce::Graphics ug (under);
-            ug.drawImage (shot, r);
-            ug.drawImageAt (img, 0, 0);
+            if (m->asImage) { ug.drawImageAt (img, 0, 0); ug.drawImage (shot, r); }
+            else            { ug.drawImage (shot, r); ug.drawImageAt (img, 0, 0); }
         }
         img = under;
     }
@@ -740,7 +741,10 @@ void GpuModuleBase::applyVsync()
 //==============================================================================
 void GpuModuleBase::paintGlImage(juce::Graphics& g)
 {
-    if(asImage && glImage.isValid()) g.drawImage(glImage, getLocalBounds().toFloat());
+    if(!asImage) return;
+    // 1.1.64 : l'image ne se lit qu'avec un contexte OpenGL actif (pas pendant un cliche de fondu)
+    if(glImage.isValid() && juce::OpenGLContext::getCurrentContext()!=nullptr) g.drawImage(glImage, getLocalBounds().toFloat());
+    else g.fillAll(placeholderColour());
 }
 
 void GpuModuleBase::paintScreenFrame(juce::Graphics& g)

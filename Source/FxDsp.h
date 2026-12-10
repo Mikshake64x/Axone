@@ -365,6 +365,8 @@ public:
         reset();
     }
     TailMeter tail;
+    TailMeter* meter = nullptr;   // 1.1.64 : le moteur de rechange ecrit dans le meme afficheur
+    bool quiet = false;           // 1.1.64 : moteur qui s'efface : il n'ecrit plus dans l'afficheur
     void reset()
     {
         pre[0].reset(); pre[1].reset(); er.reset();
@@ -446,7 +448,7 @@ public:
             float wr = eR * md.erGain + oR * md.tail;
             const float mid = 0.5f * (wl + wr), side = 0.5f * (wl - wr) * p.width;
             wl = mid + side; wr = mid - side;
-            tail.add (wl * p.mix, wr * p.mix);
+            if (! quiet) (meter != nullptr ? *meter : tail).add (wl * p.mix, wr * p.mix);
             L[i] = L[i] * (1.0f - p.mix) + wl * p.mix;
             R[i] = R[i] * (1.0f - p.mix) + wr * p.mix;
         }
@@ -855,32 +857,56 @@ public:
 
     void prepare (double sr, int block)
     {
-        for (int k = 0; k < kInst; ++k) { eq[k].prepare (sr); cho[k].prepare (sr); dly[k].prepare (sr); rev[k].prepare (sr); dist[k].prepare (sr, block); cmp[k].prepare (sr); }
+        for (int k = 0; k < kInst; ++k)
+        {
+            eq[k].prepare (sr); cho[k].prepare (sr); dly[k].prepare (sr); dist[k].prepare (sr, block); cmp[k].prepare (sr);
+            rev[k][0].prepare (sr); rev[k][1].prepare (sr);
+            rev[k][1].meter = &rev[k][0].tail;
+            revCur[k] = 0; revModel[k] = -1; revFade[k] = 1.0f;
+        }
+        for (auto& s : sw) s = {};
+        for (auto& d : dip) d = false;
+        revStep = 1.0f / (0.12f * (float) sr);
         // Lot 3 (audit) : marge pour un hote qui envoie plus que prevu -> pas d'allocation dans process()
         tmpL.assign ((size_t) juce::jmax (8192, block * 2), 0.0f);
         tmpR.assign ((size_t) juce::jmax (8192, block * 2), 0.0f);
+        xfL.assign (tmpL.size(), 0.0f);
+        xfR.assign (tmpR.size(), 0.0f);
         rampStep = 1.0f / (0.02f * (float) sr);
         for (auto& w : amt) w = 0.0f;
     }
 
     void process (float* L, float* R, int n, double bpm)
     {
-        if ((int) tmpL.size() < n) { tmpL.resize ((size_t) n); tmpR.resize ((size_t) n); }   // secours seulement
+        if ((int) tmpL.size() < n) { tmpL.resize ((size_t) n); tmpR.resize ((size_t) n); xfL.resize ((size_t) n); xfR.resize ((size_t) n); }   // secours seulement
         const int packed = orderPacked.load (std::memory_order_relaxed);
         for (int slot = 0; slot < kSlots; ++slot)
         {
             const int id = unpack (packed, slot);
             if (id < 0 || id >= kIds) continue;
             const int ty = typeOf (id), k = instOf (id);
-            const float target = on[id] != nullptr && on[id]->load() > 0.5f ? 1.0f : 0.0f;
+            // 1.1.64 : un choix qui change (voix, mode, courbe, type) ferait un clic : l'effet
+            // s'efface en 20 ms, prend le nouveau choix, puis revient (sans se vider)
+            const bool isOn = on[id] != nullptr && on[id]->load() > 0.5f;
+            const Sw want = wanted (id);
+            if (amt[id] <= 0.0f) sw[id] = want;
+            const bool changing = want.a != sw[id].a || want.b != sw[id].b;
+            if (changing) dip[id] = true;
+            if (! isOn) dip[id] = false;
+            const float target = isOn && ! changing ? 1.0f : 0.0f;
             if (target == 0.0f && amt[id] <= 0.0f)                    // eteint : le son passe tel quel
             {
-                if (ty == DELAY) dly[k].tail.addSilence (n); else if (ty == REVERB) rev[k].tail.addSilence (n); else if (ty == COMP) cmp[k].meterDb.store (0.0f);
+                if (ty == DELAY) dly[k].tail.addSilence (n); else if (ty == REVERB) rev[k][0].tail.addSilence (n); else if (ty == COMP) cmp[k].meterDb.store (0.0f);
                 continue;
             }
             if (amt[id] <= 0.0f)                                        // rallume : on repart d'un effet vide
             {
-                if (ty == EQ) eq[k].reset(); else if (ty == CHORUS) cho[k].reset(); else if (ty == DELAY) dly[k].reset(); else if (ty == DISTORTION) dist[k].reset(); else if (ty == COMP) cmp[k].reset(); else rev[k].reset();
+                if (! dip[id])
+                {
+                    if (ty == EQ) eq[k].reset(); else if (ty == CHORUS) cho[k].reset(); else if (ty == DELAY) dly[k].reset(); else if (ty == DISTORTION) dist[k].reset(); else if (ty == COMP) cmp[k].reset();
+                    else { rev[k][0].reset(); rev[k][1].reset(); revModel[k] = -1; revFade[k] = 1.0f; }
+                }
+                dip[id] = false;
             }
             const bool full = target == 1.0f && amt[id] >= 1.0f;
             float* pl = full ? L : tmpL.data();
@@ -912,12 +938,12 @@ private:
         };
         if (id == EQ)
         {
-            Eq::P p { (int) v (q.eqT1), v (q.eqF1), v (q.eqG1), v (q.eqQ1), v (q.eqF2), v (q.eqG2), v (q.eqQ2), (int) v (q.eqT3), v (q.eqF3), v (q.eqG3), v (q.eqQ3), v (q.eqOut) };
+            Eq::P p { sw[fullId].a, v (q.eqF1), v (q.eqG1), v (q.eqQ1), v (q.eqF2), v (q.eqG2), v (q.eqQ2), sw[fullId].b, v (q.eqF3), v (q.eqG3), v (q.eqQ3), v (q.eqOut) };
             eq[k].process (L, R, n, p);
         }
         else if (id == CHORUS)
         {
-            Chorus::P p { 2 + (int) v (q.chV), v (q.chRate), v (q.chDepth), v (q.chDelay), v (q.chSpread), v (q.chFb), v (q.chSend), v (q.chMix), v (q.chLow) };
+            Chorus::P p { 2 + sw[fullId].a, v (q.chRate), v (q.chDepth), v (q.chDelay), v (q.chSpread), v (q.chFb), v (q.chSend), v (q.chMix), v (q.chLow) };
             cho[k].process (L, R, n, p);
         }
         else if (id == DELAY)
@@ -927,12 +953,12 @@ private:
             const auto& nv = noteValues();
             const float tl = sync ? (float) (nv[(size_t) juce::jlimit (0, 11, (int) v (q.dlNl))].second * beatMs) : v (q.dlTl);
             const float tr = link ? tl : (sync ? (float) (nv[(size_t) juce::jlimit (0, 11, (int) v (q.dlNr))].second * beatMs) : v (q.dlTr));
-            Delay::P p { (int) v (q.dlMode), tl, tr, v (q.dlFb), v (q.dlSend), v (q.dlMix), v (q.dlWidth), v (q.dlLow), v (q.dlHigh), v (q.dlHaas) };
+            Delay::P p { sw[fullId].a, tl, tr, v (q.dlFb), v (q.dlSend), v (q.dlMix), v (q.dlWidth), v (q.dlLow), v (q.dlHigh), v (q.dlHaas) };
             dly[k].process (L, R, n, p);
         }
         else if (id == DISTORTION)
         {
-            Distortion::P p { (int) v (q.dsType, 1.0f), v (q.dsDrive), v (q.dsTone, 20000.0f), v (q.dsLevel), v (q.dsMix, 1.0f), (int) v (q.dsOs, 1.0f) };
+            Distortion::P p { sw[fullId].a, v (q.dsDrive), v (q.dsTone, 20000.0f), v (q.dsLevel), v (q.dsMix, 1.0f), sw[fullId].b };
             dist[k].process (L, R, n, p);
         }
         else if (id == COMP)
@@ -945,14 +971,68 @@ private:
         else
         {
             Reverb::P p { (int) v (q.rvModel), v (q.rvSend), v (q.rvMix), v (q.rvSize), v (q.rvDecay), v (q.rvPre), v (q.rvDamp), v (q.rvWidth), v (q.rvLow), v (q.rvHigh) };
-            rev[k].process (L, R, n, p);
+            runReverb (k, L, R, n, p);
         }
     }
 
-    Eq eq[kInst]; Chorus cho[kInst]; Delay dly[kInst]; Reverb rev[kInst]; Distortion dist[kInst];
+    // 1.1.64 : changer de modele de reverb = fondu de 120 ms entre deux moteurs : l'ancien
+    // continue sa queue pendant que le nouveau demarre
+    void runReverb (int k, float* L, float* R, int n, Reverb::P p)
+    {
+        if (revModel[k] < 0) revModel[k] = p.model;
+        else if (p.model != revModel[k] && revFade[k] >= 1.0f)
+        {
+            revOld[k] = revLast[k];
+            revCur[k] ^= 1;
+            rev[k][revCur[k]].reset();
+            revModel[k] = p.model;
+            revFade[k] = 0.0f;
+        }
+        p.model = revModel[k];   // un 2e changement attend la fin du fondu
+        revLast[k] = p;
+        auto& now = rev[k][revCur[k]];
+        now.quiet = false;
+        if (revFade[k] >= 1.0f) { now.process (L, R, n, p); return; }
+        auto& old = rev[k][revCur[k] ^ 1];
+        old.quiet = true;
+        std::copy (L, L + n, xfL.data());
+        std::copy (R, R + n, xfR.data());
+        old.process (xfL.data(), xfR.data(), n, revOld[k]);
+        now.process (L, R, n, p);
+        for (int i = 0; i < n; ++i)
+        {
+            revFade[k] = juce::jmin (1.0f, revFade[k] + revStep);
+            L[i] = xfL[(size_t) i] + revFade[k] * (L[i] - xfL[(size_t) i]);
+            R[i] = xfR[(size_t) i] + revFade[k] * (R[i] - xfR[(size_t) i]);
+        }
+    }
+
+    // choix a bouton de chaque effet (ceux qui font un saut quand ils changent)
+    struct Sw { int a = 0, b = 0; };
+    Sw wanted (int id) const noexcept
+    {
+        const auto& q = par[instOf (id)];
+        auto c = [] (const MP& m) { return m.raw != nullptr ? (int) m.raw->load() : 0; };
+        switch (typeOf (id))
+        {
+            case EQ:         return { c (q.eqT1), c (q.eqT3) };
+            case CHORUS:     return { c (q.chV), 0 };
+            case DELAY:      return { c (q.dlMode), 0 };
+            case DISTORTION: return { c (q.dsType), c (q.dsOs) };
+            default:         return {};
+        }
+    }
+    Sw sw[kIds] {};
+    bool dip[kIds] {};
+
+    Eq eq[kInst]; Chorus cho[kInst]; Delay dly[kInst]; Reverb rev[kInst][2]; Distortion dist[kInst];
+    int revCur[kInst] {}, revModel[kInst] {};
+    float revFade[kInst] {}, revStep = 0.001f;
+    Reverb::P revLast[kInst], revOld[kInst];
+    std::vector<float> xfL, xfR;
 public:
     Compressor cmp[kInst];   // public : les diodes de sa fenetre lisent cmp[exemplaire].meterDb
-    const TailMeter& tail (int id) const { return typeOf (id) == DELAY ? dly[instOf (id)].tail : rev[instOf (id)].tail; }
+    const TailMeter& tail (int id) const { return typeOf (id) == DELAY ? dly[instOf (id)].tail : rev[instOf (id)][0].tail; }
 private:
     std::vector<float> tmpL, tmpR;
     float amt[kIds] {}, rampStep = 0.001f;
