@@ -22,7 +22,7 @@ public:
     // verification (audit) : une autre instance, invisible, avec le meme son (+ reglages "id=v;..."),
     // joue un accord de `notes` notes pendant `seconds` s et ecrit un .wav 32 bits flottants.
     // Renvoie le temps de calcul (part du temps reel). Ne touche pas a cette instance.
-    static juce::String renderOffline (AxoneProcessor& src, const juce::File& wav, const juce::String& sets, int notes, double seconds);
+    static juce::String renderOffline (AxoneProcessor& src, const juce::File& wav, const juce::String& sets, int notes, double seconds, const juce::String& change = {});
     void releaseResources() override {}
     bool isBusesLayoutSupported (const BusesLayout&) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;

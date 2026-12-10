@@ -185,6 +185,21 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
                 delay += 2200;
             }
         }
+        // AXONE_RENDERBATCH=liste : une ligne "fichier.wav|reglages|changement" par rendu de 4 s (banc d'essai des effets)
+        const auto rb = juce::SystemStats::getEnvironmentVariable ("AXONE_RENDERBATCH", {});
+        if (rb.isNotEmpty())
+            juce::Timer::callAfterDelay (800, [safe = juce::Component::SafePointer<AxonePanel> (this), rb]
+            {
+                if (safe == nullptr) return;
+                juce::StringArray lines;
+                juce::File (rb).readLines (lines);
+                for (auto& line : lines)
+                {
+                    const auto f = juce::StringArray::fromTokens (line, "|", "");
+                    if (f.size() >= 3) AxoneProcessor::renderOffline (safe->proc, juce::File (f[0]), f[1], 1, 4.0, f[2]);
+                }
+                juce::File (rb + ".done").replaceWithText ("ok");
+            });
         // AXONE_RENDERWAV=fichier.wav (+ AXONE_RENDERSET="id=v;...", AXONE_RENDERNOTES=n) : rendu hors ligne (audit)
         const auto rw = juce::SystemStats::getEnvironmentVariable ("AXONE_RENDERWAV", {});
         if (rw.isNotEmpty())

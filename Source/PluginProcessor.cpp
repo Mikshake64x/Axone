@@ -482,7 +482,7 @@ bool AxoneProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
     return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
 }
 
-juce::String AxoneProcessor::renderOffline (AxoneProcessor& src, const juce::File& wav, const juce::String& sets, int notes, double seconds)
+juce::String AxoneProcessor::renderOffline (AxoneProcessor& src, const juce::File& wav, const juce::String& sets, int notes, double seconds, const juce::String& change)
 {
     constexpr double sr = 48000.0;
     constexpr int block = 512;
@@ -519,9 +519,23 @@ juce::String AxoneProcessor::renderOffline (AxoneProcessor& src, const juce::Fil
         }
         // verification (1.1.64) : AXONE_RENDERSWITCH="rv_model:1,2,4,0" change ce choix toutes les 0,4 s
         {
-            static const auto sw = juce::SystemStats::getEnvironmentVariable ("AXONE_RENDERSWITCH", {});
+            // 1.1.69 : "~id:min,max" = un knob qu'on tourne sans arret (aller-retour en 0,8 s)
+            static const auto env = juce::SystemStats::getEnvironmentVariable ("AXONE_RENDERSWITCH", {});
+            const auto sw = change.isNotEmpty() ? change : env;
             const int every = (int) (0.4 * sr);
-            if (sw.isNotEmpty() && pos > 0 && pos / every != (pos - block) / every && pos < offAt)
+            if (sw.startsWithChar ('~'))
+            {
+                const auto range = juce::StringArray::fromTokens (sw.fromFirstOccurrenceOf (":", false, false), ",", "");
+                auto* prm = p->apvts.getParameter (sw.substring (1).upToFirstOccurrenceOf (":", false, false));
+                if (prm != nullptr && pos >= every && pos < offAt)
+                {
+                    const double ph = std::fmod ((pos - every) / (0.8 * sr), 1.0);
+                    const float tri = (float) (ph < 0.5 ? 2.0 * ph : 2.0 - 2.0 * ph);
+                    const float a = prm->convertTo0to1 (range[0].getFloatValue()), b = prm->convertTo0to1 (range[1].getFloatValue());
+                    prm->setValueNotifyingHost (a + (b - a) * tri);
+                }
+            }
+            else if (sw.isNotEmpty() && pos > 0 && pos / every != (pos - block) / every && pos < offAt)
             {
                 const auto values = juce::StringArray::fromTokens (sw.fromFirstOccurrenceOf (":", false, false), ",", "");
                 if (auto* prm = p->apvts.getParameter (sw.upToFirstOccurrenceOf (":", false, false)))
