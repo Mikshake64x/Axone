@@ -120,7 +120,7 @@ public:
         g.drawText ("Envoyer au Hub", 16, 12, 200, 24, juce::Justification::centredLeft);
         g.setColour (Soft::muted);
         g.setFont (Soft::font (13.0f));
-        g.drawText (developer ? "section Presets dev" : U8 ("envoy\xc3\xa9 \xc3\xa0 Side Key System"), 16, 12, getWidth() - 32, 24, juce::Justification::centredRight);
+        g.drawText ("visible par tous dans le Hub", 16, 12, getWidth() - 32, 24, juce::Justification::centredRight);
 
         label (g, "SON", 46);
         const juce::Rectangle<float> son (16.0f, 64.0f, (float) getWidth() - 32.0f, 40.0f);
@@ -259,7 +259,7 @@ private:
         sent = error.isEmpty();
         if (sent)
         {
-            setStatus (developer ? U8 ("Envoy\xc3\xa9 : le son est dans le Hub.") : U8 ("Envoy\xc3\xa9, merci !"), Soft::accentDk);
+            setStatus (U8 ("Envoy\xc3\xa9 : tout le monde le voit dans le Hub."), Soft::accentDk);
             ok.setVisible (false);
             cancel.setButtonText ("Fermer");
         }

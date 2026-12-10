@@ -6,7 +6,8 @@
 // (les tables integrees, "builtin:", "premium:" et "analog:", sont deja dans Axone). Dans le preset,
 // une table jointe est notee "hubtable:<nom>" ; le Hub remet le chemin local a l'installation.
 // 1.1.73 : TOUT LE MONDE peut envoyer (un pseudo, rien a installer). Avec la cle developpeur dans
-// %APPDATA%\SideKeySystem\devsync.json, l'envoi est celui du developpeur ; lui seul voit les sons.
+// %APPDATA%\SideKeySystem\devsync.json, l'envoi est celui du developpeur. Les sons envoyes sont
+// visibles par tous dans le Hub (1.1.74).
 namespace HubSync
 {
     inline const char* const kTableKeys[] { "table1", "table2", "table1b", "table2b" };
