@@ -33,6 +33,15 @@ public:
     explicit SynthEngine (juce::AudioProcessorValueTreeState& s);
 
     void prepare (double sampleRate, int maxBlock);
+    // 1.1.75 : routage libre. Bus de chaque source (0 osc1, 1 osc2, 2 sub, 3 noise, 4 F1, 5 F2) ;
+    // le bus 0 sort dans le tampon de l'hote, les bus 1.. dans busOutL / busOutR. bib0 : graves mono sur le bus 0.
+    struct BusMap { int nBus = 1; juce::int8 srcBus[6] {}; bool bib0 = true; };
+    BusMap busMap;
+    static constexpr int kMaxBus = 6;
+    float* busOutL[kMaxBus] {};
+    float* busOutR[kMaxBus] {};
+    float bandCut() const noexcept { return cutSmoothed; }
+    bool monoLowsOn() const noexcept { return uMono != nullptr && uMono->load() > 0.5f; }
     // pos : position de l'hote lue une seule fois par bloc par le processeur (Lot 3), nullptr si aucune
     void render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& midi, const juce::AudioPlayHead::PositionInfo* pos);
     void allNotesOff();
@@ -174,6 +183,9 @@ private:
     juce::dsp::LinkwitzRileyFilter<float> lpMono, hpWide;
     float cutSmoothed = 120.0f, masterPrev = 0.5f;
     juce::HeapBlock<float> monoBus, wideL, wideR;
+    juce::HeapBlock<float> extraBus;               // bus 1..5 : (stereo gauche, droite) x kChunk
+    std::vector<float> busStore;                   // sorties des bus 1..5 (bloc entier)
+    int chunkOff = 0, busCap = 0;
     juce::HeapBlock<float> monoR;   // sortie mono : canal droit de travail, prepare (Lot 3)
     int monoRSize = 0;
 

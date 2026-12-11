@@ -121,6 +121,10 @@ void SynthEngine::prepare (double sampleRate, int maxBlock)
     wideR.allocate (kChunk, true);
     monoRSize = juce::jmax (8192, maxBlock * 2);
     monoR.allocate ((size_t) monoRSize, true);
+    extraBus.allocate ((size_t) kMaxBus * 2 * kChunk, true);
+    busCap = monoRSize;
+    busStore.assign ((size_t) kMaxBus * 2 * (size_t) busCap, 0.0f);
+    for (int b = 0; b < kMaxBus; ++b) { busOutL[b] = busStore.data() + (size_t) b * 2 * (size_t) busCap; busOutR[b] = busOutL[b] + busCap; }
     allNotesOff();
     for (auto& v : voices) { for (auto& e : v.env) e = {}; v.note = -1; v.gate = false; }
 }
@@ -546,12 +550,14 @@ void SynthEngine::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer&
 
     const bool tapOk = scopeTap.load() > 0 && (int) tapL.size() >= total;
     if (tapOk) { std::fill (tapL.begin(), tapL.begin() + total, 0.0f); std::fill (tapR.begin(), tapR.begin() + total, 0.0f); }
+    if (busMap.nBus > 1 && total > busCap) busMap.nBus = 1;   // secours : hote qui envoie plus que prevu
     int done = 0;
     auto renderTo = [&] (int end)
     {
         while (done < end)
         {
             const int n = juce::jmin (kChunk, end - done);
+            chunkOff = done;
             renderChunk (L + done, R + done, n, ppq + done * ppqPerSample, playing, bpm,
                          tapOk ? tapL.data() + done : nullptr, tapOk ? tapR.data() + done : nullptr);
             done += n;
@@ -650,6 +656,10 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
     std::fill (monoBus.get(), monoBus.get() + n, 0.0f);
     std::fill (wideL.get(), wideL.get() + n, 0.0f);
     std::fill (wideR.get(), wideR.get() + n, 0.0f);
+    // 1.1.75 : routage libre : les sources partent sur plusieurs bus
+    const int nBus = juce::jlimit (1, (int) kMaxBus, busMap.nBus);
+    const bool multi = nBus > 1;
+    if (multi) std::fill (extraBus.get(), extraBus.get() + (size_t) kMaxBus * 2 * kChunk, 0.0f);
 
     const bool noiseOn = nOn->load() > 0.5f;
     const bool subOn = sOn->load() > 0.5f;
@@ -1006,13 +1016,20 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
         float* ring = uniRing.data();
         const float velGain = 0.35f + 0.65f * v.vel;
         const float invN = 1.0f / (float) n;
+        // 1.1.75 : envoi direct de chaque source vers son bus (un seul bus : tout dans dX[0], comme avant)
+        float dX[kMaxBus][3];
+        float* dS[4];
+        for (int s = 0; s < 4; ++s) dS[s] = dX[multi ? busMap.srcBus[s] : 0];
+        const int f1Bus = busMap.srcBus[4], f2Bus = busMap.srcBus[5];
         for (int i = 0; i < n; ++i)
         {
             const float t = (float) (i + 1) * invN;
             const float amp = v.env[0].next() * velGain;
             for (int e = 1; e < Params::kNumEnvs; ++e) v.env[e].next();
             // entrees des filtres 1 (a) et 2 (b), envoi direct a la sortie (d) : mono (graves), gauche, droite
-            float a[3] {}, b[3] {}, d[3] {};
+            float a[3] {}, b[3] {};
+            for (int k = 0; k < (multi ? nBus : 1); ++k) dX[k][0] = dX[k][1] = dX[k][2] = 0.0f;
+            float* d = dX[0];
             float tapS[2] {};
             for (int ri = 0; ri < nRun; ++ri)
             {
@@ -1088,7 +1105,8 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
                 }
                 a[0] += m * r.s1; a[1] += wl * r.s1; a[2] += wr * r.s1;
                 b[0] += m * r.s2; b[1] += wl * r.s2; b[2] += wr * r.s2;
-                d[0] += m * r.so; d[1] += wl * r.so; d[2] += wr * r.so;
+                float* dd = dS[r.oi];
+                dd[0] += m * r.so; dd[1] += wl * r.so; dd[2] += wr * r.so;
                 if (tap == 1 + r.oi) { tapS[0] += wl; tapS[1] += wr; }
             }
             if (subOn)
@@ -1118,7 +1136,7 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
                 const float m = s * subLvl;
                 a[0] += m * subS1; a[1] += m * subL * subS1; a[2] += m * subR * subS1;
                 b[0] += m * subS2; b[1] += m * subL * subS2; b[2] += m * subR * subS2;
-                d[0] += m * subSo; d[1] += m * subL * subSo; d[2] += m * subR * subSo;
+                dS[2][0] += m * subSo; dS[2][1] += m * subL * subSo; dS[2][2] += m * subR * subSo;
                 if (tap == 3) { tapS[0] += m * subL; tapS[1] += m * subR; }
             }
             if (noiseOn)
@@ -1138,7 +1156,7 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
                 const float m = 0.5f * (nl + nr);
                 a[0] += m * nS1; a[1] += nl * nS1; a[2] += nr * nS1;
                 b[0] += m * nS2; b[1] += nl * nS2; b[2] += nr * nS2;
-                d[0] += m * nSo; d[1] += nl * nSo; d[2] += nr * nSo;
+                dS[3][0] += m * nSo; dS[3][1] += nl * nSo; dS[3][2] += nr * nSo;
                 if (tap == 4) { tapS[0] += nl; tapS[1] += nr; }
             }
 
@@ -1156,7 +1174,19 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
                 float x1, x2;
                 if (f2First) { x2 = runF (1, b[ch]); x1 = runF (0, a[ch] + x2 * f2f1); }
                 else         { x1 = runF (0, a[ch]); x2 = runF (1, b[ch] + x1 * f1f2); }
-                out[ch] = d[ch] + x1 * f1Out + x2 * f2Out;
+                if (! multi) out[ch] = d[ch] + x1 * f1Out + x2 * f2Out;
+                else
+                {
+                    // chaque bus : ses sources directes + les filtres qui y vont
+                    for (int k = 0; k < nBus; ++k)
+                    {
+                        float o = dX[k][ch];
+                        if (f1Bus == k) o += x1 * f1Out;
+                        if (f2Bus == k) o += x2 * f2Out;
+                        if (k == 0) out[ch] = o;
+                        else if (ch > 0) extraBus[((size_t) k * 2 + (size_t) (ch - 1)) * kChunk + (size_t) i] += o * amp;
+                    }
+                }
                 if (ch > 0)
                 {
                     if (tap == 5) tapS[ch - 1] = x1;
@@ -1175,7 +1205,19 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
 
     const float gA = masterPrev * 0.5f, gB = master * 0.5f;
     masterPrev = master;
-    const bool monoLows = uMono->load() > 0.5f;
+    const bool monoLows = uMono->load() > 0.5f && busMap.bib0;
+    for (int k = 1; k < nBus; ++k)
+    {
+        const float* bl = extraBus.get() + (size_t) k * 2 * kChunk;
+        const float* br = bl + kChunk;
+        float* ol = busOutL[k] + chunkOff;
+        float* orr = busOutR[k] + chunkOff;
+        for (int i = 0; i < n; ++i)
+        {
+            const float og = gA + (gB - gA) * (float) (i + 1) / (float) n;
+            ol[i] = bl[i] * og; orr[i] = br[i] * og;
+        }
+    }
     for (int i = 0; i < n; ++i)
     {
         const float og = gA + (gB - gA) * (float) (i + 1) / (float) n;

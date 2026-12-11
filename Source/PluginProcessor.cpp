@@ -744,10 +744,22 @@ void AxoneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     // Lot 3 (audit) : position de l'hote lue une seule fois par bloc (avant : moteur + processeur)
     juce::Optional<juce::AudioPlayHead::PositionInfo> hostPos;
     if (auto* ph = getPlayHead()) hostPos = ph->getPosition();
+    // 1.1.75 : routage libre : le moteur suit le plan que joue le multi-effet
+    fx.beginBlock();
+    {
+        const auto& pl = fx.playingPlan();
+        auto& bm = engine.busMap;
+        bm.nBus = pl.custom ? juce::jlimit (1, (int) SynthEngine::kMaxBus, pl.nBus) : 1;
+        for (int s = 0; s < 6; ++s) bm.srcBus[s] = pl.custom ? pl.srcBus[s] : (juce::int8) 0;
+        bm.bib0 = ! pl.custom || pl.busBiband[0];
+    }
     engine.render (buffer, midi, hostPos.hasValue() ? &*hostPos : nullptr);
+    fx.bbCut = engine.bandCut();
+    fx.bbMono = engine.monoLowsOn();
     if (prof != nullptr) tp1 = juce::Time::getMillisecondCounterHiRes();
     if (buffer.getNumChannels() >= 2)   // multi-effet, dans l'ordre des cases
-        fx.process (buffer.getWritePointer (0), buffer.getWritePointer (1), buffer.getNumSamples(), hostBpm.load());
+        fx.process (buffer.getWritePointer (0), buffer.getWritePointer (1), buffer.getNumSamples(), hostBpm.load(),
+                    engine.busOutL, engine.busOutR);
     if (prof != nullptr) tp2 = juce::Time::getMillisecondCounterHiRes();
     renderStudio (buffer);   // 1.1.60 : ecoute du Studio de tables (rien tant qu'on n'appuie pas sur Play)
     softClip (buffer);

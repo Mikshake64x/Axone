@@ -1031,6 +1031,31 @@ private:
 };
 
 //------------------------------------------------------------------------------
+// 1.1.75 : routage libre (vue PATCH). Sans routage libre (custom = false), la chaine joue
+// comme avant, au bit pres. Avec : les sources (0 osc1, 1 osc2, 2 sub, 3 noise, 4 F1, 5 F2)
+// arrivent sur des bus separes (un bus par module qui les recoit), puis les operations
+// s'enchainent dans l'ordre (tri topologique fait sur le fil de messages).
+// Codes d'entree : 0..kMaxBus-1 = bus, kOpBase + i = sortie de l'operation i.
+struct Plan
+{
+    static constexpr int kSrc = 6, kMaxBus = 6, kMaxOps = 16, kMaxIn = 22, kOpBase = 32;
+    enum Kind : juce::int8 { Pedal, Biband, SplitA, SplitB, SplitOut, Out };
+    struct Op
+    {
+        Kind kind = Out;
+        juce::int8 id = 0, link = -1, nIn = 0;   // link : SplitB -> son SplitA, SplitOut -> son SplitB
+        juce::int8 in[kMaxIn] {};                 // Pedal, Biband, Out, SplitA : entree ; SplitB : retour A ; SplitOut : retour B
+        bool exact = false;                       // Biband nourri par un seul bus : les graves mono du moteur (exacts)
+    };
+    bool custom = false;
+    int nBus = 1;
+    juce::int8 srcBus[kSrc] {};
+    bool busBiband[kMaxBus] { true };             // moteur : graves mono sur ce bus (si actives)
+    int nOps = 0;
+    Op ops[kMaxOps];
+};
+
+//------------------------------------------------------------------------------
 // La chaine : lit les parametres, applique les effets dans l'ordre choisi.
 class Chain
 {
@@ -1039,6 +1064,28 @@ public:
     std::atomic<juce::uint64> orderPacked { (juce::uint64) (1 << 6 | 2 << 12 | 3 << 18 | 4 << 24) | ((juce::uint64) 5 << 30) };
     static int unpack (juce::uint64 packed, int slot) { return (int) ((packed >> (slot * 6)) & 63u); }
     static juce::uint64 pack (const int* o) { juce::uint64 v = 0; for (int i = 0; i < kSlots; ++i) v |= (juce::uint64) (o[i] & 63) << (i * 6); return v; }
+
+    // 1.1.75 : routage libre. setPlan (fil de messages) ; le plan joue le rejoint en fondu de 20 ms.
+    void setPlan (const Plan& p)
+    {
+        const juce::SpinLock::ScopedLockType sl (planLock);
+        pendingPlan = p;
+        planVersion.fetch_add (1, std::memory_order_release);
+    }
+    const Plan& playingPlan() const noexcept { return curPlan; }   // fil audio (le moteur lit ses bus ici)
+    // fil audio, avant le moteur : le plan voulu (copie sans attendre : si le fil de messages
+    // ecrit, on reessaie au bloc suivant). Au premier bloc, il est joue tout de suite.
+    void beginBlock()
+    {
+        if (const auto v = planVersion.load (std::memory_order_acquire); v != wantVersion)
+        {
+            const juce::SpinLock::ScopedTryLockType tl (planLock);
+            if (tl.isLocked()) { wantPlan = pendingPlan; wantVersion = planVersion.load (std::memory_order_relaxed); }
+        }
+        if (! started) { curPlan = wantPlan; curVersion = wantVersion; }
+    }
+    float bbCut = 150.0f;      // Biband deplace : coupure et marche (recopiees du moteur a chaque bloc)
+    bool bbMono = false;
 
     // 1.1.58 : un reglage = sa valeur brute + son parametre + son index de cible de modulation
     struct MP { std::atomic<float>* raw = nullptr; juce::RangedAudioParameter* p = nullptr; int t = -1; };
@@ -1107,21 +1154,73 @@ public:
         for (auto& s : soft) s = false;
         orderAmt = 1.0f;
         for (auto* b : { &dryL, &dryR, &orderGate, &bothGate }) b->assign (tmpL.size(), 0.0f);
+        for (auto* b : { &pDryL, &pDryR, &pGate }) b->assign (tmpL.size(), 0.0f);
+        cap = tmpL.size();
+        gbuf.assign ((size_t) Plan::kMaxOps * 2 * cap, 0.0f);
+        spBuf.assign ((size_t) kInst * 4 * cap, 0.0f);
+        spGateK.assign ((size_t) kInst * cap, 0.0f);
+        juce::dsp::ProcessSpec spec { sr, (juce::uint32) juce::jmax (1, block), 2 };
+        bbM.setType (juce::dsp::LinkwitzRileyFilterType::lowpass);
+        bbW.setType (juce::dsp::LinkwitzRileyFilterType::lowpass);
+        bbM.prepare (spec); bbW.prepare (spec);
+        bbM.setCutoffFrequency (bbCut); bbW.setCutoffFrequency (bbCut); bbCutSet = bbCut;
+        planAmt = 1.0f;
         chainGate = nullptr;
         rampStep = 1.0f / (0.02f * (float) sr);
         for (auto& w : amt) w = 0.0f;
     }
 
-    void process (float* L, float* R, int n, double bpm)
+    // busL / busR : bus 1.. du moteur (le bus 0 est L / R), seulement en routage libre
+    void process (float* L, float* R, int n, double bpm, float* const* busL = nullptr, float* const* busR = nullptr)
     {
         if ((int) tmpL.size() < n)   // secours seulement
         {
-            for (auto* b : { &tmpL, &tmpR, &xfL, &xfR, &gateBuf, &revGate, &spGate, &spInL, &spInR, &spAL, &spAR, &dryL, &dryR, &orderGate, &bothGate }) b->resize ((size_t) n);
+            for (auto* b : { &tmpL, &tmpR, &xfL, &xfR, &gateBuf, &revGate, &spGate, &spInL, &spInR, &spAL, &spAR, &dryL, &dryR, &orderGate, &bothGate, &pDryL, &pDryR, &pGate }) b->resize ((size_t) n);
+            cap = (size_t) n;
+            gbuf.assign ((size_t) Plan::kMaxOps * 2 * cap, 0.0f);
+            spBuf.assign ((size_t) kInst * 4 * cap, 0.0f);
+            spGateK.assign ((size_t) kInst * cap, 0.0f);
         }
+        if (bbCut != bbCutSet) { bbM.setCutoffFrequency (bbCut); bbW.setCutoffFrequency (bbCut); bbCutSet = bbCut; }
+        const bool leaving = curVersion != wantVersion;
+        const bool moving = leaving || planAmt < 1.0f;
+        if (moving)
+        {
+            // le son sans effets : la somme des bus
+            std::copy (L, L + n, pDryL.data()); std::copy (R, R + n, pDryR.data());
+            if (curPlan.custom && busL != nullptr)
+                for (int b = 1; b < curPlan.nBus; ++b)
+                    for (int i = 0; i < n; ++i) { pDryL[(size_t) i] += busL[b][i]; pDryR[(size_t) i] += busR[b][i]; }
+            for (int i = 0; i < n; ++i)
+            {
+                planAmt = leaving ? juce::jmax (0.0f, planAmt - rampStep) : juce::jmin (1.0f, planAmt + rampStep);
+                pGate[(size_t) i] = smoothStep (planAmt);
+            }
+        }
+        if (curPlan.custom && busL != nullptr) processGraph (curPlan, L, R, busL, busR, n, bpm, moving ? pGate.data() : nullptr);
+        else processLegacy (L, R, n, bpm, moving ? pGate.data() : nullptr);
+        if (moving)
+        {
+            for (int i = 0; i < n; ++i)
+            {
+                const float g = pGate[(size_t) i];
+                L[i] = pDryL[(size_t) i] + (L[i] - pDryL[(size_t) i]) * g;
+                R[i] = pDryR[(size_t) i] + (R[i] - pDryR[(size_t) i]) * g;
+            }
+            if (leaving && planAmt <= 0.0f) { curPlan = wantPlan; curVersion = wantVersion; }
+        }
+        started = true;
+    }
+
+private:
+    // la chaine d'avant 1.1.75 (inchangee) ; outer : fondu du changement de plan
+    void processLegacy (float* L, float* R, int n, double bpm, const float* outer)
+    {
         // 1.1.71 : deplacer, retirer ou ajouter une pedale changeait le chemin du son d'un coup (clic).
         // La chaine s'efface en 20 ms, prend le nouvel ordre, puis revient.
         const auto wantOrder = orderPacked.load (std::memory_order_relaxed);
         if (! started) curOrder = wantOrder;
+        if (outer != nullptr && wantOrder == curOrder && orderAmt >= 1.0f) chainGate = outer;
         const bool moving = wantOrder != curOrder || orderAmt < 1.0f;
         const bool leaving = wantOrder != curOrder;
         if (moving)
@@ -1133,7 +1232,8 @@ public:
                 orderGate[(size_t) i] = smoothStep (orderAmt);
             }
         }
-        chainGate = moving ? orderGate.data() : nullptr;   // les lignes a retard se ferment avec la chaine
+        if (moving) chainGate = orderGate.data();   // les lignes a retard se ferment avec la chaine
+        else if (outer == nullptr) chainGate = nullptr;
         const auto packed = curOrder;
         for (int slot = 0; slot < kSlots; ++slot)
         {
@@ -1153,10 +1253,154 @@ public:
             if (leaving && orderAmt <= 0.0f) curOrder = wantOrder;
         }
         chainGate = nullptr;
-        started = true;
     }
 
-private:
+    float* gL (int op) noexcept { return gbuf.data() + (size_t) op * 2 * cap; }
+    float* gR (int op) noexcept { return gbuf.data() + ((size_t) op * 2 + 1) * cap; }
+    float* spB (int k, int j) noexcept { return spBuf.data() + ((size_t) k * 4 + (size_t) j) * cap; }   // 0,1 entree ; 2,3 retour A
+
+    // 1.1.75 : le graphe. Bus 0 = L / R (lus jusqu'a la fin), bus b = busL[b] / busR[b].
+    void processGraph (const Plan& P, float* L, float* R, float* const* busL, float* const* busR, int n, double bpm, const float* outer)
+    {
+        curOrder = orderPacked.load (std::memory_order_relaxed);   // au retour a la chaine : pas de fondu d'ordre
+        orderAmt = 1.0f;
+        chainGate = outer;
+        auto srcL = [&] (int c) noexcept -> const float* { return c >= Plan::kOpBase ? gL (c - Plan::kOpBase) : c == 0 ? L : busL[c]; };
+        auto srcR = [&] (int c) noexcept -> const float* { return c >= Plan::kOpBase ? gR (c - Plan::kOpBase) : c == 0 ? R : busR[c]; };
+        // somme des entrees ; sans entree : `fallback` (op) ou silence
+        auto gather = [&] (const Plan::Op& op, float* oL, float* oR, int fallback)
+        {
+            if (op.nIn == 0)
+            {
+                if (fallback >= 0) { std::copy (gL (fallback), gL (fallback) + n, oL); std::copy (gR (fallback), gR (fallback) + n, oR); }
+                else { std::fill (oL, oL + n, 0.0f); std::fill (oR, oR + n, 0.0f); }
+                return;
+            }
+            std::copy (srcL (op.in[0]), srcL (op.in[0]) + n, oL);
+            std::copy (srcR (op.in[0]), srcR (op.in[0]) + n, oR);
+            for (int j = 1; j < op.nIn; ++j)
+            {
+                const float* a = srcL (op.in[j]); const float* b = srcR (op.in[j]);
+                for (int i = 0; i < n; ++i) { oL[i] += a[i]; oR[i] += b[i]; }
+            }
+        };
+        for (int o = 0; o < P.nOps; ++o)
+        {
+            const auto& op = P.ops[o];
+            float* oL = gL (o); float* oR = gR (o);
+            const int id = op.id, k = instOf (id);
+            switch (op.kind)
+            {
+                case Plan::Pedal:
+                    gather (op, oL, oR, -1);
+                    runSlot (id, oL, oR, n, bpm);
+                    break;
+                case Plan::Biband:
+                    gather (op, oL, oR, -1);
+                    if (! op.exact && bbMono)
+                        for (int i = 0; i < n; ++i)
+                        {
+                            // meme separation que le moteur : graves du mono + (stereo - ses graves)
+                            const float m = bbM.processSample (0, 0.5f * (oL[i] + oR[i]));
+                            const float a = oL[i] - bbW.processSample (0, oL[i]);
+                            const float b = oR[i] - bbW.processSample (1, oR[i]);
+                            oL[i] = m + a; oR[i] = m + b;
+                        }
+                    break;
+                case Plan::SplitA:   // entree -> voie A (M / S : le centre)
+                {
+                    gather (op, oL, oR, -1);
+                    float* g = spGateK.data() + (size_t) k * cap;
+                    spStage[k] = advance (id, n, g);
+                    std::copy (oL, oL + n, spB (k, 0)); std::copy (oR, oR + n, spB (k, 1));
+                    if (spStage[k] != Stage::Off && sw[id].a == 1)
+                        for (int i = 0; i < n; ++i)
+                        {
+                            const float s = spStage[k] == Stage::Full ? 1.0f : g[i], m = 0.5f * (oL[i] + oR[i]);
+                            oL[i] += (m - oL[i]) * s; oR[i] += (m - oR[i]) * s;
+                        }
+                    break;
+                }
+                case Plan::SplitB:   // retour A -> voie B (eteint : en serie apres A)
+                {
+                    float* aL = spB (k, 2); float* aR = spB (k, 3);
+                    gather (op, aL, aR, op.link);
+                    std::copy (aL, aL + n, oL); std::copy (aR, aR + n, oR);
+                    if (spStage[k] == Stage::Off) break;
+                    const float* g = spGateK.data() + (size_t) k * cap;
+                    const bool ms = sw[id].a == 1;
+                    const float* iL = spB (k, 0); const float* iR = spB (k, 1);
+                    for (int i = 0; i < n; ++i)
+                    {
+                        float bl = iL[i], br = iR[i];
+                        if (ms) { bl = 0.5f * (bl - br); br = bl; }
+                        const float s = spStage[k] == Stage::Full ? 1.0f : g[i];
+                        oL[i] += (bl - oL[i]) * s; oR[i] += (br - oR[i]) * s;
+                    }
+                    break;
+                }
+                case Plan::SplitOut:   // retour B + retour A -> melange (eteint : la voie B)
+                {
+                    gather (op, oL, oR, op.link);
+                    if (spStage[k] == Stage::Off) break;
+                    mergeSplit (id, spB (k, 2), spB (k, 3), oL, oR, n, spStage[k] == Stage::Full ? nullptr : spGateK.data() + (size_t) k * cap);
+                    break;
+                }
+                case Plan::Out:
+                    gather (op, oL, oR, -1);
+                    std::copy (oL, oL + n, L); std::copy (oR, oR + n, R);
+                    break;
+                default: break;
+            }
+        }
+        if (P.nOps == 0 || P.ops[P.nOps - 1].kind != Plan::Out) { std::fill (L, L + n, 0.0f); std::fill (R, R + n, 0.0f); }
+        chainGate = nullptr;
+    }
+
+    // melange des deux voies du Splitter (memes calculs que runSplit) ; gate nullptr : ouvert
+    void mergeSplit (int id, const float* aL, const float* aR, float* L, float* R, int n, const float* gate)
+    {
+        const int k = instOf (id);
+        const bool midSide = sw[id].a == 1;
+        const auto& m = par[k].more[SPLIT - kFirstMore];
+        auto val = [this] (const MP& x)
+        {
+            if (x.raw == nullptr) return 0.0f;
+            if (mods != nullptr && x.t >= 0 && x.p != nullptr && mods[x.t] != 0.0f)
+                return x.p->convertFrom0to1 (juce::jlimit (0.0f, 1.0f, x.p->getValue() + mods[x.t]));
+            return x.raw->load();
+        };
+        const float ga = More::db (val (m.knob[2])), gb = More::db (val (m.knob[3])), pa = val (m.knob[4]), pb = val (m.knob[5]);
+        const float target[4] { ga * juce::jmin (1.0f, 1.0f - pa), ga * juce::jmin (1.0f, 1.0f + pa), gb * juce::jmin (1.0f, 1.0f - pb), gb * juce::jmin (1.0f, 1.0f + pb) };
+        const float msTarget[2] { ga, gb };
+        if (splitFresh[k])
+        {
+            for (int j = 0; j < 4; ++j) spPan[k][j].snap (target[j]);
+            for (int j = 0; j < 2; ++j) spMs[k][j].snap (msTarget[j]);
+            splitFresh[k] = false;
+        }
+        const float a = smoothCoef (1.0 / rampStep / 0.02, 0.012);
+        for (int i = 0; i < n; ++i)
+        {
+            const float al = spPan[k][0].next (target[0], a), ar = spPan[k][1].next (target[1], a);
+            const float bl = spPan[k][2].next (target[2], a), br = spPan[k][3].next (target[3], a);
+            const float gm = spMs[k][0].next (msTarget[0], a), gs = spMs[k][1].next (msTarget[1], a);
+            float outL, outR;
+            if (midSide)
+            {
+                const float mid = 0.5f * (aL[i] + aR[i]) * gm, side = 0.5f * (L[i] + R[i]) * gs;
+                outL = mid + side; outR = mid - side;
+            }
+            else
+            {
+                outL = 0.5f * (aL[i] * al + L[i] * bl);
+                outR = 0.5f * (aR[i] * ar + R[i] * br);
+            }
+            const float s = gate != nullptr ? gate[i] : 1.0f;
+            L[i] += (outL - L[i]) * s; R[i] += (outR - R[i]) * s;
+        }
+    }
+
     enum class Stage { Off, Full, Fading };
     // marche / arret d'une pedale ; en fondu, remplit gate avec l'ouverture echantillon par echantillon
     Stage advance (int id, int n, float* gate)
@@ -1427,13 +1671,23 @@ private:
             case DELAY:      return { c (q.dlMode), 0 };
             case DISTORTION: return { c (q.dsType), c (q.dsOs) };
             case COMP:       return { c (q.cpRatio), c (q.cpChar) };
-            case SPLIT:      { const auto& m = q.more[SPLIT - kFirstMore]; return { c (m.mode), juce::roundToInt (m.knob[0].raw != nullptr ? m.knob[0].raw->load() : 0.0f) * 8
+            case SPLIT:      { const auto& m = q.more[SPLIT - kFirstMore]; if (curPlan.custom) return { c (m.mode), 0 }; return { c (m.mode), juce::roundToInt (m.knob[0].raw != nullptr ? m.knob[0].raw->load() : 0.0f) * 8
                                                                                    + juce::roundToInt (m.knob[1].raw != nullptr ? m.knob[1].raw->load() : 0.0f) }; }
             default:         return typeOf (id) >= kFirstMore ? Sw { c (q.more[typeOf (id) - kFirstMore].mode), 0 } : Sw {};
         }
     }
     Sw sw[kIds] {};
     bool dip[kIds] {}, soft[kIds] {}, started = false;
+    // 1.1.75 : routage libre
+    juce::SpinLock planLock;
+    Plan pendingPlan, wantPlan, curPlan;
+    std::atomic<int> planVersion { 0 };
+    int wantVersion = 0, curVersion = 0;
+    float planAmt = 1.0f, bbCutSet = 0.0f;
+    std::vector<float> pDryL, pDryR, pGate, gbuf, spBuf, spGateK;
+    size_t cap = 0;
+    Stage spStage[kInst] {};
+    juce::dsp::LinkwitzRileyFilter<float> bbM, bbW;
     std::vector<float> gateBuf, revGate, spGate, spInL, spInR, spAL, spAR, dryL, dryR;
     std::vector<float> orderGate, bothGate;
     const float* chainGate = nullptr;
