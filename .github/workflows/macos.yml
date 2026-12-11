@@ -1,4 +1,4 @@
-name: macOS build (Standalone + VST3 + pkg)
+name: macOS build (Standalone + VST3, zip pour le Hub)
 
 on:
   push:
@@ -23,9 +23,7 @@ jobs:
         run: |
           V=$(grep -o ' version="[0-9]*\.[0-9]*\.[0-9]*"' Axone.jucer | head -1 | sed 's/.*"\(.*\)"/\1/')
           echo "VERSION=$V" >> "$GITHUB_ENV"
-          # etiquette de build (comme l'installeur Windows, MyAppLabel) : vide = version finale
-          echo "LABEL=_beta" >> "$GITHUB_ENV"
-          echo "Version $V beta"
+          echo "Version $V"
 
       - name: Build (Standalone + VST3)
         run: bash packaging/ci_build.sh "Builds/MacOSX/Axone.xcodeproj" build.log
@@ -41,29 +39,28 @@ jobs:
             lipo -archs "$b/Contents/MacOS/"* || true
           done
 
-      - name: Package (.pkg)
+      # Zip lu par Side Key Hub, meme contenu que sous Windows : plus de .pkg.
+      - name: Package (zip)
         run: |
           set -e
           OUT="Builds/MacOSX/build/Release"
-          mkdir -p stage/app stage/vst3 pkgs
-          cp -R "$OUT/Axone.app" stage/app/
-          cp -R "$OUT/Axone.vst3" stage/vst3/
-          chmod +x packaging/scripts/postinstall
-          # bundles non relocalisables : toujours installes a leur place
-          for c in app vst3; do
-            pkgbuild --analyze --root "stage/$c" "stage/$c.plist"
-            plutil -replace BundleIsRelocatable -bool NO "stage/$c.plist"
+          mkdir -p stage check
+          ditto "$OUT/Axone.app" stage/Axone.app
+          ditto "$OUT/Axone.vst3" stage/Axone.vst3
+          printf '{"id":"axone","version":"%s","files":[{"dest":"vst3","path":"Axone.vst3"},{"dest":"standalone","path":"Axone.app"}]}\n' "$VERSION" > stage/manifest.json
+          ditto -c -k --norsrc --noextattr stage "axone-$VERSION-mac.zip"
+          # controle : decompresse comme le fait le Hub ; bonne version, programmes executables et signes
+          ditto -x -k "axone-$VERSION-mac.zip" check
+          for b in check/Axone.app check/Axone.vst3; do
+            v=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$b/Contents/Info.plist")
+            test "$v" = "$VERSION" || { echo "::error::$b est en version $v au lieu de $VERSION"; exit 1; }
+            for x in "$b/Contents/MacOS/"*; do test -x "$x"; lipo -archs "$x"; done
+            codesign --verify --verbose "$b"
+            echo "::notice::$b $v OK"
           done
-          pkgbuild --root stage/app  --component-plist stage/app.plist  --install-location /Applications \
-                   --identifier com.SideKeySystem.Axone.app  --version "$VERSION" pkgs/app.pkg
-          pkgbuild --root stage/vst3 --component-plist stage/vst3.plist --install-location /Library/Audio/Plug-Ins/VST3 \
-                   --identifier com.SideKeySystem.Axone.vst3 --version "$VERSION" \
-                   --scripts packaging/scripts pkgs/vst3.pkg
-          productbuild --synthesize --package pkgs/app.pkg --package pkgs/vst3.pkg distribution.xml
-          productbuild --distribution distribution.xml --package-path pkgs "Axone_macOS_v$VERSION$LABEL.pkg"
-          ls -la *.pkg
+          shasum -a 256 axone-*-mac.zip
 
-      # On ne garde que le nouveau .pkg (quota de stockage des artefacts)
+      # On ne garde que le nouveau zip (quota de stockage des artefacts)
       - name: Free artifact storage
         env:
           GH_TOKEN: ${{ github.token }}
@@ -77,6 +74,6 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Axone_macOS_v${{ env.VERSION }}${{ env.LABEL }}
-          path: Axone_macOS_v*.pkg
+          name: axone-${{ env.VERSION }}-mac
+          path: axone-*-mac.zip
           retention-days: 14
