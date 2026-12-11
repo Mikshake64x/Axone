@@ -1105,12 +1105,14 @@ void AxonePanel::fillTableBox (int o)
             std::sort (v.begin(), v.end(), [&n] (int x, int y) { return n[x].compareNatural (n[y]) < 0; });
             return v;
         };
-        juce::PopupMenu usine, analog;
+        juce::PopupMenu usine, analog, fm;
         const auto names = Wavetable::builtinNames();
         for (int i : sorted (names, 0, juce::jmin (10, names.size()))) usine.addItem (i + 1, names[i]);
-        for (int i : sorted (names, 10, names.size())) analog.addItem (i + 1, names[i]);   // 1.1.57 : formes analogiques a part
+        for (int i : sorted (names, 10, juce::jmin (18, names.size()))) analog.addItem (i + 1, names[i]);   // 1.1.57 : formes analogiques a part
+        for (int i : sorted (names, 18, names.size())) fm.addItem (i + 1, names[i]);                       // 1.1.76 : synthese FM
         root->addSubMenu ("Usine", usine);
         root->addSubMenu ("Analogiques", analog);
+        root->addSubMenu ("FM", fm);
         juce::PopupMenu prem;
         const auto pn = Wavetable::premiumNames();
         for (int i : sorted (pn, 0, pn.size())) prem.addItem (200 + i, pn[i]);

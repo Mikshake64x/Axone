@@ -75,7 +75,9 @@ juce::StringArray Wavetable::builtinNames()
     // l'index est enregistre dans les sons ("builtin:<i>") : on n'ajoute qu'a la fin
     return { "Basic Shapes", "Harmonic Sweep", "PWM", "Formants", "Sync Saw", "FM Bells", "Organ", "Growl", "Chip", "Basic Shapes 2",
              // 1.1.57 : formes d'oscillateurs analogiques (dossier "Analogiques" du menu)
-             "Acid Saw", "Acid Square", "Hyper Saw", "VCO Poly", "DCO Poly", "CEM Poly", "Mono Saw", "Mono Square" };
+             "Acid Saw", "Acid Square", "Hyper Saw", "VCO Poly", "DCO Poly", "CEM Poly", "Mono Saw", "Mono Square",
+             // 1.1.76 : synthese FM numerique (dossier "FM" du menu)
+             "FM Piano", "FM Cristal", "FM Cordes", "FM Voix" };
 }
 
 //==============================================================================
@@ -232,6 +234,68 @@ namespace
             }
         }
     }
+
+    // 1.1.76 : tables FM. Operateurs sinus a rapports entiers (le cycle boucle sans saut) ;
+    // POSITION = indice de modulation, comme l'enveloppe d'un operateur modulateur.
+    void fmFrame (int index, float t, float* d)
+    {
+        const float step = juce::MathConstants<float>::twoPi / (float) kN;
+        switch (index)
+        {
+            case 18:   // FM Piano : un corps rond (rapport 1) et la lamelle brillante (rapport 14)
+            {
+                for (int i = 0; i < kN; ++i)
+                {
+                    const float w = step * (float) i;
+                    const float body = std::sin (w + (0.2f + 1.8f * t) * std::sin (w));
+                    const float tine = std::sin (w + (0.1f + 1.1f * t) * std::sin (14.0f * w));
+                    d[i] = 0.76f * body + 0.24f * tine;
+                }
+                break;
+            }
+            case 19:   // FM Cristal : verre, partiels ecartes (rapports 4 et 7)
+            {
+                for (int i = 0; i < kN; ++i)
+                {
+                    const float w = step * (float) i;
+                    const float a = std::sin (w + (0.15f + 1.9f * t) * std::sin (4.0f * w));
+                    const float b = std::sin (2.0f * w + (0.1f + 1.3f * t) * std::sin (7.0f * w));
+                    d[i] = 0.45f * std::sin (w) + 0.38f * a + 0.17f * b;
+                }
+                break;
+            }
+            case 20:   // FM Cordes : operateur reboucle sur lui-meme (presque une scie, mais soyeuse)
+            {
+                const float beta = 0.35f + 0.85f * t;
+                float y1 = 0.0f, y2 = 0.0f;
+                for (int pass = 0; pass < 4; ++pass)
+                    for (int i = 0; i < kN; ++i)
+                    {
+                        const float w = step * (float) i;
+                        const float y = std::sin (w + beta * 0.5f * (y1 + y2));
+                        y2 = y1; y1 = y;
+                        if (pass == 3) d[i] = 0.82f * y + 0.18f * std::sin (2.0f * w + (0.3f + 1.2f * t) * std::sin (w));
+                    }
+                break;
+            }
+            default:   // 21, FM Voix : deux formants qui montent (porteuses sur des harmoniques, modulees par la fondamentale)
+            {
+                const float f1 = 3.0f + 4.0f * t, f2 = 9.0f + 5.0f * t;
+                for (int i = 0; i < kN; ++i)
+                {
+                    const float w = step * (float) i;
+                    const float m = std::sin (w);
+                    auto formant = [w, m] (float f, float depth)
+                    {
+                        const float n = std::floor (f), a = f - n;
+                        return (1.0f - a) * std::sin (n * w + depth * m) + a * std::sin ((n + 1.0f) * w + depth * m);
+                    };
+                    d[i] = 0.62f * std::sin (w + 0.6f * m) + 0.27f * formant (f1, 1.1f) + 0.11f * formant (f2, 0.8f);
+                }
+                break;
+            }
+        }
+    }
 }
 
 std::unique_ptr<Wavetable> Wavetable::builtin (int index)
@@ -241,6 +305,11 @@ std::unique_ptr<Wavetable> Wavetable::builtin (int index)
     const int F = 64;
     std::vector<float> fr ((size_t) F * N);
     const float twoPi = juce::MathConstants<float>::twoPi;
+    if (index >= 18)   // 1.1.76 : tables FM
+    {
+        for (int f = 0; f < F; ++f) fmFrame (index, (float) f / (float) (F - 1), fr.data() + (size_t) f * N);
+        return fromFrames (fr, F, names[index], "builtin:" + juce::String (index));
+    }
     if (index >= 10)   // 1.1.57 : tables analogiques
     {
         for (int f = 0; f < F; ++f) analogFrame (index, (float) f / (float) (F - 1), fr.data() + (size_t) f * N);
