@@ -4,7 +4,7 @@
               addUsingNamespaceToJuceHeader="0" jucerFormatVersion="1"
               defines="JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1" companyName="Side Key System"
               companyEmail="https://sidekey.fr" companyWebsite="https://sidekey.fr"
-              version="1.1.76" bundleIdentifier="com.SideKeySystem.Axone"
+              version="1.1.77" bundleIdentifier="com.SideKeySystem.Axone"
               displaySplashScreen="0" pluginFormats="buildVST3,buildStandalone" pluginName="Axone"
               pluginDesc="Wavetable Synth" pluginManufacturer="Side Key System"
               pluginManufacturerCode="SdKy" pluginCode="Axne"

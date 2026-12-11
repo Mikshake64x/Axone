@@ -400,7 +400,8 @@ std::vector<AxoneProcessor::PresetInfo> AxoneProcessor::presetList() const
 namespace
 {
     using PV = std::pair<const char*, float>;
-    using MV = std::tuple<int, const char*, float>;   // source (0..2 ENV, 3..5 LFO, 6.. macros), cible, quantite
+    // source (0..3 ENV, 4..7 LFO, 8.. macros), cible, quantite ; bip : -1 = comme d'habitude, 0 = unipolaire
+    struct MV { int src; const char* target; float amt; int bip = -1; };
     struct Factory
     {
         const char* name; const char* cat; int t1, t2;
@@ -689,6 +690,185 @@ namespace
                 { "dl_on", 1 }, { "dl_mix", 0.18f }, { "dl_fb", 0.4f },
                 { "rv_on", 1 }, { "rv_model", 1 }, { "rv_decay", 5.0f }, { "rv_mix", 0.42f } },
               { { E2, "o1_pos", 0.5f }, { E2, "o2_pos", 0.3f }, { L1, "o1_pos", 0.1f }, { M1, "o1_pos", 0.4f } } },
+            // ==== 1.1.77 : sons facon synthe analogique a filtre en echelle (tous prefixes "MOG").
+            // Tables 100+ = oscillateurs analogiques (101 triangle, 102 requin, 103 scie, 104 carre, 105 pulse),
+            // 16 / 17 = Mono Saw / Mono Square ; f_type 16 = ladder 24 dB. Macro 1 = ouverture du filtre.
+            // ---- basses
+            { "MOG Fat Bass", "Bass", 103, 104,
+              { { "master", 1.21f }, { "o2_on", 1 }, { "o2_oct", -1 }, { "o2_fine", 6 }, { "o2_level", 0.6f }, { "u_on", 0 },
+                { "s_on", 1 }, { "s_shape", 3 }, { "s_oct", -1 }, { "s_level", 0.5f }, { "s_f1", 1 }, { "s_f2", 0 },
+                { "mono", 1 }, { "g_on", 1 }, { "g_time", 45 }, { "g_legato", 1 },
+                { "f_type", 16 }, { "f_cut", 260 }, { "f_res", 0.28f }, { "f_drive", 0.45f }, { "f_key", 0.3f },
+                { "e1_a", 2 }, { "e1_d", 600 }, { "e1_s", 0.85f }, { "e1_r", 120 },
+                { "e2_a", 1 }, { "e2_d", 320 }, { "e2_s", 0.15f }, { "e2_r", 200 } },
+              { { E2, "f_cut", 0.28f }, { M1, "f_cut", 0.3f }, { M2, "f_res", 0.4f } } },
+            { "MOG Deep Round", "Bass", 101, 100,
+              { { "master", 0.96f }, { "o2_on", 1 }, { "o2_oct", -1 }, { "o2_level", 0.7f }, { "u_on", 0 },
+                { "mono", 1 }, { "g_on", 1 }, { "g_time", 70 }, { "g_legato", 1 },
+                { "f_type", 16 }, { "f_cut", 420 }, { "f_res", 0.12f }, { "f_drive", 0.3f }, { "f_key", 0.3f },
+                { "e1_a", 4 }, { "e1_d", 900 }, { "e1_s", 0.9f }, { "e1_r", 180 },
+                { "e2_a", 1 }, { "e2_d", 450 }, { "e2_s", 0.3f }, { "e2_r", 200 } },
+              { { E2, "f_cut", 0.15f }, { M1, "f_cut", 0.35f }, { M2, "f_drive", 0.5f } } },
+            { "MOG Squelch Bass", "Bass", 103, 105,
+              { { "master", 0.91f }, { "o2_on", 1 }, { "o2_oct", -1 }, { "o2_level", 0.4f }, { "u_on", 0 },
+                { "mono", 1 }, { "g_on", 1 }, { "g_time", 80 }, { "g_legato", 1 },
+                { "f_type", 16 }, { "f_cut", 190 }, { "f_res", 0.68f }, { "f_drive", 0.55f }, { "f_key", 0.35f },
+                { "e1_a", 1 }, { "e1_d", 400 }, { "e1_s", 0.7f }, { "e1_r", 90 },
+                { "e2_a", 1 }, { "e2_d", 230 }, { "e2_s", 0.0f }, { "e2_r", 120 } },
+              { { E2, "f_cut", 0.42f }, { M1, "f_cut", 0.25f }, { M2, "f_res", 0.25f } } },
+            { "MOG Funk Bass", "Bass", 104, 103,
+              { { "master", 1.38f }, { "o1_pos", 0.35f }, { "o2_on", 1 }, { "o2_fine", -8 }, { "o2_level", 0.55f }, { "u_on", 0 },
+                { "s_on", 1 }, { "s_shape", 2 }, { "s_oct", -1 }, { "s_level", 0.35f }, { "s_f1", 1 }, { "s_f2", 0 },
+                { "mono", 1 },
+                { "f_type", 7 }, { "f_cut", 330 }, { "f_res", 0.45f }, { "f_drive", 0.35f }, { "f_key", 0.4f },
+                { "e1_a", 1 }, { "e1_d", 260 }, { "e1_s", 0.45f }, { "e1_r", 70 },
+                { "e2_a", 0 }, { "e2_d", 130 }, { "e2_s", 0.05f }, { "e2_r", 80 } },
+              { { E2, "f_cut", 0.38f }, { M1, "f_cut", 0.3f }, { M2, "f_res", 0.4f } } },
+            // ---- synths
+            { "MOG Brass", "Synth", 103, 103,
+              { { "master", 0.52f }, { "o1_fine", -7 }, { "o2_on", 1 }, { "o2_fine", 11 }, { "o2_level", 0.75f }, { "u_on", 0 },
+                { "f_type", 16 }, { "f_cut", 620 }, { "f_res", 0.14f }, { "f_drive", 0.3f }, { "f_key", 0.4f },
+                { "e1_a", 35 }, { "e1_d", 500 }, { "e1_s", 0.85f }, { "e1_r", 220 },
+                { "e2_a", 90 }, { "e2_d", 650 }, { "e2_s", 0.45f }, { "e2_r", 300 }, { "l3_rate", 5.3f }, { "l3_depth", 0.3f },
+                { "rv_on", 1 }, { "rv_model", 0 }, { "rv_decay", 1.4f }, { "rv_mix", 0.16f } },
+              { { E2, "f_cut", 0.3f }, { M1, "f_cut", 0.3f }, { L3, "o2_fine", 0.025f } } },
+            { "MOG Fifth Stack", "Synth", 103, 103,
+              { { "master", 0.54f }, { "o2_on", 1 }, { "o2_semi", 7 }, { "o2_level", 0.6f }, { "u_voices", 2 }, { "u_detune", 9 },
+                { "s_on", 1 }, { "s_shape", 2 }, { "s_oct", -1 }, { "s_level", 0.35f }, { "s_f1", 1 }, { "s_f2", 0 },
+                { "f_type", 16 }, { "f_cut", 900 }, { "f_res", 0.3f }, { "f_drive", 0.4f }, { "f_key", 0.4f },
+                { "e1_a", 3 }, { "e1_d", 500 }, { "e1_s", 0.8f }, { "e1_r", 250 },
+                { "e2_a", 1 }, { "e2_d", 420 }, { "e2_s", 0.25f }, { "e2_r", 300 },
+                { "dl_on", 1 }, { "dl_mix", 0.16f }, { "dl_fb", 0.3f } },
+              { { E2, "f_cut", 0.24f }, { M1, "f_cut", 0.3f }, { M2, "f_res", 0.35f } } },
+            { "MOG Shark Solo", "Synth", 102, 103,
+              { { "master", 1.24f }, { "o2_on", 1 }, { "o2_oct", 1 }, { "o2_fine", 7 }, { "o2_level", 0.35f }, { "u_on", 0 },
+                { "mono", 1 }, { "g_on", 1 }, { "g_time", 90 }, { "g_legato", 1 },
+                { "f_type", 16 }, { "f_cut", 1500 }, { "f_res", 0.35f }, { "f_drive", 0.5f }, { "f_key", 0.5f },
+                { "e1_a", 3 }, { "e1_d", 400 }, { "e1_s", 0.85f }, { "e1_r", 220 },
+                { "e2_a", 5 }, { "e2_d", 600 }, { "e2_s", 0.4f }, { "e2_r", 300 }, { "l3_rate", 5.6f }, { "l3_depth", 0.5f },
+                { "dl_on", 1 }, { "dl_mix", 0.22f }, { "dl_fb", 0.38f },
+                { "rv_on", 1 }, { "rv_model", 2 }, { "rv_decay", 2.0f }, { "rv_mix", 0.16f } },
+              { { E2, "f_cut", 0.2f }, { M1, "f_cut", 0.3f }, { L3, "o1_fine", 0.05f }, { L3, "o2_fine", 0.05f } } },
+            { "MOG Morph Sweep", "Synth", 16, 16,
+              { { "master", 0.77f }, { "o1_pos", 0.4f }, { "o2_on", 1 }, { "o2_pos", 0.7f }, { "o2_fine", 9 }, { "o2_level", 0.6f },
+                { "u_voices", 2 }, { "u_detune", 8 }, { "l1_rate", 0.25f }, { "l2_rate", 0.17f },
+                { "f_type", 16 }, { "f_cut", 1500 }, { "f_res", 0.4f }, { "f_drive", 0.3f }, { "f_key", 0.4f },
+                { "e1_a", 5 }, { "e1_d", 600 }, { "e1_s", 0.85f }, { "e1_r", 350 },
+                { "ch_on", 1 }, { "ch_voices", 1 }, { "ch_mix", 0.35f } },
+              { { L1, "o1_pos", 0.3f }, { L2, "o2_pos", -0.25f }, { M1, "f_cut", 0.3f } } },
+            // ---- nappes
+            { "MOG Warm Pad", "Pad", 103, 101,
+              { { "master", 0.54f }, { "o1_fine", -7 }, { "o2_on", 1 }, { "o2_fine", 8 }, { "o2_level", 0.7f },
+                { "u_voices", 4 }, { "u_detune", 12 }, { "u_width", 0.9f },
+                { "f_type", 16 }, { "f_cut", 650 }, { "f_res", 0.15f }, { "f_drive", 0.2f }, { "f_key", 0.35f },
+                { "e1_a", 900 }, { "e1_d", 1500 }, { "e1_s", 0.85f }, { "e1_r", 2200 },
+                { "e2_a", 1800 }, { "e2_d", 2500 }, { "e2_s", 0.6f }, { "e2_r", 2000 }, { "l1_rate", 0.1f },
+                { "ch_on", 1 }, { "ch_voices", 1 }, { "ch_rate", 0.4f }, { "ch_depth", 0.45f }, { "ch_mix", 0.45f },
+                { "rv_on", 1 }, { "rv_model", 1 }, { "rv_decay", 3.2f }, { "rv_mix", 0.3f } },
+              { { E2, "f_cut", 0.16f }, { L1, "f_cut", 0.05f }, { M1, "f_cut", 0.3f } } },
+            { "MOG Wide Sweep", "Pad", 103, 103,
+              { { "master", 0.36f }, { "o1_pan", -0.6f }, { "o1_f1", 1 }, { "o1_f2", 0 },
+                { "o2_on", 1 }, { "o2_pan", 0.6f }, { "o2_fine", 10 }, { "o2_level", 0.75f }, { "o2_f1", 0 }, { "o2_f2", 1 },
+                { "u_voices", 3 }, { "u_detune", 12 },
+                { "f_type", 16 }, { "f_cut", 600 }, { "f_res", 0.48f },
+                { "f2_on", 1 }, { "f2_type", 16 }, { "f2_cut", 1100 }, { "f2_res", 0.48f },
+                { "e1_a", 700 }, { "e1_d", 1500 }, { "e1_s", 0.9f }, { "e1_r", 2500 },
+                { "l1_rate", 0.09f }, { "l2_rate", 0.063f },
+                { "rv_on", 1 }, { "rv_model", 1 }, { "rv_decay", 3.8f }, { "rv_mix", 0.32f } },
+              { { L1, "f_cut", 0.16f }, { L2, "f2_cut", 0.16f }, { M1, "f_cut", 0.25f }, { M1, "f2_cut", 0.25f } } },
+            { "MOG Dark Strings", "Pad", 103, 105,
+              { { "master", 0.64f }, { "o1_fine", -10 }, { "o2_on", 1 }, { "o2_oct", 1 }, { "o2_fine", 10 }, { "o2_level", 0.35f },
+                { "u_voices", 6 }, { "u_detune", 16 }, { "u_width", 1 },
+                { "f_type", 16 }, { "f_cut", 1500 }, { "f_res", 0.08f }, { "f_key", 0.4f },
+                { "e1_a", 500 }, { "e1_d", 1200 }, { "e1_s", 0.9f }, { "e1_r", 1400 }, { "l3_rate", 5.0f }, { "l3_depth", 0.4f },
+                { "ch_on", 1 }, { "ch_voices", 2 }, { "ch_rate", 0.8f }, { "ch_depth", 0.55f }, { "ch_mix", 0.55f },
+                { "rv_on", 1 }, { "rv_model", 1 }, { "rv_decay", 2.6f }, { "rv_mix", 0.28f } },
+              { { L3, "o1_fine", 0.02f }, { M1, "f_cut", 0.3f } } },
+            { "MOG Slow Dawn", "Pad", 16, 101,
+              { { "master", 0.64f }, { "o1_pos", 0.25f }, { "o2_on", 1 }, { "o2_oct", -1 }, { "o2_level", 0.5f },
+                { "u_voices", 3 }, { "u_detune", 10 }, { "u_width", 0.9f },
+                { "f_type", 16 }, { "f_cut", 300 }, { "f_res", 0.35f }, { "f_key", 0.35f },
+                { "e1_a", 1400 }, { "e1_d", 2000 }, { "e1_s", 0.95f }, { "e1_r", 3500 },
+                { "e2_a", 4000 }, { "e2_d", 4000 }, { "e2_s", 0.7f }, { "e2_r", 3000 }, { "l1_rate", 0.07f },
+                { "dl_on", 1 }, { "dl_mix", 0.15f }, { "dl_fb", 0.4f },
+                { "rv_on", 1 }, { "rv_model", 1 }, { "rv_decay", 5.0f }, { "rv_mix", 0.4f } },
+              { { E2, "f_cut", 0.3f }, { L1, "o1_pos", 0.35f }, { M1, "f_cut", 0.3f } } },
+            // ---- claviers
+            { "MOG Mellow Keys", "Keys", 101, 104,
+              { { "master", 0.64f }, { "o2_on", 1 }, { "o2_pos", 0.1f }, { "o2_level", 0.3f }, { "u_on", 0 },
+                { "f_type", 16 }, { "f_cut", 900 }, { "f_res", 0.15f }, { "f_drive", 0.2f }, { "f_key", 0.6f },
+                { "e1_a", 3 }, { "e1_d", 1600 }, { "e1_s", 0.35f }, { "e1_r", 450 },
+                { "e2_a", 1 }, { "e2_d", 700 }, { "e2_s", 0.1f }, { "e2_r", 400 },
+                { "ch_on", 1 }, { "ch_voices", 1 }, { "ch_mix", 0.35f },
+                { "rv_on", 1 }, { "rv_model", 0 }, { "rv_decay", 1.6f }, { "rv_mix", 0.18f } },
+              { { E2, "f_cut", 0.22f }, { M1, "f_cut", 0.3f } } },
+            { "MOG Funk Clav", "Keys", 105, 104,
+              { { "master", 0.53f }, { "o1_pos", 0.5f }, { "o2_on", 1 }, { "o2_oct", 1 }, { "o2_level", 0.35f }, { "u_on", 0 },
+                { "f_type", 7 }, { "f_cut", 1100 }, { "f_res", 0.45f }, { "f_drive", 0.3f }, { "f_key", 0.6f },
+                { "e1_a", 1 }, { "e1_d", 700 }, { "e1_s", 0.15f }, { "e1_r", 110 },
+                { "e2_a", 0 }, { "e2_d", 170 }, { "e2_s", 0.0f }, { "e2_r", 110 } },
+              { { E2, "f_cut", 0.3f }, { M1, "f_cut", 0.3f }, { M2, "f_res", 0.35f } } },
+            { "MOG Round Organ", "Keys", 101, 104,
+              { { "master", 0.39f }, { "o2_on", 1 }, { "o2_oct", 1 }, { "o2_level", 0.3f }, { "u_on", 0 },
+                { "s_on", 1 }, { "s_shape", 3 }, { "s_oct", -1 }, { "s_level", 0.5f }, { "s_f1", 1 }, { "s_f2", 0 },
+                { "f_type", 16 }, { "f_cut", 2200 }, { "f_res", 0.1f }, { "f_key", 0.4f },
+                { "e1_a", 8 }, { "e1_d", 200 }, { "e1_s", 1 }, { "e1_r", 140 }, { "l3_rate", 6.0f }, { "l3_depth", 0.4f },
+                { "ch_on", 1 }, { "ch_voices", 1 }, { "ch_rate", 1.2f }, { "ch_mix", 0.45f } },
+              { { L3, "o1_fine", 0.025f }, { M1, "f_cut", 0.3f } } },
+            // ---- plucks
+            { "MOG Rubber Pluck", "Pluck", 103, 104,
+              { { "master", 1.04f }, { "o2_on", 1 }, { "o2_fine", 7 }, { "o2_level", 0.5f }, { "u_on", 0 },
+                { "f_type", 16 }, { "f_cut", 240 }, { "f_res", 0.5f }, { "f_drive", 0.35f }, { "f_key", 0.45f },
+                { "e1_a", 1 }, { "e1_d", 500 }, { "e1_s", 0.0f }, { "e1_r", 280 },
+                { "e2_a", 0 }, { "e2_d", 170 }, { "e2_s", 0.0f }, { "e2_r", 150 },
+                { "dl_on", 1 }, { "dl_mix", 0.14f }, { "dl_fb", 0.28f } },
+              { { E2, "f_cut", 0.45f }, { M1, "f_cut", 0.3f } } },
+            { "MOG Bright Pluck", "Pluck", 103, 105,
+              { { "master", 1.01f }, { "o2_on", 1 }, { "o2_oct", 1 }, { "o2_level", 0.4f }, { "u_voices", 2 }, { "u_detune", 8 },
+                { "f_type", 16 }, { "f_cut", 800 }, { "f_res", 0.3f }, { "f_key", 0.45f },
+                { "e1_a", 1 }, { "e1_d", 700 }, { "e1_s", 0.0f }, { "e1_r", 500 },
+                { "e2_a", 0 }, { "e2_d", 270 }, { "e2_s", 0.0f }, { "e2_r", 250 },
+                { "dl_on", 1 }, { "dl_mix", 0.22f }, { "dl_fb", 0.4f },
+                { "rv_on", 1 }, { "rv_model", 2 }, { "rv_decay", 2.0f }, { "rv_mix", 0.2f } },
+              { { E2, "f_cut", 0.4f }, { M1, "f_cut", 0.3f } } },
+            { "MOG Drop Pluck", "Pluck", 101, 102,
+              { { "master", 0.89f }, { "o2_on", 1 }, { "o2_level", 0.55f }, { "o2_fine", -6 }, { "u_on", 0 },
+                { "f_type", 16 }, { "f_cut", 320 }, { "f_res", 0.74f }, { "f_drive", 0.25f }, { "f_key", 0.55f },
+                { "e1_a", 1 }, { "e1_d", 550 }, { "e1_s", 0.0f }, { "e1_r", 400 },
+                { "e2_a", 0 }, { "e2_d", 130 }, { "e2_s", 0.0f }, { "e2_r", 120 },
+                { "rv_on", 1 }, { "rv_model", 1 }, { "rv_decay", 2.6f }, { "rv_mix", 0.3f } },
+              { { E2, "f_cut", 0.4f }, { M1, "f_cut", 0.3f } } },
+            // ---- arpeges : tenir UNE note. LFO 1 et 2 (carres, unipolaires) font les 4 hauteurs,
+            // LFO 3 (rampe) referme le filtre a chaque pas
+            { "MOG Octave Arp", "Arp", 103, 104,
+              { { "master", 0.81f }, { "o2_on", 1 }, { "o2_fine", 7 }, { "o2_level", 0.45f }, { "u_on", 0 }, { "mono", 1 },
+                { "f_type", 16 }, { "f_cut", 2600 }, { "f_res", 0.4f }, { "f_drive", 0.35f }, { "f_key", 0.3f },
+                { "e1_a", 2 }, { "e1_d", 300 }, { "e1_s", 1 }, { "e1_r", 150 },
+                { "l1_sync", 1 }, { "l1_div", 3 }, { "l1_shape", 3 }, { "l1_retrig", 1 }, { "l1_phase", 0.5f },
+                { "l2_sync", 1 }, { "l2_div", 2 }, { "l2_shape", 3 }, { "l2_retrig", 1 }, { "l2_phase", 0.5f },
+                { "l3_sync", 1 }, { "l3_div", 4 }, { "l3_shape", 2 }, { "l3_retrig", 1 }, { "l3_phase", 0.5f },
+                { "dl_on", 1 }, { "dl_mix", 0.18f }, { "dl_fb", 0.35f } },
+              { { L1, "pitch", 0.0972222f, 0 }, { L2, "pitch", 0.1666667f, 0 }, { L3, "f_cut", -0.34f, 0 }, { M1, "f_cut", 0.25f } } },
+            { "MOG Minor Arp", "Arp", 104, 103,
+              { { "master", 0.95f }, { "o1_pos", 0.2f }, { "o2_on", 1 }, { "o2_oct", -1 }, { "o2_level", 0.5f }, { "u_on", 0 }, { "mono", 1 },
+                { "f_type", 16 }, { "f_cut", 2200 }, { "f_res", 0.48f }, { "f_drive", 0.35f }, { "f_key", 0.3f },
+                { "e1_a", 2 }, { "e1_d", 300 }, { "e1_s", 1 }, { "e1_r", 150 },
+                { "l1_sync", 1 }, { "l1_div", 3 }, { "l1_shape", 3 }, { "l1_retrig", 1 }, { "l1_phase", 0.5f },
+                { "l2_sync", 1 }, { "l2_div", 2 }, { "l2_shape", 3 }, { "l2_retrig", 1 }, { "l2_phase", 0.5f },
+                { "l3_sync", 1 }, { "l3_div", 4 }, { "l3_shape", 2 }, { "l3_retrig", 1 }, { "l3_phase", 0.5f },
+                { "dl_on", 1 }, { "dl_mix", 0.2f }, { "dl_fb", 0.4f },
+                { "rv_on", 1 }, { "rv_model", 2 }, { "rv_decay", 1.8f }, { "rv_mix", 0.15f } },
+              { { L1, "pitch", 0.0416667f, 0 }, { L2, "pitch", 0.0972222f, 0 }, { L3, "f_cut", -0.34f, 0 }, { M1, "f_cut", 0.25f } } },
+            { "MOG Major Run", "Arp", 102, 103,
+              { { "master", 1.21f }, { "o2_on", 1 }, { "o2_oct", 1 }, { "o2_level", 0.3f }, { "u_on", 0 }, { "mono", 1 },
+                { "f_type", 16 }, { "f_cut", 3000 }, { "f_res", 0.3f }, { "f_drive", 0.25f }, { "f_key", 0.3f },
+                { "e1_a", 2 }, { "e1_d", 300 }, { "e1_s", 1 }, { "e1_r", 200 },
+                { "l1_sync", 1 }, { "l1_div", 2 }, { "l1_shape", 3 }, { "l1_retrig", 1 }, { "l1_phase", 0.5f },
+                { "l2_sync", 1 }, { "l2_div", 1 }, { "l2_shape", 3 }, { "l2_retrig", 1 }, { "l2_phase", 0.5f },
+                { "l3_sync", 1 }, { "l3_div", 3 }, { "l3_shape", 2 }, { "l3_retrig", 1 }, { "l3_phase", 0.5f },
+                { "dl_on", 1 }, { "dl_mix", 0.22f }, { "dl_fb", 0.4f },
+                { "rv_on", 1 }, { "rv_model", 1 }, { "rv_decay", 2.4f }, { "rv_mix", 0.22f } },
+              { { L1, "pitch", 0.0555556f, 0 }, { L2, "pitch", 0.0972222f, 0 }, { L3, "f_cut", -0.36f, 0 }, { M1, "f_cut", 0.25f } } },
         };
         return f;
     }
@@ -724,8 +904,10 @@ void AxoneProcessor::ensureFactoryPresets()
         juce::ValueTree patch ("AxonePatch");
         patch.setProperty ("name", fp.name, nullptr);
         patch.setProperty ("category", fp.cat, nullptr);
-        patch.setProperty ("table1", "builtin:" + juce::String (fp.t1), nullptr);
-        patch.setProperty ("table2", "builtin:" + juce::String (fp.t2), nullptr);
+        // 100 + n : oscillateur analogique n (1.1.77), sinon table integree
+        auto tableName = [] (int t) { return t >= 100 ? "analog:" + juce::String (t - 100) : "builtin:" + juce::String (t); };
+        patch.setProperty ("table1", tableName (fp.t1), nullptr);
+        patch.setProperty ("table2", tableName (fp.t2), nullptr);
         juce::ValueTree params ("PARAMS");
         for (auto& pv : fp.p)
         {
@@ -737,12 +919,14 @@ void AxoneProcessor::ensureFactoryPresets()
         patch.appendChild (params, nullptr);
         juce::ValueTree mods ("MODS");
         mods.setProperty ("srcv", 2, nullptr);
+        mods.setProperty ("pitchv", 2, nullptr);   // 1.1.77 : PITCH a l'echelle +-36 (les arpeges)
         for (auto& mv : fp.m)
         {
             juce::ValueTree m ("M");
-            m.setProperty ("src", std::get<0> (mv), nullptr);
-            m.setProperty ("target", std::get<1> (mv), nullptr);
-            m.setProperty ("amt", std::get<2> (mv), nullptr);
+            m.setProperty ("src", mv.src, nullptr);
+            m.setProperty ("target", mv.target, nullptr);
+            m.setProperty ("amt", mv.amt, nullptr);
+            if (mv.bip >= 0) m.setProperty ("bip", mv.bip, nullptr);
             mods.appendChild (m, nullptr);
         }
         patch.appendChild (mods, nullptr);
