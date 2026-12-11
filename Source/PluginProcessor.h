@@ -7,6 +7,7 @@
 #include "SoftClipper.h"
 #include "MerlinHost.h"
 #include "FxDsp.h"
+#include "FxRoute.h"
 #include "StudioGen.h"
 
 //==============================================================================
@@ -273,6 +274,15 @@ public:
     void removeFx (int id);
     void loadFxChain (const juce::String& order, const juce::var& shown);
     std::atomic<int> fxVersion { 0 };
+    // 1.1.75 : routage libre du multi-effet (vue PATCH), fil de messages
+    Route::Model fxRoute;
+    std::vector<int> shownFx() const;
+    Route::Model routeView() const;                                    // custom : fxRoute ; sinon la chaine actuelle
+    bool editRoute (const std::function<void (Route::Model&)>& fn);    // false : refuse (boucle)
+    void resetRoute();
+    juce::String routeString() const;
+    void setRouteString (const juce::String& s);
+    void publishRoute();
 
     // ---- Studio de tables (1.1.60) : la table en cours (gardee tant que le plugin est ouvert)
     // et l'ecoute de l'image affichee (une note tenue, a cote du synthe)

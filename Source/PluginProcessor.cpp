@@ -315,6 +315,7 @@ void AxoneProcessor::addFx (int id, bool turnOn)
         setFxOrder (o.data());
         fxShown.store (n + 1);
         ++fxVersion;
+        if (fxRoute.custom) { Route::insertBeforeOut (fxRoute, id); publishRoute(); }   // 1.1.75 : juste avant OUT
     }
     if (turnOn)
         if (auto* p = apvts.getParameter (Fx::onPid (id)))
@@ -335,6 +336,85 @@ void AxoneProcessor::removeFx (int id)
     setFxOrder (o.data());
     fxShown.store (n - 1);
     ++fxVersion;
+    if (fxRoute.custom) { Route::spliceOut (fxRoute, id); publishRoute(); }   // 1.1.75 : ce qui y entrait continue
+}
+
+//==============================================================================
+// 1.1.75 : routage libre (vue PATCH)
+std::vector<int> AxoneProcessor::shownFx() const
+{
+    std::vector<int> v;
+    const int n = juce::jlimit (0, (int) Fx::kSlots, fxShown.load());
+    for (int s = 0; s < n; ++s) v.push_back (fxAt (s));
+    return v;
+}
+
+Route::Model AxoneProcessor::routeView() const
+{
+    if (fxRoute.custom) return fxRoute;
+    return Route::derive (shownFx(), [this] (int id, int lane)
+    {
+        auto* a = apvts.getRawParameterValue (Fx::pid (lane == 0 ? "sp_na" : "sp_nb", Fx::instOf (id)));
+        return a != nullptr ? juce::roundToInt (a->load()) : 0;
+    });
+}
+
+bool AxoneProcessor::editRoute (const std::function<void (Route::Model&)>& fn)
+{
+    auto m = routeView();
+    fn (m);
+    m.custom = true;
+    Route::sanitize (m, shownFx());
+    Fx::Plan p;
+    if (! Route::compile (m, shownFx(), p)) return false;
+    fxRoute = m;
+    publishRoute();
+    return true;
+}
+
+void AxoneProcessor::resetRoute()
+{
+    fxRoute = {};
+    publishRoute();
+}
+
+void AxoneProcessor::publishRoute()
+{
+    const auto shown = shownFx();
+    if (fxRoute.custom) Route::sanitize (fxRoute, shown);
+    Fx::Plan p;
+    if (! Route::compile (fxRoute, shown, p)) { fxRoute = {}; p = {}; }
+    fx.setPlan (p);
+    ++fxVersion;
+}
+
+juce::String AxoneProcessor::routeString() const
+{
+    if (! fxRoute.custom) return {};
+    auto key = [this] (int node) { return node == Route::kBB ? juce::String ("bb") : node == Route::kOUT ? juce::String ("out") : fxKey (node); };
+    juce::StringArray src, e;
+    for (int d : fxRoute.srcDest) src.add (key (d));
+    for (auto& x : fxRoute.edges) e.add (key (x.from) + "." + juce::String (x.fromPort) + ">" + key (x.to) + "." + juce::String (x.toPort));
+    return "src=" + src.joinIntoString (",") + ";e=" + e.joinIntoString (",");
+}
+
+void AxoneProcessor::setRouteString (const juce::String& s)
+{
+    fxRoute = {};
+    if (s.isNotEmpty())
+    {
+        auto node = [this] (const juce::String& t) { return t == "bb" ? Route::kBB : t == "out" ? Route::kOUT : fxFromKey (t); };
+        const auto src = juce::StringArray::fromTokens (s.fromFirstOccurrenceOf ("src=", false, false).upToFirstOccurrenceOf (";", false, false), ",", "");
+        for (int i = 0; i < juce::jmin (Route::kSrc, src.size()); ++i) { const int d = node (src[i]); fxRoute.srcDest[i] = d >= 0 ? d : Route::kBB; }
+        for (auto& t : juce::StringArray::fromTokens (s.fromFirstOccurrenceOf ("e=", false, false), ",", ""))
+        {
+            const auto a = t.upToFirstOccurrenceOf (">", false, false), b = t.fromFirstOccurrenceOf (">", false, false);
+            const int f = node (a.upToFirstOccurrenceOf (".", false, false)), to = node (b.upToFirstOccurrenceOf (".", false, false));
+            if (f >= 0 && to >= 0) fxRoute.add ({ f, a.fromFirstOccurrenceOf (".", false, false).getIntValue(), to, b.fromFirstOccurrenceOf (".", false, false).getIntValue() });
+        }
+        fxRoute.custom = true;
+    }
+    publishRoute();
 }
 
 // ordre + nombre d'effets du panneau ; un ancien son (sans fxShown) montre ses effets allumes,
@@ -591,6 +671,14 @@ juce::String AxoneProcessor::renderOffline (AxoneProcessor& src, const juce::Fil
     for (auto& kv : juce::StringArray::fromTokens (sets, ";", ""))
         if (auto* prm = p->apvts.getParameter (kv.upToFirstOccurrenceOf ("=", false, false).trim()))
             prm->setValueNotifyingHost (prm->convertTo0to1 (kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue()));
+    for (auto& kv : juce::StringArray::fromTokens (sets, ";", ""))   // 1.1.75 : "fxroute=derive" (la chaine en patch) ou un routage
+        if (kv.trim().startsWith ("fxshown=")) { p->fxShown.store (kv.fromFirstOccurrenceOf ("=", false, false).getIntValue()); p->publishRoute(); }
+        else if (kv.trim().startsWith ("fxroute="))
+        {
+            const auto v = kv.fromFirstOccurrenceOf ("=", false, false).replace ("|", ";");
+            if (v == "derive") p->editRoute ([] (Route::Model&) {});
+            else p->setRouteString (v);
+        }
     p->setPlayConfigDetails (0, 2, sr, block);
     p->prepareToPlay (sr, block);
     const int total = (int) (seconds * sr), offAt = (int) (seconds * 0.7 * sr);
@@ -1038,6 +1126,7 @@ void AxoneProcessor::getStateInformation (juce::MemoryBlock& dest)
     extra.setProperty ("scopeModule", scopeModule, nullptr);
     extra.setProperty ("fxOrder", fxOrderString(), nullptr);
     extra.setProperty ("fxShown", fxShown.load(), nullptr);
+    extra.setProperty ("fxRoute", routeString(), nullptr);   // 1.1.75 : vide = la chaine d'avant
     extra.setProperty ("padX", padX, nullptr);
     extra.setProperty ("padY", padY, nullptr);
     extra.setProperty ("padReturn", padReturn, nullptr);
@@ -1129,6 +1218,7 @@ void AxoneProcessor::setStateInformation (const void* data, int size)
         scopeUnison = (bool) extra.getProperty ("scopeUnison", false);
         scopeModule = juce::jlimit (0, 7, (int) extra.getProperty ("scopeModule", 0));
         loadFxChain (extra.getProperty ("fxOrder", "eq,cho,dly,rev").toString(), extra.getProperty ("fxShown"));
+        setRouteString (extra.getProperty ("fxRoute").toString());
         padX = extra.getProperty ("padX").toString();
         padY = extra.getProperty ("padY").toString();
         padReturn = (bool) extra.getProperty ("padReturn", false);

@@ -113,6 +113,7 @@ juce::ValueTree AxoneProcessor::makePatch (const juce::String& name, const juce:
     patch.appendChild (macros, nullptr);
     patch.setProperty ("fxOrder", fxOrderString(), nullptr);
     patch.setProperty ("fxShown", fxShown.load(), nullptr);
+    if (fxRoute.custom) patch.setProperty ("fxRoute", routeString(), nullptr);   // 1.1.75 : routage libre (patch)
     if (padX.isNotEmpty()) { patch.setProperty ("padX", padX, nullptr); patch.setProperty ("padY", padY, nullptr); patch.setProperty ("padReturn", padReturn, nullptr); }
     patch.setProperty ("scopeTap", engine.scopeTap.load(), nullptr);   // 1.1.62 : branchement de l'oscilloscope (patch)
     return patch;
@@ -168,6 +169,7 @@ void AxoneProcessor::applyPatch (const juce::ValueTree& patch)
         if (srcB.isEmpty() || ! loadTable (2 + o, srcB)) loadTable (2 + o, defaultTable (2 + o));
     }
     loadFxChain (patch.getProperty ("fxOrder", "eq,cho,dly,rev").toString(), patch.getProperty ("fxShown"));
+    setRouteString (patch.getProperty ("fxRoute").toString());
     padX = patch.getProperty ("padX").toString();
     padY = patch.getProperty ("padY").toString();
     padReturn = (bool) patch.getProperty ("padReturn", false);
