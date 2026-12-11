@@ -606,6 +606,22 @@ void AxoneProcessor::stressAudio (const juce::File& log, double seconds)
                 prm->setValueNotifyingHost (r < 0.1f ? 0.0f : r > 0.9f ? 1.0f : rnd.nextFloat());
                 ++changes;
             }
+        if (rnd.nextInt (50) == 0)   // 1.1.75 : routage libre : cable ajoute / retire, source deplacee, retour a la chaine
+        {
+            const auto shownIds = p->shownFx();
+            std::vector<int> nodesAll { Route::kBB, Route::kOUT };
+            for (int id : shownIds) nodesAll.push_back (id);
+            auto pick = [&] { return nodesAll[(size_t) rnd.nextInt ((int) nodesAll.size())]; };
+            const int what = rnd.nextInt (5);
+            if (what == 0) p->resetRoute();
+            else p->editRoute ([&] (Route::Model& m)
+            {
+                if (what == 1) { const int a = pick(), b = pick(); if (a != Route::kOUT && a != b) m.add ({ a, rnd.nextInt (Route::outPorts (a)), b, rnd.nextInt (Route::inPorts (b)) }); }
+                else if (what == 2 && ! m.edges.empty()) m.edges.erase (m.edges.begin() + rnd.nextInt ((int) m.edges.size()));
+                else m.srcDest[rnd.nextInt (Route::kSrc)] = pick();
+            });
+            last = "routage " + p->routeString();
+        }
         if (rnd.nextInt (40) == 0)   // une pedale arrive, s'allume, part, ou change de place
         {
             const int what = rnd.nextInt (4);

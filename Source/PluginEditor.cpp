@@ -71,6 +71,18 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
         juce::Timer::callAfterDelay (3000, [safe = juce::Component::SafePointer<AxonePanel> (this)] { if (safe != nullptr) safe->fadeStudio (true); });
     if (juce::SystemStats::getEnvironmentVariable ("AXONE_SHOW_PATCH", {}).isNotEmpty())
         juce::Timer::callAfterDelay (3000, [safe = juce::Component::SafePointer<AxonePanel> (this)] { if (safe != nullptr) safe->fadePatch (true); });   // apres l'ouverture : on voit le fondu
+    if (const auto pd = juce::SystemStats::getEnvironmentVariable ("AXONE_PATCHDRAG", {}); pd.isNotEmpty())   // 1.1.75 : gestes du patch -> %TEMP%\axone_patch.txt
+        juce::Timer::callAfterDelay (4500, [safe = juce::Component::SafePointer<AxonePanel> (this), pd]
+        {
+            if (safe == nullptr || safe->patch == nullptr) return;
+            safe->patch->testDrags (pd);
+            juce::Timer::callAfterDelay (800, [safe]
+            {
+                if (safe == nullptr) return;
+                juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("axone_patch.txt")
+                    .replaceWithText (safe->proc.routeString() + "\n" + safe->patch->lastMessage() + "\n");
+            });
+        });
     {
         const auto srcEnv = juce::SystemStats::getEnvironmentVariable ("AXONE_SELECT_SRC", {});   // captures de verification
         if (srcEnv.isNotEmpty())
