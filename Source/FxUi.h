@@ -211,6 +211,15 @@ public:
                               juce::Rectangle<float> (c1.getX() + 6.0f, c1.getY(), (float) getWidth() - c1.getX() - 6.0f, c1.getHeight()).toNearestInt(),
                               juce::Justification::centredLeft, 2, 0.9f);
         }
+        else if (proc.fxRoute.custom && n + 1 < Fx::kSlots)   // 1.1.75 : l'ordre se regle dans le patch
+        {
+            const auto c = cardRect (n + 1);
+            g.setColour (Soft::accent);
+            g.setFont (Soft::font (12.5f, true));
+            g.drawFittedText (U8 ("C\xc3\xa2" "blage libre : l'ordre se r\xc3\xa8gle dans le PATCH"),
+                              juce::Rectangle<float> (c.getX() + 4.0f, c.getY(), (float) getWidth() - c.getX() - 4.0f, c.getHeight()).toNearestInt(),
+                              juce::Justification::centredLeft, 3, 0.85f);
+        }
         if (dragging)
         {
             const int to = slotAt (dragX);
@@ -236,7 +245,7 @@ public:
     }
     void mouseDrag (const juce::MouseEvent& e) override
     {
-        if (plusDown || downSlot < 0) return;
+        if (plusDown || downSlot < 0 || proc.fxRoute.custom) return;   // 1.1.75 : cablage libre : pas d'ordre a changer ici
         if (! dragging && e.getDistanceFromDragStart() > 5) { dragging = true; dragFrom = downSlot; }
         if (dragging) { dragX = (float) e.x; repaint(); }
     }
