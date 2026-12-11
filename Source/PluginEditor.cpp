@@ -215,6 +215,7 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
                 AxoneProcessor::presetRoot().getChildFile ("Usine").findChildFiles (files, juce::File::findFiles, true, "*.axpreset");
                 double total = 0.0, worst = 0.0;
                 int changes = 0;
+                juce::String slow;   // 1.1.75 : les plus lents (passe 1 = premier chargement)
                 for (int pass = 0; pass < 2; ++pass)
                     for (auto& f : files)
                     {
@@ -223,9 +224,10 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
                         safe->updatePresetLabels(); safe->fillTableBox (0); safe->fillTableBox (1);
                         const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
                         total += ms; worst = juce::jmax (worst, ms); ++changes;
+                        if (ms > 25.0) slow << "  " << (pass + 1) << " " << f.getFileNameWithoutExtension() << " : " << juce::String (ms, 1) << " ms\n";
                     }
                 juce::File (pb).replaceWithText (juce::String (changes) + " chargements, moyenne " + juce::String (total / juce::jmax (1, changes), 1)
-                                                 + " ms, pire " + juce::String (worst, 1) + " ms\n");
+                                                 + " ms, pire " + juce::String (worst, 1) + " ms\n" + slow);
             });
         // AXONE_RENDERBATCH=liste : une ligne "fichier.wav|reglages|changement" par rendu de 4 s (banc d'essai des effets)
         const auto rb = juce::SystemStats::getEnvironmentVariable ("AXONE_RENDERBATCH", {});
@@ -2146,11 +2148,15 @@ void AxonePanel::stepPreset (int dir)
     const auto list = proc.presetList();   // meme ordre que le navigateur
     if (list.empty()) return;
     int idx = -1;
-    for (int i = 0; i < (int) list.size(); ++i) if (list[(size_t) i].file == proc.presetFile) idx = i;
+    const auto cur = proc.presetTarget();   // 1.1.75 : clics rapides : a partir du son demande
+    for (int i = 0; i < (int) list.size(); ++i) if (list[(size_t) i].file == cur) idx = i;
     idx = idx < 0 ? (dir > 0 ? 0 : (int) list.size() - 1) : (idx + dir + (int) list.size()) % (int) list.size();
-    proc.loadPreset (list[(size_t) idx].file);
-    updatePresetLabels();
-    if (browser->isVisible()) browser->refresh();
+    proc.loadPresetSmooth (list[(size_t) idx].file, [safe = juce::Component::SafePointer<AxonePanel> (this)]
+    {
+        if (safe == nullptr) return;
+        safe->updatePresetLabels();
+        if (safe->browser->isVisible()) safe->browser->refresh();
+    });
 }
 
 void AxonePanel::showCategoryMenu()

@@ -660,6 +660,14 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
     const int nBus = juce::jlimit (1, (int) kMaxBus, busMap.nBus);
     const bool multi = nBus > 1;
     if (multi) std::fill (extraBus.get(), extraBus.get() + (size_t) kMaxBus * 2 * kChunk, 0.0f);
+    // 1.1.75 : le canal mono (0) des voix ne sert qu'aux graves mono du Biband. Eteint : les filtres
+    // ne le calculent plus (un tiers de leur cout). Rallume : il repart de la moyenne gauche / droite.
+    const bool needMono = uMono->load() > 0.5f && busMap.bib0;
+    if (needMono && ! monoWasOn)
+        for (auto& v : voices)
+            for (auto& f : v.flt)
+                for (int k = 0; k < 8; ++k) f.s[0][k] = 0.5f * (f.s[1][k] + f.s[2][k]);
+    monoWasOn = needMono;
 
     const bool noiseOn = nOn->load() > 0.5f;
     const bool subOn = sOn->load() > 0.5f;
@@ -1016,6 +1024,16 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
         float* ring = uniRing.data();
         const float velGain = 0.35f + 0.65f * v.vel;
         const float invN = 1.0f / (float) n;
+        // 1.1.75 : coupure et resonance immobiles pendant le morceau : coefficients calcules une fois
+        // (cA + (cB - cA) * t vaut alors exactement cA : meme resultat, sans tan / pow a chaque echantillon)
+        FiltCoef fixC[2];
+        bool fixedC[2] { false, false };
+        for (int fi = 0; fi < 2; ++fi)
+            if (fr[fi].on && fr[fi].cA == fr[fi].cB && fr[fi].rA == fr[fi].rB)
+            {
+                fixedC[fi] = true;
+                fixC[fi] = filterCoef (fr[fi], fr[fi].cA + (fr[fi].cB - fr[fi].cA) * 1.0f, fr[fi].rA + (fr[fi].rB - fr[fi].rA) * 1.0f);
+            }
         // 1.1.75 : envoi direct de chaque source vers son bus (un seul bus : tout dans dX[0], comme avant)
         float dX[kMaxBus][3];
         float* dS[4];
@@ -1161,11 +1179,11 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
             }
 
             // patch : sources -> F1 / F2 / sortie, F1 -> F2 (ou F2 -> F1) ; un filtre coupe laisse passer
-            float out[3];
+            float out[3] { 0.0f, 0.0f, 0.0f };
             FiltCoef fcf[2];
             for (int fi = 0; fi < 2; ++fi)
-                if (fr[fi].on) fcf[fi] = filterCoef (fr[fi], fr[fi].cA + (fr[fi].cB - fr[fi].cA) * t, fr[fi].rA + (fr[fi].rB - fr[fi].rA) * t);
-            for (int ch = 0; ch < 3; ++ch)
+                if (fr[fi].on) fcf[fi] = fixedC[fi] ? fixC[fi] : filterCoef (fr[fi], fr[fi].cA + (fr[fi].cB - fr[fi].cA) * t, fr[fi].rA + (fr[fi].rB - fr[fi].rA) * t);
+            for (int ch = needMono ? 0 : 1; ch < 3; ++ch)
             {
                 auto runF = [&] (int fi, float x) noexcept
                 {
@@ -1205,7 +1223,7 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
 
     const float gA = masterPrev * 0.5f, gB = master * 0.5f;
     masterPrev = master;
-    const bool monoLows = uMono->load() > 0.5f && busMap.bib0;
+    const bool monoLows = needMono;
     for (int k = 1; k < nBus; ++k)
     {
         const float* bl = extraBus.get() + (size_t) k * 2 * kChunk;

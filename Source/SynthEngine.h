@@ -186,6 +186,7 @@ private:
     juce::HeapBlock<float> extraBus;               // bus 1..5 : (stereo gauche, droite) x kChunk
     std::vector<float> busStore;                   // sorties des bus 1..5 (bloc entier)
     int chunkOff = 0, busCap = 0;
+    bool monoWasOn = true;   // 1.1.75 : canal mono des filtres calcule seulement pour les graves mono
     juce::HeapBlock<float> monoR;   // sortie mono : canal droit de travail, prepare (Lot 3)
     int monoRSize = 0;
 

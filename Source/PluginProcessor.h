@@ -212,6 +212,8 @@ public:
     juce::String presetName { "Init" }, presetCategory, presetFilter;   // filtre : theme suivi par les fleches (vide = tous)
     juce::File presetFile;
     std::unique_ptr<juce::ThreadPool> hubJobs;           // 1.1.72 : envoi au Hub (cree au premier envoi)
+    std::unique_ptr<juce::ThreadPool> warmJobs;          // 1.1.75 : tables des sons voisins, preparees a l'avance
+    void prewarmAround (const juce::File& f);
     juce::String presetAuthor, presetSite, presetNote;   // 1.1.48 : du son charge (bulle "i" de l'en-tete)
     juce::String authorName, authorSite;                 // Options > Jeu > Auteur : repris a chaque enregistrement
     std::atomic<int> presetVersion { 0 };
@@ -274,6 +276,20 @@ public:
     void removeFx (int id);
     void loadFxChain (const juce::String& order, const juce::var& shown);
     std::atomic<int> fxVersion { 0 };
+private:
+    struct SwitchTimer : juce::Timer { std::function<void()> tick; void timerCallback() override { if (tick) tick(); } } switchTimer;
+    juce::File switchFile;
+    std::function<void()> switchDone;
+    bool switchPending = false;
+    double switchStartMs = 0.0;
+    float switchGain = 1.0f;
+    std::atomic<double> lastBlockMs { -1.0e9 };
+public:
+    // 1.1.75 : changer de son sans clic : la sortie s'efface (8 ms), le son change dans le silence,
+    // elle revient (15 ms). Sans audio en marche : tout de suite. done : appele une fois le son charge.
+    void loadPresetSmooth (const juce::File& f, std::function<void()> done = {});
+    juce::File presetTarget() const { return switchPending ? switchFile : presetFile; }   // le son demande (fleches rapides)
+    std::atomic<int> switchState { 0 };   // 0 normal, 1 on s'efface, 2 silence atteint, 3 on revient
     // 1.1.75 : routage libre du multi-effet (vue PATCH), fil de messages
     Route::Model fxRoute;
     std::vector<int> shownFx() const;

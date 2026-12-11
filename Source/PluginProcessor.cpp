@@ -340,6 +340,53 @@ void AxoneProcessor::removeFx (int id)
 }
 
 //==============================================================================
+// 1.1.75 : changer de son sans clic
+void AxoneProcessor::loadPresetSmooth (const juce::File& f, std::function<void()> done)
+{
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    if (! switchPending && now - lastBlockMs.load() > 150.0) { loadPreset (f); if (done) done(); return; }   // pas d'audio
+    switchFile = f;
+    switchDone = std::move (done);
+    if (! switchPending) { switchPending = true; switchStartMs = now; }
+    switchState.store (1);
+    switchTimer.tick = [this]
+    {
+        const double t = juce::Time::getMillisecondCounterHiRes();
+        // on attend le silence (au plus 120 ms, ou l'audio qui s'arrete)
+        if (switchState.load() != 2 && t - switchStartMs < 120.0 && t - lastBlockMs.load() < 150.0) return;
+        switchTimer.stopTimer();
+        switchPending = false;
+        loadPreset (switchFile);
+        switchState.store (3);
+        if (auto d = std::move (switchDone)) d();
+        prewarmAround (presetFile);
+    };
+    switchTimer.startTimer (2);
+}
+
+// les tables du son precedent et du suivant (ordre du navigateur), calculees sur un autre fil :
+// la premiere fois qu'une table sert, sa creation prend jusqu'a 130 ms ; ensuite elle est en memoire
+void AxoneProcessor::prewarmAround (const juce::File& f)
+{
+    const auto list = presetList();
+    if (list.empty()) return;
+    int idx = -1;
+    for (int i = 0; i < (int) list.size(); ++i) if (list[(size_t) i].file == f) idx = i;
+    if (idx < 0) return;
+    juce::StringArray srcs;
+    for (int d : { 1, -1 })
+    {
+        const auto& nf = list[(size_t) ((idx + d + (int) list.size()) % (int) list.size())].file;
+        if (auto xml = juce::XmlDocument (nf).getDocumentElementIfTagMatches ("AxonePatch"))
+            for (auto* a : { "table1", "table2", "table1b", "table2b" })
+                if (const auto s = xml->getStringAttribute (a); s.isNotEmpty() && ! s.startsWith ("builtin:")) srcs.addIfNotAlreadyThere (s);
+    }
+    if (srcs.isEmpty()) return;
+    if (warmJobs == nullptr) warmJobs = std::make_unique<juce::ThreadPool> (juce::ThreadPoolOptions{}.withNumberOfThreads (1).withThreadName ("Axone tables"));
+    warmJobs->addJob ([srcs] { for (auto& s : srcs) Wavetable::shared (s); });
+}
+
+//==============================================================================
 // 1.1.75 : routage libre (vue PATCH)
 std::vector<int> AxoneProcessor::shownFx() const
 {
@@ -720,7 +767,21 @@ juce::String AxoneProcessor::renderOffline (AxoneProcessor& src, const juce::Fil
             static const auto env = juce::SystemStats::getEnvironmentVariable ("AXONE_RENDERSWITCH", {});
             const auto sw = change.isNotEmpty() ? change : env;
             const int every = (int) (0.4 * sr);
-            if (sw.startsWith ("chain:"))   // "chain:cho+dly/dly+cho" : les pedales changent de place toutes les 0,4 s
+            if (sw.startsWith ("presets:") || sw.startsWith ("presetsfade:"))   // 1.1.75 : "presets:a|b|c" : un autre son toutes les 0,4 s (fade : en douceur)
+            {
+                static int nextIdx = 0;
+                static bool waiting = false;
+                const bool fade = sw.startsWith ("presetsfade:");
+                const auto files = juce::StringArray::fromTokens (sw.fromFirstOccurrenceOf (":", false, false), "|", "");
+                auto loadNext = [&] { p->loadPreset (juce::File (files[nextIdx++ % juce::jmax (1, files.size())])); };
+                if (pos > 0 && pos / every != (pos - block) / every && pos < offAt)
+                {
+                    if (fade) { p->switchState.store (1); waiting = true; }
+                    else loadNext();
+                }
+                if (waiting && p->switchState.load() == 2) { loadNext(); p->switchState.store (3); waiting = false; }
+            }
+            else if (sw.startsWith ("chain:"))   // "chain:cho+dly/dly+cho" : les pedales changent de place toutes les 0,4 s
             {
                 if (pos > 0 && pos / every != (pos - block) / every && pos < offAt)
                 {
@@ -867,6 +928,28 @@ void AxoneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     if (prof != nullptr) tp2 = juce::Time::getMillisecondCounterHiRes();
     renderStudio (buffer);   // 1.1.60 : ecoute du Studio de tables (rien tant qu'on n'appuie pas sur Play)
     softClip (buffer);
+    // 1.1.75 : changement de son : fondu de sortie (8 ms vers le silence, 15 ms pour revenir)
+    lastBlockMs.store (juce::Time::getMillisecondCounterHiRes());
+    if (const int st = switchState.load(); st != 0 || switchGain < 1.0f)
+    {
+        const float fs = (float) juce::jmax (8000.0, getSampleRate());
+        const float down = 1.0f / (0.008f * fs), up = 1.0f / (0.015f * fs);
+        const bool out = st == 1 || st == 2;
+        const int nn = buffer.getNumSamples();
+        float* L = buffer.getWritePointer (0);
+        float* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
+        for (int i = 0; i < nn; ++i)
+        {
+            switchGain = out ? juce::jmax (0.0f, switchGain - down) : juce::jmin (1.0f, switchGain + up);
+            const float k = switchGain * switchGain * (3.0f - 2.0f * switchGain);
+            L[i] *= k;
+            if (R != nullptr) R[i] *= k;
+        }
+        int e = 1;
+        if (st == 1 && switchGain <= 0.0f) switchState.compare_exchange_strong (e, 2);
+        e = 3;
+        if (st == 3 && switchGain >= 1.0f) switchState.compare_exchange_strong (e, 0);
+    }
     if (prof != nullptr) tp3 = juce::Time::getMillisecondCounterHiRes();
     if (hostPos.hasValue())   // meme moment qu'avant : le multi-effet de ce bloc a lu le tempo du bloc precedent
     {

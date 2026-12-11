@@ -484,11 +484,15 @@ private:
             }
             ratedClick = false;
             owner->selected = i;
-            owner->proc.loadPreset (item.file);
             owner->delBtn.setEnabled (! item.factory);
-            if (owner->onLoaded) owner->onLoaded();
-            owner->info.update();
             repaint();
+            owner->proc.loadPresetSmooth (item.file, [safe = juce::Component::SafePointer<PresetBrowser> (owner)]   // 1.1.75 : sans clic
+            {
+                if (safe == nullptr) return;
+                if (safe->onLoaded) safe->onLoaded();
+                safe->info.update();
+                safe->list.repaint();
+            });
         }
         void mouseDoubleClick (const juce::MouseEvent&) override { if (! ratedClick && owner->onClose) owner->onClose(); }
         int hoverRow = -1, hoverStar = 0;
@@ -667,7 +671,13 @@ private:
     {
         if (i < 0 || i >= (int) items.size()) return;
         selected = i;
-        proc.loadPreset (items[(size_t) i].file);
+        proc.loadPresetSmooth (items[(size_t) i].file, [safe = juce::Component::SafePointer<PresetBrowser> (this)]   // 1.1.75 : sans clic
+        {
+            if (safe == nullptr) return;
+            if (safe->onLoaded) safe->onLoaded();
+            safe->info.update();
+            safe->list.repaint();
+        });
         delBtn.setEnabled (! items[(size_t) i].factory);
         const int y = 4 + i * kRow, vh = viewport.getViewHeight(), vy = viewport.getViewPositionY();
         if (y < vy) viewport.setViewPosition (0, y - 4);
