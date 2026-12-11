@@ -226,6 +226,23 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
                         total += ms; worst = juce::jmax (worst, ms); ++changes;
                         if (ms > 25.0) slow << "  " << (pass + 1) << " " << f.getFileNameWithoutExtension() << " : " << juce::String (ms, 1) << " ms\n";
                     }
+                // 1.1.75 : la liste des sons (fleches, navigateur) et l'affichage du navigateur
+                double tl = juce::Time::getMillisecondCounterHiRes();
+                for (int k = 0; k < 20; ++k) safe->proc.presetList();
+                tl = (juce::Time::getMillisecondCounterHiRes() - tl) / 20.0;
+                safe->openBrowser();
+                double tb = juce::Time::getMillisecondCounterHiRes();
+                for (int k = 0; k < 20; ++k) safe->browser->refresh();
+                tb = (juce::Time::getMillisecondCounterHiRes() - tb) / 20.0;
+                slow << "liste des sons " << juce::String (tl, 2) << " ms, navigateur rafraichi " << juce::String (tb, 2) << " ms\n";
+                {
+                    auto tm = [] (auto fn) { const double a = juce::Time::getMillisecondCounterHiRes(); for (int k = 0; k < 20; ++k) fn(); return (juce::Time::getMillisecondCounterHiRes() - a) / 20.0; };
+                    const auto sc = safe->proc.scanPresets();
+                    slow << "  scan " << juce::String (tm ([&] { safe->proc.scanPresets(); }), 2)
+                         << " ms, sections " << juce::String (tm ([] { AxoneProcessor::presetSections(); }), 2)
+                         << " ms, notes " << juce::String (tm ([&] { for (auto& q : sc) AxoneProcessor::presetRating (q.file); }), 2)
+                         << " ms, racine " << juce::String (tm ([] { AxoneProcessor::presetRoot(); }), 3) << " ms\n";
+                }
                 juce::File (pb).replaceWithText (juce::String (changes) + " chargements, moyenne " + juce::String (total / juce::jmax (1, changes), 1)
                                                  + " ms, pire " + juce::String (worst, 1) + " ms\n" + slow);
             });

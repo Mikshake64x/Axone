@@ -823,6 +823,7 @@ private:
                 auto dir = AxoneProcessor::presetSections().contains (c) ? AxoneProcessor::presetRoot().getChildFile (c) : AxoneProcessor::presetRoot();
                 dir.createDirectory();
                 f.copyFileTo (dir.getNonexistentChildFile (f.getFileNameWithoutExtension(), ".axpreset", false));
+                AxoneProcessor::presetsChanged();   // 1.1.75 : liste gardee en memoire
             }
             safe->refresh();
         });
@@ -838,7 +839,7 @@ private:
                                             "Supprimer", "Annuler", nullptr,
                                             juce::ModalCallbackFunction::create ([safe, f] (int r)
                                             {
-                                                if (r == 1 && safe != nullptr) { f.moveToTrash(); safe->refresh(); }
+                                                if (r == 1 && safe != nullptr) { f.moveToTrash(); AxoneProcessor::presetsChanged(); safe->refresh(); }
                                             }));
     }
 

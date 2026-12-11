@@ -203,6 +203,13 @@ public:
     bool loadInitPreset();
     static juce::File presetRoot();
     std::vector<PresetInfo> scanPresets() const;
+    // 1.1.75 : la liste lue sur disque est gardee (15 ms a relire) ; relue apres un changement
+    // fait par Axone (presetsChanged) ou au bout de 3 s (fichiers changes hors d'Axone)
+    static void presetsChanged() { presetsGen().fetch_add (1); }
+    static std::atomic<int>& presetsGen() { static std::atomic<int> g { 0 }; return g; }
+    mutable std::vector<PresetInfo> scanCache;
+    mutable double scanAt = -1.0e9;
+    mutable int scanGen = -1;
     juce::ValueTree makePatch (const juce::String& name, const juce::String& category) const;
     void applyPatch (const juce::ValueTree& patch);
     bool savePreset (const juce::String& name, const juce::String& category,

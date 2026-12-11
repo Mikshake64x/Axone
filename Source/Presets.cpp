@@ -30,12 +30,14 @@ bool AxoneProcessor::createSection (const juce::String& name)
 {
     const auto clean = juce::File::createLegalFileName (name.trim());
     if (clean.isEmpty() || clean == "Usine" || clean == kNoSection || presetSections().contains (clean)) return false;
+    presetsChanged();
     return presetRoot().getChildFile (clean).createDirectory().wasOk();
 }
 
 void AxoneProcessor::deleteSection (const juce::String& name)
 {
     if (! isUserSection (name)) return;
+    presetsChanged();
     const auto root = presetRoot();
     const auto dir = root.getChildFile (name);
     for (auto& f : dir.findChildFiles (juce::File::findFiles, true, "*.axpreset"))
@@ -68,9 +70,14 @@ bool AxoneProcessor::loadInitPreset()
 
 juce::File AxoneProcessor::presetRoot()
 {
-    auto d = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-                 .getChildFile ("SideKeySystem").getChildFile ("Axone").getChildFile ("Presets");
-    d.createDirectory();
+    // 1.1.75 : chemin calcule une fois (avant : demande a Windows + dossier cree a chaque appel, 90 fois par liste)
+    static const juce::File d = []
+    {
+        auto f = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+                     .getChildFile ("SideKeySystem").getChildFile ("Axone").getChildFile ("Presets");
+        f.createDirectory();
+        return f;
+    }();
     return d;
 }
 
@@ -188,6 +195,7 @@ bool AxoneProcessor::savePreset (const juce::String& name, const juce::String& c
 {
     const auto clean = juce::File::createLegalFileName (name.trim());
     if (clean.isEmpty()) return false;
+    presetsChanged();
     auto dir = presetRoot().getChildFile (category);
     dir.createDirectory();
     auto patch = makePatch (name.trim(), category);
@@ -230,7 +238,7 @@ void AxoneProcessor::readPresetMeta (PresetInfo& p)
     struct Meta { juce::Time t; juce::String author, site, note; };
     static std::map<juce::String, Meta> cache;
     const auto key = p.file.getFullPathName();
-    const auto t = p.file.getLastModificationTime();
+    const auto t = p.date != juce::Time() ? p.date : p.file.getLastModificationTime();   // 1.1.75 : date deja lue par la liste
     auto it = cache.find (key);
     if (it == cache.end() || it->second.t != t)
     {
@@ -258,6 +266,7 @@ bool AxoneProcessor::setPresetAuthor (const juce::File& f, const juce::String& a
 {
     auto x = juce::XmlDocument::parse (f);
     if (x == nullptr) return false;
+    presetsChanged();
     auto put = [&x] (const char* key, const juce::String& v) { if (v.trim().isEmpty()) x->removeAttribute (key); else x->setAttribute (key, v.trim()); };
     put ("author", author);
     put ("site", site);
@@ -266,6 +275,9 @@ bool AxoneProcessor::setPresetAuthor (const juce::File& f, const juce::String& a
 
 std::vector<AxoneProcessor::PresetInfo> AxoneProcessor::scanPresets() const
 {
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    const int gen = presetsGen().load();
+    if (gen == scanGen && now - scanAt < 3000.0) return scanCache;
     std::vector<PresetInfo> out;
     const auto root = presetRoot();
     for (auto& f : root.findChildFiles (juce::File::findFiles, true, "*.axpreset"))
@@ -275,6 +287,7 @@ std::vector<AxoneProcessor::PresetInfo> AxoneProcessor::scanPresets() const
         p.name = f.getFileNameWithoutExtension();
         p.category = f.getParentDirectory() == root ? juce::String() : f.getParentDirectory().getFileName();   // a la racine : sans section
         p.factory = f.isAChildOf (root.getChildFile ("Usine"));
+        p.date = f.getLastModificationTime();
         readPresetMeta (p);
         out.push_back (p);
     }
@@ -287,6 +300,7 @@ std::vector<AxoneProcessor::PresetInfo> AxoneProcessor::scanPresets() const
         if (a.factory != b.factory) return a.factory;
         return a.name.compareIgnoreCase (b.name) < 0;
     });
+    scanCache = out; scanAt = now; scanGen = gen;
     return out;
 }
 
@@ -295,7 +309,14 @@ std::vector<AxoneProcessor::PresetInfo> AxoneProcessor::scanPresets() const
 namespace
 {
     juce::File ratingsFile() { return AxoneProcessor::presetRoot().getChildFile ("ratings.xml"); }
-    juce::String ratingKey (const juce::File& f) { return f.getRelativePathFrom (AxoneProcessor::presetRoot()).replaceCharacter ('\\', '/'); }
+    juce::String ratingKey (const juce::File& f)
+    {
+        // 1.1.75 : decoupage du texte (getRelativePathFrom coutait 70 us par son)
+        static const juce::String root = AxoneProcessor::presetRoot().getFullPathName() + juce::File::getSeparatorString();
+        const auto full = f.getFullPathName();
+        if (full.startsWithIgnoreCase (root)) return full.substring (root.length()).replaceCharacter ('\\', '/');
+        return f.getRelativePathFrom (AxoneProcessor::presetRoot()).replaceCharacter ('\\', '/');
+    }
     std::map<juce::String, int>& ratings()
     {
         static std::map<juce::String, int> m;
@@ -341,7 +362,6 @@ std::vector<AxoneProcessor::PresetInfo> AxoneProcessor::presetList() const
         {
             auto q = p;
             q.stars = presetRating (q.file);
-            q.date = q.file.getLastModificationTime();
             out.push_back (q);
         }
     const int col = presetSortCol;
@@ -626,6 +646,7 @@ namespace
 
 void AxoneProcessor::ensureFactoryPresets()
 {
+    presetsChanged();
     const auto root = presetRoot().getChildFile ("Usine");
     // sons refaits par l'utilisateur et le son Init (1.1.35), embarques : "<Section>__<Nom>.axpreset"
     for (int i = 0; i < BinaryData::namedResourceListSize; ++i)
