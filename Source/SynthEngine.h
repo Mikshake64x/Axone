@@ -111,6 +111,7 @@ private:
         struct FiltState { float s[3][8] {}; float cut = 0.0f, res = 0.0f; bool fresh = true; };
         FiltState flt[2];                 // filtres 1 et 2 : etats (mono, L, R)
         double subPh = 0.0;
+        int fadeOut = 0, fadeIn = 0;   // 1.1.79 : Retrig d'une voix qui sonne encore : fondu, phases remises, fondu
         float noiseLp[2] {};              // couleur du bruit
         juce::uint32 noiseSeed = 1;
         struct OscState { float fp = 0, k = 1, ph = 0, lvl = 0, lev = 0, fp2 = 0, mo = 0, k2 = 1, phB = 0, lvl2 = 0, lev2 = 0; double offSm = 0; float dr = 0, dT = 0; double dLeft = 0; bool fresh = true; const Wavetable* tbl = nullptr; const Wavetable* tbl2 = nullptr; };
@@ -195,6 +196,9 @@ private:
     std::atomic<float>* lkMask[2] {};
     std::atomic<float>* nOn = nullptr;
     std::atomic<float>* uMono = nullptr;
+    std::atomic<float>* uRetrig = nullptr;
+    void restartPhases (Voice& v) noexcept;
+    int fadeLength() const noexcept { return juce::jmax (1, (int) (sr * 0.002)); }   // 2 ms
     std::atomic<float>* gLegato = nullptr; std::atomic<float>* gOn = nullptr; std::atomic<float>* gTime = nullptr;
     std::atomic<float>* sOn = nullptr; std::atomic<float>* sShape = nullptr; std::atomic<float>* sOct = nullptr;
     std::atomic<float>* uOn = nullptr; std::atomic<float>* uOsc[2] {}; std::atomic<float>* fRoute = nullptr;

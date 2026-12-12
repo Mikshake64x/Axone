@@ -589,6 +589,7 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
     addToggle (uniO1, "u_o1");
     addToggle (uniO2, "u_o2");
     addToggle (monoBtn, "u_mono");
+    addToggle (uniRetrig, "u_retrig");
     uniO1.setTooltip ("L'oscillateur 1 passe en unisson");
     uniO2.setTooltip ("L'oscillateur 2 passe en unisson");
     monoBtn.setTooltip (U8 ("Sous la coupure, le son reste mono (pas de probl\xc3\xa8me de phase dans les graves)"));
@@ -1372,9 +1373,10 @@ void AxonePanel::resized()
     {
         const auto in = uniPanel.reduced (16);
         uniOn.setBounds (in.getX() - 3, in.getY() - 3, 56, 34);
-        monoBtn.setBounds (in.getRight() - 118, in.getY() - 6, 121, 32);
-        uniO2.setBounds (monoBtn.getX() - 6 - 74, in.getY() - 6, 74, 32);
-        uniO1.setBounds (uniO2.getX() - 4 - 74, in.getY() - 6, 74, 32);
+        monoBtn.setBounds (in.getRight() - 105, in.getY() - 6, 108, 32);
+        uniO2.setBounds (monoBtn.getX() - 4 - 62, in.getY() - 6, 62, 32);
+        uniO1.setBounds (uniO2.getX() - 4 - 62, in.getY() - 6, 62, 32);
+        uniRetrig.setBounds (uniO1.getX() - 4 - 66, in.getY() - 6, 66, 32);
         uni->setBounds (in.getX(), in.getY() + 34, in.getWidth(), 64);
         const float step = (float) in.getWidth() / 6.0f;
         for (int k = 0; k < 6; ++k)

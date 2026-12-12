@@ -761,6 +761,13 @@ juce::String AxoneProcessor::renderOffline (AxoneProcessor& src, const juce::Fil
             if (pos == 0) midi.addEvent (juce::MidiMessage::noteOn (1, chord[k], 0.8f), k * 3);
             if (offAt >= pos && offAt < pos + n) midi.addEvent (juce::MidiMessage::noteOff (1, chord[k]), offAt - pos);
         }
+        {
+            static const int again = juce::SystemStats::getEnvironmentVariable ("AXONE_RENDERAGAIN", {}).getIntValue();
+            const int every = (int) (again * sr / 1000.0);
+            if (every > block && pos > 0 && pos / every != (pos - block) / every && pos < offAt)
+                for (int k = 0; k < juce::jlimit (1, 8, notes); ++k)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, chord[k], 0.8f), 0);
+        }
         // verification (1.1.64) : AXONE_RENDERSWITCH="rv_model:1,2,4,0" change ce choix toutes les 0,4 s
         {
             // 1.1.69 : "~id:min,max" = un knob qu'on tourne sans arret (aller-retour en 0,8 s)

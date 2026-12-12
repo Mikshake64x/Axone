@@ -355,7 +355,7 @@ private:
 
     std::unique_ptr<UniView> uni;
     std::vector<ModKnob*> uKnobs;
-    juce::TextButton uniOn { "ON" }, uniO1 { "OSC 1" }, uniO2 { "OSC 2" }, monoBtn { "Graves mono" };
+    juce::TextButton uniOn { "ON" }, uniO1 { "OSC 1" }, uniO2 { "OSC 2" }, monoBtn { "Graves mono" }, uniRetrig { "Retrig" };
 
     std::unique_ptr<GpuOscilloscopeDisplay> scope;
     juce::TextButton scopeMono { "MONO" }, scopeStereo, scopeUni { "UNISSON" };

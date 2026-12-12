@@ -35,6 +35,7 @@ SynthEngine::SynthEngine (juce::AudioProcessorValueTreeState& s) : apvts (s)
     nOn = raw ("n_on");
     uMono = raw ("u_mono");
     gLegato = raw ("g_legato");
+    uRetrig = raw ("u_retrig");
     monoP = raw ("mono");
     gOn = raw ("g_on");
     gTime = raw ("g_time");
@@ -198,6 +199,22 @@ void SynthEngine::sumMods (float* mods, const Voice* v) const noexcept
 }
 
 //==============================================================================
+// Depart des phases d'une voix. Avec Retrig, l'ecart "phase aleatoire" est toujours le meme d'une note a l'autre.
+void SynthEngine::restartPhases (Voice& v) noexcept
+{
+    float noMods[kMaxTargets] {};
+    const float spread = modNorm (tg.uPhase, noMods);
+    const bool same = uRetrig->load() > 0.5f;
+    juce::Random fixed (0x5eed);
+    for (int o = 0; o < 2; ++o)
+    {
+        v.ph[o][kMaxUni] = 0.0;
+        for (int j = 0; j < kMaxUni; ++j) v.ph[o][j] = spread * (same ? fixed.nextDouble() : rng.nextDouble());
+        std::copy (std::begin (v.ph[o]), std::end (v.ph[o]), std::begin (v.ph2[o]));   // table 2 : meme depart
+    }
+    v.subPh = 0.0;
+}
+
 void SynthEngine::noteOn (int note, float vel)
 {
     const bool mono = monoP != nullptr && monoP->load() > 0.5f;
@@ -254,18 +271,17 @@ void SynthEngine::noteOn (int note, float vel)
         // Unisson : toutes les voix partent en phase avec l'oscillateur
         // central (raccord propre avec les graves mono) ; la phase aleatoire
         // les ecarte si on le demande.
-        const float spread = modNorm (tg.uPhase, noMods);
-        for (int o = 0; o < 2; ++o)
-        {
-            v->ph[o][kMaxUni] = 0.0;
-            for (int j = 0; j < kMaxUni; ++j) v->ph[o][j] = spread * rng.nextDouble();
-            std::copy (std::begin (v->ph[o]), std::end (v->ph[o]), std::begin (v->ph2[o]));   // table 2 : meme depart
-        }
+        restartPhases (*v);
+        v->fadeOut = v->fadeIn = 0;
         for (auto& f : v->flt) { for (auto& ch : f.s) for (auto& x : ch) x = 0.0f; f.fresh = true; }
-        v->subPh = 0.0;
         v->noiseLp[0] = v->noiseLp[1] = 0.0f;
         v->noiseSeed = 0x9E3779B9u ^ (juce::uint32) (ageCounter * 2654435761u);
         v->os[0].fresh = v->os[1].fresh = true;
+    }
+    else if (retrig && uRetrig->load() > 0.5f && v->fadeOut == 0)   // la voix sonne encore : sans clic
+    {
+        v->fadeOut = v->fadeIn > 0 ? juce::jmax (1, fadeLength() - v->fadeIn) : fadeLength();   // repart du niveau courant
+        v->fadeIn = 0;
     }
     // Retrig : le LFO repart du debut a chaque note (pas sur une liaison legato)
     if (retrig)
@@ -1042,7 +1058,14 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
         for (int i = 0; i < n; ++i)
         {
             const float t = (float) (i + 1) * invN;
-            const float amp = v.env[0].next() * velGain;
+            float amp = v.env[0].next() * velGain;
+            if (v.fadeOut > 0)
+            {
+                amp *= (float) v.fadeOut / (float) fadeLength();
+                if (--v.fadeOut == 0) { restartPhases (v); v.fadeIn = fadeLength(); }
+            }
+            else if (v.fadeIn > 0)
+                amp *= 1.0f - (float) v.fadeIn-- / (float) fadeLength();
             for (int e = 1; e < Params::kNumEnvs; ++e) v.env[e].next();
             // entrees des filtres 1 (a) et 2 (b), envoi direct a la sortie (d) : mono (graves), gauche, droite
             float a[3] {}, b[3] {};

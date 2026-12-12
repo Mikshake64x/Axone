@@ -372,6 +372,8 @@ namespace Params
                     else                         F (id, name, range, k.def, fmt (pct));
                 }
             }
+        // 1.1.79 : Retrig de l'unisson (a la fin : rien ne bouge avant). Eteint par defaut : anciens sons inchanges
+        l.add (std::make_unique<APB> (juce::ParameterID { "u_retrig", 1 }, "Unisson Retrig", false));
         return l;
     }
 
