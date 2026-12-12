@@ -8,6 +8,21 @@
 
 namespace BinaryData
 {
+    extern const char*   about_mikshake_about_crop_jpg;
+    const int            about_mikshake_about_crop_jpgSize = 58144;
+
+    extern const char*   about_sunny_crop_jpg;
+    const int            about_sunny_crop_jpgSize = 100431;
+
+    extern const char*   about_signature_mikshake_png;
+    const int            about_signature_mikshake_pngSize = 51640;
+
+    extern const char*   about_signature_sunny_png;
+    const int            about_signature_sunny_pngSize = 24650;
+
+    extern const char*   about_sidekey_monogram_png;
+    const int            about_sidekey_monogram_pngSize = 717595;
+
     extern const char*   translations_tsv;
     const int            translations_tsvSize = 146779;
 
@@ -123,7 +138,7 @@ namespace BinaryData
     const int            Bass__Axouned_axpresetSize = 9017;
 
     // Number of elements in the namedResourceList and originalFileNames arrays.
-    const int namedResourceListSize = 38;
+    const int namedResourceListSize = 43;
 
     // Points to the start of a list of resource names.
     extern const char* namedResourceList[];

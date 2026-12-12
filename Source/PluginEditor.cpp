@@ -1406,6 +1406,13 @@ void AxonePanel::resized()
     }
     // colonne des macros : poignee, molette, nom (double-clic pour renommer)
     macroCol = { 12, 14, kOx - 18, kH - 14 - pad };   // toute la hauteur, a cote du titre
+    logoHit.setBounds (20 + kOx, 18, 250, 46);
+    about.setBounds (getLocalBounds());
+    addChildComponent (about);
+    addAndMakeVisible (logoHit);
+    logoHit.onClick = [this] { openAbout(); };
+    about.onClose = [this] { closeAbout(); };
+    if (about.isVisible()) about.toFront (false);
     {
         const auto in = macroCol.reduced (6, 0).withTrimmedTop (42).withTrimmedBottom (6);
         const float step = (float) in.getHeight() / (float) Params::kNumMacros;
@@ -2014,8 +2021,31 @@ void AxonePanel::doUndo (bool redo)
     if (done) { fillTableBox (0); fillTableBox (1); repaint(); }
 }
 
+// Page About : passe devant tout ; les ecrans OpenGL sont suspendus comme pour la page des presets.
+// Rien ne touche au moteur : le son continue.
+void AxonePanel::openAbout()
+{
+    if (themeFade != nullptr) themeFade->finish();
+    closePad();
+    if (options.isVisible()) closeOptions();
+    parkTables (true);
+    scope->setSuspended (true);
+    if (auto* gm = merlinGpu()) gm->setSuspended (true);
+    about.setVisible (true);
+    about.refresh();
+    about.toFront (false);
+}
+
+void AxonePanel::closeAbout()
+{
+    about.setVisible (false);
+    applyScopeMode();
+    parkTables (coverOpen());
+}
+
 bool AxonePanel::keyPressed (const juce::KeyPress& k)
 {
+    if (about.isVisible() && k.getKeyCode() == juce::KeyPress::escapeKey) { closeAbout(); return true; }
     const auto m = k.getModifiers();
     if (m.isCommandDown() && (k.getKeyCode() == 'Z' || k.getKeyCode() == 'z')) { doUndo (m.isShiftDown()); return true; }
     if (m.isCommandDown() && (k.getKeyCode() == 'Y' || k.getKeyCode() == 'y')) { doUndo (true); return true; }
@@ -2129,6 +2159,8 @@ void AxonePanel::runClickTest (juce::StringArray steps, juce::String log)
         f.deleteFile();
         if (auto os = f.createOutputStream()) png.writeImageToStream (img, *os);
     }
+    if (kind == "about") testMouse (logoHit, logoHit.getLocalBounds().getCentre().toFloat(), 1);
+    if (kind == "closeabout" && about.isVisible()) testMouse (about, { 6.0f, 6.0f }, 1);
     if (kind == "browser") openBrowser();
     // 1.1.58 : fenetres d'effet et patch, fermes par un vrai clic sur leur croix
     if (kind == "fx") openFx (juce::jlimit (0, Fx::kCount - 1, arg.getIntValue()));

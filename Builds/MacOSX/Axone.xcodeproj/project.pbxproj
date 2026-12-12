@@ -222,12 +222,14 @@
 		4DD024DB83BE79496490863C /* juce_audio_processors */ /* juce_audio_processors */ = {isa = PBXFileReference; lastKnownFileType = folder; name = juce_audio_processors; path = ../../JUCE/modules/juce_audio_processors; sourceTree = SOURCE_ROOT; };
 		4DF1284E68AE725513803492 /* WaveUi.cpp */ /* WaveUi.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = WaveUi.cpp; path = ../../Source/WaveUi.cpp; sourceTree = SOURCE_ROOT; };
 		4E3384176FD438436FD3D43E /* include_juce_audio_plugin_client_VST3.mm */ /* include_juce_audio_plugin_client_VST3.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = include_juce_audio_plugin_client_VST3.mm; path = ../../JuceLibraryCode/include_juce_audio_plugin_client_VST3.mm; sourceTree = SOURCE_ROOT; };
+		4E8F2BF08CFC1AA917227571 /* AboutPage.h */ /* AboutPage.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = AboutPage.h; path = ../../Source/AboutPage.h; sourceTree = SOURCE_ROOT; };
 		4F4D457949C7AE16E4B84F69 /* include_juce_graphics_libwebp_dsp_dec_avx2.c */ /* include_juce_graphics_libwebp_dsp_dec_avx2.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = include_juce_graphics_libwebp_dsp_dec_avx2.c; path = ../../JuceLibraryCode/include_juce_graphics_libwebp_dsp_dec_avx2.c; sourceTree = SOURCE_ROOT; };
 		4FFD463DAB6D50196EA39AE9 /* Params.cpp */ /* Params.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = Params.cpp; path = ../../Source/Params.cpp; sourceTree = SOURCE_ROOT; };
 		51563063687EBBEEFE262DED /* Bass__Pulse Runner Modified V2.axpreset */ /* Bass__Pulse Runner Modified V2.axpreset */ = {isa = PBXFileReference; lastKnownFileType = file.axpreset; name = "Bass__Pulse Runner Modified V2.axpreset"; path = "../../Source/PresetsFactory/Bass__Pulse Runner Modified V2.axpreset"; sourceTree = SOURCE_ROOT; };
 		52DA0D00F15BE69F7CBE3AE2 /* QuartzCore.framework */ /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
 		52E0829132B01B1A40ED7E7A /* axone_icon.png */ /* axone_icon.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = axone_icon.png; path = ../../Source/Icons/axone_icon.png; sourceTree = SOURCE_ROOT; };
 		53600096910F9EB2D98AA5F3 /* FeedbackCompressor.h */ /* FeedbackCompressor.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FeedbackCompressor.h; path = ../../Source/FeedbackCompressor.h; sourceTree = SOURCE_ROOT; };
+		553D83C5DFF7F8482816D40C /* about_signature_sunny.png */ /* about_signature_sunny.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = about_signature_sunny.png; path = ../../Source/about_signature_sunny.png; sourceTree = SOURCE_ROOT; };
 		583B8A11F0DB4A31232A7CFC /* SoftClipper.h */ /* SoftClipper.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = SoftClipper.h; path = ../../Source/SoftClipper.h; sourceTree = SOURCE_ROOT; };
 		5971EBEF378898F1EEEF41AC /* juce_audio_basics */ /* juce_audio_basics */ = {isa = PBXFileReference; lastKnownFileType = folder; name = juce_audio_basics; path = ../../JUCE/modules/juce_audio_basics; sourceTree = SOURCE_ROOT; };
 		5B606790AC8A6319AA2DB769 /* FxDsp.h */ /* FxDsp.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FxDsp.h; path = ../../Source/FxDsp.h; sourceTree = SOURCE_ROOT; };
@@ -244,6 +246,7 @@
 		6DE6626B0C82217356085BB0 /* Info-VST3.plist */ /* Info-VST3.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = "Info-VST3.plist"; path = "Info-VST3.plist"; sourceTree = SOURCE_ROOT; };
 		73904D6A0B44632A62078986 /* Cyber.wav */ /* Cyber.wav */ = {isa = PBXFileReference; lastKnownFileType = file.wav; name = Cyber.wav; path = ../../Source/TablesPremium/Cyber.wav; sourceTree = SOURCE_ROOT; };
 		7697E6239537DE269A2F2AF0 /* include_juce_events.mm */ /* include_juce_events.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = include_juce_events.mm; path = ../../JuceLibraryCode/include_juce_events.mm; sourceTree = SOURCE_ROOT; };
+		781D1D572BB275EA2A9B925C /* about_mikshake_about_crop.jpg */ /* about_mikshake_about_crop.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; name = about_mikshake_about_crop.jpg; path = ../../Source/about_mikshake_about_crop.jpg; sourceTree = SOURCE_ROOT; };
 		7AE7C88F6103C7D1C554E162 /* PluginProcessor.h */ /* PluginProcessor.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = PluginProcessor.h; path = ../../Source/PluginProcessor.h; sourceTree = SOURCE_ROOT; };
 		7D36A2A03EFA432010DC0D37 /* AxoneOptions.h */ /* AxoneOptions.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = AxoneOptions.h; path = ../../Source/AxoneOptions.h; sourceTree = SOURCE_ROOT; };
 		7EB119FAD342F78D9D964019 /* SidechainEQ.h */ /* SidechainEQ.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = SidechainEQ.h; path = ../../Source/SidechainEQ.h; sourceTree = SOURCE_ROOT; };
@@ -251,6 +254,7 @@
 		8041D4FC09A1F88E549AD121 /* include_juce_graphics_libjpg_3.c */ /* include_juce_graphics_libjpg_3.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = include_juce_graphics_libjpg_3.c; path = ../../JuceLibraryCode/include_juce_graphics_libjpg_3.c; sourceTree = SOURCE_ROOT; };
 		81A1A059765CDA0290A3B670 /* juce_audio_plugin_client */ /* juce_audio_plugin_client */ = {isa = PBXFileReference; lastKnownFileType = folder; name = juce_audio_plugin_client; path = ../../JUCE/modules/juce_audio_plugin_client; sourceTree = SOURCE_ROOT; };
 		82A393271B6FA203B36AAF24 /* include_juce_gui_basics_2.cpp */ /* include_juce_gui_basics_2.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = include_juce_gui_basics_2.cpp; path = ../../JuceLibraryCode/include_juce_gui_basics_2.cpp; sourceTree = SOURCE_ROOT; };
+		82FBA0C78330EF53E6024236 /* about_signature_mikshake.png */ /* about_signature_mikshake.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = about_signature_mikshake.png; path = ../../Source/about_signature_mikshake.png; sourceTree = SOURCE_ROOT; };
 		849472BDF73A0106AF8032A3 /* Bass__Dusty Round Modified.axpreset */ /* Bass__Dusty Round Modified.axpreset */ = {isa = PBXFileReference; lastKnownFileType = file.axpreset; name = "Bass__Dusty Round Modified.axpreset"; path = "../../Source/PresetsFactory/Bass__Dusty Round Modified.axpreset"; sourceTree = SOURCE_ROOT; };
 		88A9C0729FB8AA34ECD5F299 /* juce_gui_extra */ /* juce_gui_extra */ = {isa = PBXFileReference; lastKnownFileType = folder; name = juce_gui_extra; path = ../../JUCE/modules/juce_gui_extra; sourceTree = SOURCE_ROOT; };
 		896EA3F8C2474868430F7554 /* Bass__Wobble Cell Modified.axpreset */ /* Bass__Wobble Cell Modified.axpreset */ = {isa = PBXFileReference; lastKnownFileType = file.axpreset; name = "Bass__Wobble Cell Modified.axpreset"; path = "../../Source/PresetsFactory/Bass__Wobble Cell Modified.axpreset"; sourceTree = SOURCE_ROOT; };
@@ -310,6 +314,7 @@
 		C45865361AA0929FBC66FCA0 /* Metal.framework */ /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
 		C4A6DF69BB61FCBB3848C49E /* SynthEngine.h */ /* SynthEngine.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = SynthEngine.h; path = ../../Source/SynthEngine.h; sourceTree = SOURCE_ROOT; };
 		C94493FDD1678677F8B1E550 /* PluginEditor.cpp */ /* PluginEditor.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = PluginEditor.cpp; path = ../../Source/PluginEditor.cpp; sourceTree = SOURCE_ROOT; };
+		C9B2D6BF284D3B7ACE027E89 /* about_sidekey_monogram.png */ /* about_sidekey_monogram.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = about_sidekey_monogram.png; path = ../../Source/about_sidekey_monogram.png; sourceTree = SOURCE_ROOT; };
 		CA13592E6ADC20A30501F137 /* VST3 */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = Axone.vst3; sourceTree = BUILT_PRODUCTS_DIR; };
 		CA18A4C390FB9D7ECB9FEE24 /* include_juce_core_CompilationTime.cpp */ /* include_juce_core_CompilationTime.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = include_juce_core_CompilationTime.cpp; path = ../../JuceLibraryCode/include_juce_core_CompilationTime.cpp; sourceTree = SOURCE_ROOT; };
 		CA3D30225D0F9BE2389CEB9D /* AppMode.h */ /* AppMode.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = AppMode.h; path = ../../Source/AppMode.h; sourceTree = SOURCE_ROOT; };
@@ -329,6 +334,7 @@
 		D7831E4FD32FD5A032DF98A0 /* juce_audio_utils */ /* juce_audio_utils */ = {isa = PBXFileReference; lastKnownFileType = folder; name = juce_audio_utils; path = ../../JUCE/modules/juce_audio_utils; sourceTree = SOURCE_ROOT; };
 		D97CB556169C9CF709C23667 /* AudioToolbox.framework */ /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AudioToolbox.framework; path = System/Library/Frameworks/AudioToolbox.framework; sourceTree = SDKROOT; };
 		DA7E20C716839F833FC4CAA9 /* MerlinModules.cpp */ /* MerlinModules.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = MerlinModules.cpp; path = ../../Source/MerlinModules.cpp; sourceTree = SOURCE_ROOT; };
+		DBC77852DB73BECE190DF214 /* about_sunny_crop.jpg */ /* about_sunny_crop.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; name = about_sunny_crop.jpg; path = ../../Source/about_sunny_crop.jpg; sourceTree = SOURCE_ROOT; };
 		DC66038986C4D12520D2CCB9 /* include_juce_graphics_libjpg_1.c */ /* include_juce_graphics_libjpg_1.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = include_juce_graphics_libjpg_1.c; path = ../../JuceLibraryCode/include_juce_graphics_libjpg_1.c; sourceTree = SOURCE_ROOT; };
 		DCF45D0328C46AFD75793636 /* include_juce_graphics.mm */ /* include_juce_graphics.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = include_juce_graphics.mm; path = ../../JuceLibraryCode/include_juce_graphics.mm; sourceTree = SOURCE_ROOT; };
 		DF70ED00212FB2E90838A519 /* Security.framework */ /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
@@ -501,6 +507,12 @@
 				A666E4A052DFC4F7AFDF80E8,
 				0A7CA47BECD10B9FEBB4BEA4,
 				346EC3DD9FDA17F484628FA3,
+				781D1D572BB275EA2A9B925C,
+				DBC77852DB73BECE190DF214,
+				82FBA0C78330EF53E6024236,
+				553D83C5DFF7F8482816D40C,
+				C9B2D6BF284D3B7ACE027E89,
+				4E8F2BF08CFC1AA917227571,
 				275732E9D3E0BADD86F712A3,
 				D7207F369B1C2AD89A46D2A1,
 				23DF7F46322F6B3ECE7770B7,
@@ -1182,9 +1194,9 @@
 					"JucePlugin_ProducesMidiOutput=0",
 					"JucePlugin_IsMidiEffect=0",
 					"JucePlugin_EditorRequiresKeyboardFocus=0",
-					"JucePlugin_Version=1.1.77",
-					"JucePlugin_VersionCode=0x1014d",
-					"JucePlugin_VersionString=\\\"1.1.77\\\"",
+					"JucePlugin_Version=1.1.78",
+					"JucePlugin_VersionCode=0x1014e",
+					"JucePlugin_VersionString=\\\"1.1.78\\\"",
 					"JucePlugin_VSTUniqueID=JucePlugin_PluginCode",
 					"JucePlugin_VSTCategory=kPlugCategSynth",
 					"JucePlugin_LV2PluginClass=InstrumentPlugin",
@@ -1209,13 +1221,13 @@
 					"JucePlugin_ARAContentTypes=0",
 					"JucePlugin_ARATransformationFlags=0",
 					"JucePlugin_ARAFactoryID=\\\"com.SideKeySystem.Axone.factory\\\"",
-					"JucePlugin_ARADocumentArchiveID=\\\"com.SideKeySystem.Axone.aradocumentarchive.1.1.77\\\"",
+					"JucePlugin_ARADocumentArchiveID=\\\"com.SideKeySystem.Axone.aradocumentarchive.1.1.78\\\"",
 					"JucePlugin_ARACompatibleArchiveIDs=\\\"\\\"",
 					"JUCE_STANDALONE_APPLICATION=JucePlugin_Build_Standalone",
 					"JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1",
 					"JUCER_XCODE_MAC_F6D2F4CF=1",
-					"JUCE_APP_VERSION=1.1.77",
-					"JUCE_APP_VERSION_HEX=0x1014d",
+					"JUCE_APP_VERSION=1.1.78",
+					"JUCE_APP_VERSION_HEX=0x1014e",
 				);
 				GCC_VERSION = com.apple.compilers.llvm.clang.1_0;
 				HEADER_SEARCH_PATHS = (
@@ -1313,9 +1325,9 @@
 					"JucePlugin_ProducesMidiOutput=0",
 					"JucePlugin_IsMidiEffect=0",
 					"JucePlugin_EditorRequiresKeyboardFocus=0",
-					"JucePlugin_Version=1.1.77",
-					"JucePlugin_VersionCode=0x1014d",
-					"JucePlugin_VersionString=\\\"1.1.77\\\"",
+					"JucePlugin_Version=1.1.78",
+					"JucePlugin_VersionCode=0x1014e",
+					"JucePlugin_VersionString=\\\"1.1.78\\\"",
 					"JucePlugin_VSTUniqueID=JucePlugin_PluginCode",
 					"JucePlugin_VSTCategory=kPlugCategSynth",
 					"JucePlugin_LV2PluginClass=InstrumentPlugin",
@@ -1340,13 +1352,13 @@
 					"JucePlugin_ARAContentTypes=0",
 					"JucePlugin_ARATransformationFlags=0",
 					"JucePlugin_ARAFactoryID=\\\"com.SideKeySystem.Axone.factory\\\"",
-					"JucePlugin_ARADocumentArchiveID=\\\"com.SideKeySystem.Axone.aradocumentarchive.1.1.77\\\"",
+					"JucePlugin_ARADocumentArchiveID=\\\"com.SideKeySystem.Axone.aradocumentarchive.1.1.78\\\"",
 					"JucePlugin_ARACompatibleArchiveIDs=\\\"\\\"",
 					"JUCE_STANDALONE_APPLICATION=JucePlugin_Build_Standalone",
 					"JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1",
 					"JUCER_XCODE_MAC_F6D2F4CF=1",
-					"JUCE_APP_VERSION=1.1.77",
-					"JUCE_APP_VERSION_HEX=0x1014d",
+					"JUCE_APP_VERSION=1.1.78",
+					"JUCE_APP_VERSION_HEX=0x1014e",
 				);
 				GCC_VERSION = com.apple.compilers.llvm.clang.1_0;
 				GENERATE_PKGINFO_FILE = YES;
@@ -1461,9 +1473,9 @@
 					"JucePlugin_ProducesMidiOutput=0",
 					"JucePlugin_IsMidiEffect=0",
 					"JucePlugin_EditorRequiresKeyboardFocus=0",
-					"JucePlugin_Version=1.1.77",
-					"JucePlugin_VersionCode=0x1014d",
-					"JucePlugin_VersionString=\\\"1.1.77\\\"",
+					"JucePlugin_Version=1.1.78",
+					"JucePlugin_VersionCode=0x1014e",
+					"JucePlugin_VersionString=\\\"1.1.78\\\"",
 					"JucePlugin_VSTUniqueID=JucePlugin_PluginCode",
 					"JucePlugin_VSTCategory=kPlugCategSynth",
 					"JucePlugin_LV2PluginClass=InstrumentPlugin",
@@ -1488,13 +1500,13 @@
 					"JucePlugin_ARAContentTypes=0",
 					"JucePlugin_ARATransformationFlags=0",
 					"JucePlugin_ARAFactoryID=\\\"com.SideKeySystem.Axone.factory\\\"",
-					"JucePlugin_ARADocumentArchiveID=\\\"com.SideKeySystem.Axone.aradocumentarchive.1.1.77\\\"",
+					"JucePlugin_ARADocumentArchiveID=\\\"com.SideKeySystem.Axone.aradocumentarchive.1.1.78\\\"",
 					"JucePlugin_ARACompatibleArchiveIDs=\\\"\\\"",
 					"JUCE_STANDALONE_APPLICATION=JucePlugin_Build_Standalone",
 					"JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1",
 					"JUCER_XCODE_MAC_F6D2F4CF=1",
-					"JUCE_APP_VERSION=1.1.77",
-					"JUCE_APP_VERSION_HEX=0x1014d",
+					"JUCE_APP_VERSION=1.1.78",
+					"JUCE_APP_VERSION_HEX=0x1014e",
 				);
 				GCC_VERSION = com.apple.compilers.llvm.clang.1_0;
 				HEADER_SEARCH_PATHS = (
@@ -1589,9 +1601,9 @@
 					"JucePlugin_ProducesMidiOutput=0",
 					"JucePlugin_IsMidiEffect=0",
 					"JucePlugin_EditorRequiresKeyboardFocus=0",
-					"JucePlugin_Version=1.1.77",
-					"JucePlugin_VersionCode=0x1014d",
-					"JucePlugin_VersionString=\\\"1.1.77\\\"",
+					"JucePlugin_Version=1.1.78",
+					"JucePlugin_VersionCode=0x1014e",
+					"JucePlugin_VersionString=\\\"1.1.78\\\"",
 					"JucePlugin_VSTUniqueID=JucePlugin_PluginCode",
 					"JucePlugin_VSTCategory=kPlugCategSynth",
 					"JucePlugin_LV2PluginClass=InstrumentPlugin",
@@ -1616,13 +1628,13 @@
 					"JucePlugin_ARAContentTypes=0",
 					"JucePlugin_ARATransformationFlags=0",
 					"JucePlugin_ARAFactoryID=\\\"com.SideKeySystem.Axone.factory\\\"",
-					"JucePlugin_ARADocumentArchiveID=\\\"com.SideKeySystem.Axone.aradocumentarchive.1.1.77\\\"",
+					"JucePlugin_ARADocumentArchiveID=\\\"com.SideKeySystem.Axone.aradocumentarchive.1.1.78\\\"",
 					"JucePlugin_ARACompatibleArchiveIDs=\\\"\\\"",
 					"JUCE_STANDALONE_APPLICATION=JucePlugin_Build_Standalone",
 					"JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1",
 					"JUCER_XCODE_MAC_F6D2F4CF=1",
-					"JUCE_APP_VERSION=1.1.77",
-					"JUCE_APP_VERSION_HEX=0x1014d",
+					"JUCE_APP_VERSION=1.1.78",
+					"JUCE_APP_VERSION_HEX=0x1014e",
 				);
 				GCC_VERSION = com.apple.compilers.llvm.clang.1_0;
 				HEADER_SEARCH_PATHS = (
@@ -1719,9 +1731,9 @@
 					"JucePlugin_ProducesMidiOutput=0",
 					"JucePlugin_IsMidiEffect=0",
 					"JucePlugin_EditorRequiresKeyboardFocus=0",
-					"JucePlugin_Version=1.1.77",
-					"JucePlugin_VersionCode=0x1014d",
-					"JucePlugin_VersionString=\\\"1.1.77\\\"",
+					"JucePlugin_Version=1.1.78",
+					"JucePlugin_VersionCode=0x1014e",
+					"JucePlugin_VersionString=\\\"1.1.78\\\"",
 					"JucePlugin_VSTUniqueID=JucePlugin_PluginCode",
 					"JucePlugin_VSTCategory=kPlugCategSynth",
 					"JucePlugin_LV2PluginClass=InstrumentPlugin",
@@ -1746,13 +1758,13 @@
 					"JucePlugin_ARAContentTypes=0",
 					"JucePlugin_ARATransformationFlags=0",
 					"JucePlugin_ARAFactoryID=\\\"com.SideKeySystem.Axone.factory\\\"",
-					"JucePlugin_ARADocumentArchiveID=\\\"com.SideKeySystem.Axone.aradocumentarchive.1.1.77\\\"",
+					"JucePlugin_ARADocumentArchiveID=\\\"com.SideKeySystem.Axone.aradocumentarchive.1.1.78\\\"",
 					"JucePlugin_ARACompatibleArchiveIDs=\\\"\\\"",
 					"JUCE_STANDALONE_APPLICATION=JucePlugin_Build_Standalone",
 					"JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1",
 					"JUCER_XCODE_MAC_F6D2F4CF=1",
-					"JUCE_APP_VERSION=1.1.77",
-					"JUCE_APP_VERSION_HEX=0x1014d",
+					"JUCE_APP_VERSION=1.1.78",
+					"JUCE_APP_VERSION_HEX=0x1014e",
 					"JUCE_SHARED_CODE=1",
 				);
 				GCC_VERSION = com.apple.compilers.llvm.clang.1_0;
@@ -1902,9 +1914,9 @@
 					"JucePlugin_ProducesMidiOutput=0",
 					"JucePlugin_IsMidiEffect=0",
 					"JucePlugin_EditorRequiresKeyboardFocus=0",
-					"JucePlugin_Version=1.1.77",
-					"JucePlugin_VersionCode=0x1014d",
-					"JucePlugin_VersionString=\\\"1.1.77\\\"",
+					"JucePlugin_Version=1.1.78",
+					"JucePlugin_VersionCode=0x1014e",
+					"JucePlugin_VersionString=\\\"1.1.78\\\"",
 					"JucePlugin_VSTUniqueID=JucePlugin_PluginCode",
 					"JucePlugin_VSTCategory=kPlugCategSynth",
 					"JucePlugin_LV2PluginClass=InstrumentPlugin",
@@ -1929,13 +1941,13 @@
 					"JucePlugin_ARAContentTypes=0",
 					"JucePlugin_ARATransformationFlags=0",
 					"JucePlugin_ARAFactoryID=\\\"com.SideKeySystem.Axone.factory\\\"",
-					"JucePlugin_ARADocumentArchiveID=\\\"com.SideKeySystem.Axone.aradocumentarchive.1.1.77\\\"",
+					"JucePlugin_ARADocumentArchiveID=\\\"com.SideKeySystem.Axone.aradocumentarchive.1.1.78\\\"",
 					"JucePlugin_ARACompatibleArchiveIDs=\\\"\\\"",
 					"JUCE_STANDALONE_APPLICATION=JucePlugin_Build_Standalone",
 					"JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1",
 					"JUCER_XCODE_MAC_F6D2F4CF=1",
-					"JUCE_APP_VERSION=1.1.77",
-					"JUCE_APP_VERSION_HEX=0x1014d",
+					"JUCE_APP_VERSION=1.1.78",
+					"JUCE_APP_VERSION_HEX=0x1014e",
 				);
 				GCC_VERSION = com.apple.compilers.llvm.clang.1_0;
 				GENERATE_PKGINFO_FILE = YES;
@@ -2091,9 +2103,9 @@
 					"JucePlugin_ProducesMidiOutput=0",
 					"JucePlugin_IsMidiEffect=0",
 					"JucePlugin_EditorRequiresKeyboardFocus=0",
-					"JucePlugin_Version=1.1.77",
-					"JucePlugin_VersionCode=0x1014d",
-					"JucePlugin_VersionString=\\\"1.1.77\\\"",
+					"JucePlugin_Version=1.1.78",
+					"JucePlugin_VersionCode=0x1014e",
+					"JucePlugin_VersionString=\\\"1.1.78\\\"",
 					"JucePlugin_VSTUniqueID=JucePlugin_PluginCode",
 					"JucePlugin_VSTCategory=kPlugCategSynth",
 					"JucePlugin_LV2PluginClass=InstrumentPlugin",
@@ -2118,13 +2130,13 @@
 					"JucePlugin_ARAContentTypes=0",
 					"JucePlugin_ARATransformationFlags=0",
 					"JucePlugin_ARAFactoryID=\\\"com.SideKeySystem.Axone.factory\\\"",
-					"JucePlugin_ARADocumentArchiveID=\\\"com.SideKeySystem.Axone.aradocumentarchive.1.1.77\\\"",
+					"JucePlugin_ARADocumentArchiveID=\\\"com.SideKeySystem.Axone.aradocumentarchive.1.1.78\\\"",
 					"JucePlugin_ARACompatibleArchiveIDs=\\\"\\\"",
 					"JUCE_STANDALONE_APPLICATION=JucePlugin_Build_Standalone",
 					"JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1",
 					"JUCER_XCODE_MAC_F6D2F4CF=1",
-					"JUCE_APP_VERSION=1.1.77",
-					"JUCE_APP_VERSION_HEX=0x1014d",
+					"JUCE_APP_VERSION=1.1.78",
+					"JUCE_APP_VERSION_HEX=0x1014e",
 				);
 				GCC_VERSION = com.apple.compilers.llvm.clang.1_0;
 				HEADER_SEARCH_PATHS = (
@@ -2220,9 +2232,9 @@
 					"JucePlugin_ProducesMidiOutput=0",
 					"JucePlugin_IsMidiEffect=0",
 					"JucePlugin_EditorRequiresKeyboardFocus=0",
-					"JucePlugin_Version=1.1.77",
-					"JucePlugin_VersionCode=0x1014d",
-					"JucePlugin_VersionString=\\\"1.1.77\\\"",
+					"JucePlugin_Version=1.1.78",
+					"JucePlugin_VersionCode=0x1014e",
+					"JucePlugin_VersionString=\\\"1.1.78\\\"",
 					"JucePlugin_VSTUniqueID=JucePlugin_PluginCode",
 					"JucePlugin_VSTCategory=kPlugCategSynth",
 					"JucePlugin_LV2PluginClass=InstrumentPlugin",
@@ -2247,13 +2259,13 @@
 					"JucePlugin_ARAContentTypes=0",
 					"JucePlugin_ARATransformationFlags=0",
 					"JucePlugin_ARAFactoryID=\\\"com.SideKeySystem.Axone.factory\\\"",
-					"JucePlugin_ARADocumentArchiveID=\\\"com.SideKeySystem.Axone.aradocumentarchive.1.1.77\\\"",
+					"JucePlugin_ARADocumentArchiveID=\\\"com.SideKeySystem.Axone.aradocumentarchive.1.1.78\\\"",
 					"JucePlugin_ARACompatibleArchiveIDs=\\\"\\\"",
 					"JUCE_STANDALONE_APPLICATION=JucePlugin_Build_Standalone",
 					"JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1",
 					"JUCER_XCODE_MAC_F6D2F4CF=1",
-					"JUCE_APP_VERSION=1.1.77",
-					"JUCE_APP_VERSION_HEX=0x1014d",
+					"JUCE_APP_VERSION=1.1.78",
+					"JUCE_APP_VERSION_HEX=0x1014e",
 					"JUCE_SHARED_CODE=1",
 				);
 				GCC_VERSION = com.apple.compilers.llvm.clang.1_0;

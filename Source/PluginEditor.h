@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "AboutPage.h"
 #include "FastShadow.h"
 #include "PluginProcessor.h"
 #include "SoftLook.h"
@@ -403,6 +404,10 @@ private:
     juce::TextButton studioBtn { "STUDIO" };   // 1.1.60 : Studio de tables
     std::unique_ptr<TableStudio> studio;
     AxoneOptions options;   // tiroir Options, par-dessus tout
+    AboutPage about;   // clic sur le logo : par-dessus tout
+    LogoHit logoHit;
+    void openAbout();
+    void closeAbout();
     std::unique_ptr<PresetBrowser> browser;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AxonePanel)

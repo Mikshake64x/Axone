@@ -4,7 +4,7 @@
               addUsingNamespaceToJuceHeader="0" jucerFormatVersion="1"
               defines="JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1" companyName="Side Key System"
               companyEmail="https://sidekey.fr" companyWebsite="https://sidekey.fr"
-              version="1.1.77" bundleIdentifier="com.SideKeySystem.Axone"
+              version="1.1.78" bundleIdentifier="com.SideKeySystem.Axone"
               displaySplashScreen="0" pluginFormats="buildVST3,buildStandalone" pluginName="Axone"
               pluginDesc="Wavetable Synth" pluginManufacturer="Side Key System"
               pluginManufacturerCode="SdKy" pluginCode="Axne"
@@ -84,6 +84,12 @@
       <FILE id="AxM12" name="GpuDotSpectrum.cpp" compile="1" resource="0" file="Source/GpuDotSpectrum.cpp"/>
       <FILE id="AxM13" name="GpuSpectroFx.h" compile="0" resource="0" file="Source/GpuSpectroFx.h"/>
       <FILE id="AxM14" name="GpuSpectroFx.cpp" compile="1" resource="0" file="Source/GpuSpectroFx.cpp"/>
+      <FILE id="AxgAb0" name="about_mikshake_about_crop.jpg" compile="0" resource="1" file="Source/about_mikshake_about_crop.jpg"/>
+      <FILE id="AxgAb1" name="about_sunny_crop.jpg" compile="0" resource="1" file="Source/about_sunny_crop.jpg"/>
+      <FILE id="AxgAb2" name="about_signature_mikshake.png" compile="0" resource="1" file="Source/about_signature_mikshake.png"/>
+      <FILE id="AxgAb3" name="about_signature_sunny.png" compile="0" resource="1" file="Source/about_signature_sunny.png"/>
+      <FILE id="AxgAb4" name="about_sidekey_monogram.png" compile="0" resource="1" file="Source/about_sidekey_monogram.png"/>
+      <FILE id="AxgAbout" name="AboutPage.h" compile="0" resource="0" file="Source/AboutPage.h"/>
       <FILE id="AxgTsv" name="translations.tsv" compile="0" resource="1" file="Source/translations.tsv"/>
       <FILE id="AxgWd4k" name="bois_wood_4k.jpg" compile="0" resource="1" file="Source/bois_wood_4k.jpg"/>
       <FILE id="AxgWdv2" name="bois_sunny_v2.jpg" compile="0" resource="1" file="Source/bois_sunny_v2.jpg"/>
