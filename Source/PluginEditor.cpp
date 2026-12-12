@@ -708,6 +708,7 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
             options.setState (optionsState());
         };
         o.onInitSound = [this] { initSound(); };
+        o.onAbout = [this] { openAbout(); };
         o.onOpenTables = [] { Wavetable::userFolder().startAsProcess(); };
         addChildComponent (options);
     }
@@ -1406,7 +1407,7 @@ void AxonePanel::resized()
     }
     // colonne des macros : poignee, molette, nom (double-clic pour renommer)
     macroCol = { 12, 14, kOx - 18, kH - 14 - pad };   // toute la hauteur, a cote du titre
-    logoHit.setBounds (20 + kOx, 18, 250, 46);
+    logoHit.setBounds (20 + kOx, 18, 178, 46);   // s'arrete avant le bouton clair / sombre (x = 206)
     about.setBounds (getLocalBounds());
     addChildComponent (about);
     addAndMakeVisible (logoHit);

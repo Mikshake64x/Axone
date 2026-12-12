@@ -130,7 +130,7 @@ public:
     std::function<void (bool)> onDark, onLight, onTooltips, onLearn;
     std::function<void (float)> onTune;
     std::function<void (const juce::String&, const juce::String&)> onAuthor;   // nom, site
-    std::function<void()> onForgetCcs, onInitSound, onOpenTables;
+    std::function<void()> onForgetCcs, onInitSound, onOpenTables, onAbout;
 
 private:
     enum { kDesign, kDisplay, kScope, kPlay, kMidi, kAbout, kNumPages };
@@ -257,6 +257,8 @@ private:
             p.addGroup ("Tables d'onde");
             p.addRow (Icon::folder, juce::Colour (0xff0a84ff), "Mes tables", U8 ("Les .wav import\xc3\xa9s y sont copi\xc3\xa9s"), &tablesBtn, 80);
             tablesBtn.onClick = [this] { if (onOpenTables) onOpenTables(); };
+            p.addRow (Icon::info, juce::Colour (0xff4f46e5), "About", U8 ("Le duo, le projet et les fonctions (en anglais)"), &aboutBtn, 80);
+            aboutBtn.onClick = [this] { if (onAbout) onAbout(); };
         }
         for (int i = 0; i < kNumPages; ++i) tabs[i]->setCount (pages[i].getNumVisibleRows());
     }
@@ -291,7 +293,7 @@ private:
     OptionsUi::ValueSlider widthSlider, persistSlider, tuneSlider;
     OptionsUi::Segmented timeSeg { { "20 ms", "25 ms", "30 ms", "40 ms" } };
     OptionsUi::Segmented bendSeg { { U8 ("\xc2\xb1" "2"), U8 ("\xc2\xb1" "7"), U8 ("\xc2\xb1" "12"), U8 ("\xc2\xb1" "24") } };
-    OptionsUi::PillButton initBtn { "Init" }, forgetBtn { "Oublier" }, tablesBtn { "Ouvrir" };
+    OptionsUi::PillButton initBtn { "Init" }, forgetBtn { "Oublier" }, tablesBtn { "Ouvrir" }, aboutBtn { "Ouvrir" };
     juce::TextEditor authorEdit, siteEdit;
 
     OptionsUi::Page pages[kNumPages];
