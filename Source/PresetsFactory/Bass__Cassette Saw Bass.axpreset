@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<AxonePatch name="Cassette Saw Bass Modified" category="Bass" version="1.1.29"
+<AxonePatch name="Cassette Saw Bass" category="Bass" version="1.1.29"
             table1="builtin:0" table2="builtin:1" table1b="premium:M83.wav"
             table2b="builtin:7" fxOrder="eq,cho,dly,rev">
   <PARAMS>

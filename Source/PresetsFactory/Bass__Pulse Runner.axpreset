@@ -1,16 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<AxonePatch name="Dusty Round Modified" category="Bass" version="1.1.29" table1="builtin:0"
-            table2="builtin:1" table1b="builtin:3" table2b="builtin:7" fxOrder="eq,cho,dly,rev">
+<AxonePatch name="Pulse Runner" category="Bass" version="1.1.57"
+            table1="builtin:0" table2="builtin:1" table1b="builtin:3" table2b="builtin:7"
+            fxOrder="eq,cho,dly,rev,dist,comp" fxShown="0">
   <PARAMS>
     <P id="o1_on" v="1.0"/>
-    <P id="o1_pos" v="0.3300000131130219"/>
+    <P id="o1_pos" v="0.9999999403953552"/>
     <P id="o1_pos2" v="0.0"/>
     <P id="o1_morph" v="0.0"/>
     <P id="o1_bend" v="0.0"/>
     <P id="o1_phase" v="0.0"/>
     <P id="o1_level" v="0.75"/>
-    <P id="o1_oct" v="-1.0"/>
+    <P id="o1_oct" v="0.0"/>
     <P id="o1_semi" v="0.0"/>
     <P id="o1_fine" v="0.0"/>
     <P id="o1_pan" v="0.0"/>
@@ -36,9 +37,9 @@
     <P id="n_color" v="0.0"/>
     <P id="n_width" v="1.0"/>
     <P id="u_voices" v="2.0"/>
-    <P id="u_detune" v="24.1363639831543"/>
-    <P id="u_width" v="0.800000011920929"/>
-    <P id="u_cut" v="600.0"/>
+    <P id="u_detune" v="18.0"/>
+    <P id="u_width" v="1.0"/>
+    <P id="u_cut" v="331.5020751953125"/>
     <P id="u_mix" v="1.0"/>
     <P id="u_phase" v="0.0"/>
     <P id="u_mono" v="1.0"/>
@@ -46,11 +47,11 @@
     <P id="g_time" v="120.0"/>
     <P id="g_legato" v="0.0"/>
     <P id="mono" v="1.0"/>
-    <P id="s_on" v="1.0"/>
-    <P id="s_shape" v="3.0"/>
-    <P id="s_oct" v="-1.0"/>
+    <P id="s_on" v="0.0"/>
+    <P id="s_shape" v="0.0"/>
+    <P id="s_oct" v="0.0"/>
     <P id="s_pan" v="0.0"/>
-    <P id="s_level" v="0.6000000238418579"/>
+    <P id="s_level" v="0.699999988079071"/>
     <P id="s_f1" v="0.0"/>
     <P id="s_f2" v="1.0"/>
     <P id="n_f1" v="1.0"/>
@@ -73,18 +74,18 @@
     <P id="f2_key" v="0.0"/>
     <P id="f2_vowel" v="0.25"/>
     <P id="f_on" v="1.0"/>
-    <P id="f_type" v="1.0"/>
-    <P id="f_cut" v="379.9999389648438"/>
-    <P id="f_res" v="0.1000000014901161"/>
-    <P id="f_drive" v="0.3499999940395355"/>
+    <P id="f_type" v="0.0"/>
+    <P id="f_cut" v="699.9998779296875"/>
+    <P id="f_res" v="0.25"/>
+    <P id="f_drive" v="0.0"/>
     <P id="f_key" v="0.0"/>
     <P id="f_vowel" v="0.0"/>
-    <P id="e1_a" v="3.000000953674316"/>
-    <P id="e1_d" v="599.9999389648438"/>
-    <P id="e1_s" v="0.699999988079071"/>
-    <P id="e1_r" v="179.9999542236328"/>
+    <P id="e1_a" v="3.999999523162842"/>
+    <P id="e1_d" v="250.0"/>
+    <P id="e1_s" v="0.5"/>
+    <P id="e1_r" v="99.99996185302734"/>
     <P id="e2_a" v="4.999999523162842"/>
-    <P id="e2_d" v="599.9999389648438"/>
+    <P id="e2_d" v="120.0000305175781"/>
     <P id="e2_s" v="0.0"/>
     <P id="e2_r" v="400.0"/>
     <P id="e3_a" v="4.999999523162842"/>
@@ -101,19 +102,19 @@
     <P id="l1_retrig" v="0.0"/>
     <P id="l1_on" v="1.0"/>
     <P id="l2_rate" v="0.4999999701976776"/>
-    <P id="l2_sync" v="0.0"/>
-    <P id="l2_div" v="3.0"/>
+    <P id="l2_sync" v="1.0"/>
+    <P id="l2_div" v="0.0"/>
     <P id="l2_shape" v="0.0"/>
     <P id="l2_depth" v="1.0"/>
-    <P id="l2_phase" v="0.0"/>
+    <P id="l2_phase" v="0.2207791358232498"/>
     <P id="l2_smooth" v="0.0"/>
     <P id="l2_retrig" v="0.0"/>
     <P id="l2_on" v="1.0"/>
-    <P id="l3_rate" v="7.703207492828369"/>
+    <P id="l3_rate" v="3.999999523162842"/>
     <P id="l3_sync" v="0.0"/>
     <P id="l3_div" v="3.0"/>
     <P id="l3_shape" v="0.0"/>
-    <P id="l3_depth" v="0.0"/>
+    <P id="l3_depth" v="1.0"/>
     <P id="l3_phase" v="0.0"/>
     <P id="l3_smooth" v="0.0"/>
     <P id="l3_retrig" v="0.0"/>
@@ -128,10 +129,10 @@
     <P id="m8" v="0.0"/>
     <P id="m9" v="0.0"/>
     <P id="m10" v="0.0"/>
-    <P id="master" v="1.0"/>
+    <P id="master" v="1.236363649368286"/>
     <P id="pitch" v="0.0"/>
     <P id="bendrange" v="2.0"/>
-    <P id="sc_on" v="1.0"/>
+    <P id="sc_on" v="0.0"/>
     <P id="eq_on" v="0.0"/>
     <P id="eq_t1" v="0.0"/>
     <P id="eq_f1" v="109.9999923706055"/>
@@ -168,7 +169,7 @@
     <P id="dl_mix" v="0.300000011920929"/>
     <P id="dl_width" v="1.0"/>
     <P id="dl_low" v="150.0"/>
-    <P id="dl_high" v="5999.99853515625"/>
+    <P id="dl_high" v="5999.9990234375"/>
     <P id="dl_haas" v="14.0"/>
     <P id="rv_on" v="0.0"/>
     <P id="rv_model" v="1.0"/>
@@ -181,6 +182,7 @@
     <P id="rv_width" v="1.0"/>
     <P id="rv_low" v="120.0000076293945"/>
     <P id="rv_high" v="7000.0"/>
+    <P id="vibrato" v="0.0"/>
     <P id="o1_link" v="1.0"/>
     <P id="o1_lkmask" v="254.0"/>
     <P id="o1_bend2" v="0.0"/>
@@ -199,10 +201,46 @@
     <P id="o2_fine2" v="0.0"/>
     <P id="o2_pan2" v="0.0"/>
     <P id="o2_level2" v="0.75"/>
+    <P id="e4_a" v="4.999999523162842"/>
+    <P id="e4_d" v="599.9999389648438"/>
+    <P id="e4_s" v="0.0"/>
+    <P id="e4_r" v="400.0"/>
+    <P id="l4_rate" v="0.9999998807907104"/>
+    <P id="l4_sync" v="0.0"/>
+    <P id="l4_div" v="3.0"/>
+    <P id="l4_shape" v="0.0"/>
+    <P id="l4_depth" v="1.0"/>
+    <P id="l4_phase" v="0.0"/>
+    <P id="l4_smooth" v="0.0"/>
+    <P id="l4_retrig" v="0.0"/>
+    <P id="l4_on" v="1.0"/>
+    <P id="ds_on" v="0.0"/>
+    <P id="ds_type" v="1.0"/>
+    <P id="ds_drive" v="0.0"/>
+    <P id="ds_tone" v="20000.0"/>
+    <P id="ds_level" v="0.0"/>
+    <P id="ds_mix" v="1.0"/>
+    <P id="ds_os" v="1.0"/>
+    <P id="cp_on" v="0.0"/>
+    <P id="cp_ratio" v="3.0"/>
+    <P id="cp_char" v="0.0"/>
+    <P id="cp_input" v="0.0"/>
+    <P id="cp_attack" v="5.600000381469727"/>
+    <P id="cp_release" v="260.0"/>
+    <P id="cp_knee" v="9.0"/>
+    <P id="cp_expand" v="0.0"/>
+    <P id="cp_output" v="0.0"/>
+    <P id="cp_mix" v="1.0"/>
+    <P id="cp_hp" v="0.0"/>
+    <P id="cp_hpf" v="100.0"/>
+    <P id="cp_bell" v="0.0"/>
+    <P id="cp_bellf" v="650.0"/>
+    <P id="cp_bellg" v="6.0"/>
+    <P id="cp_link" v="1.0"/>
   </PARAMS>
-  <MODS>
-    <M src="5" target="o1_fine" amt="0.300000011920929" bip="0"/>
-    <M src="15" target="l3_depth" amt="1.0" bip="0"/>
+  <MODS srcv="2">
+    <M src="1" target="f_cut" amt="0.3499999940395355" bip="0"/>
+    <M src="5" target="o1_pos" amt="-0.5" bip="0"/>
   </MODS>
-  <MACRONAMES m1="" m2="" m3="" m4="" m5="" m6="" m7="" m8="" m9="" m10="Vibrato"/>
+  <MACRONAMES m1="" m2="" m3="" m4="" m5="" m6="" m7="" m8="" m9="" m10=""/>
 </AxonePatch>

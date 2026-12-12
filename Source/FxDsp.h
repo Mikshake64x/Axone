@@ -1122,6 +1122,17 @@ public:
         }
     }
 
+    // 1.1.80 : vide filtres, retards et queues (valeur aberrante : elle y tournerait sans fin)
+    void panic() noexcept
+    {
+        for (int k = 0; k < kInst; ++k)
+        {
+            eq[k].reset(); cho[k].reset(); dly[k].reset(); dist[k].reset(); cmp[k].reset();
+            rev[k][0].reset(); rev[k][1].reset(); revModel[k] = -1; revFade[k] = 1.0f;
+            for (auto& u : more[k]) if (u != nullptr) u->reset();
+        }
+        bbM.reset(); bbW.reset();
+    }
     void prepare (double sr, int block)
     {
         for (int k = 0; k < kInst; ++k)

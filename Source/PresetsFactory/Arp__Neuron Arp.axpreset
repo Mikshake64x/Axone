@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<AxonePatch name="Neuron Arp Modified" category="Arp" version="1.1.57" table1="premium:M83.wav"
+<AxonePatch name="Neuron Arp" category="Arp" version="1.1.57" table1="premium:M83.wav"
             table2="premium:ShapeEvolution.wav" table1b="builtin:3" table2b="builtin:7"
             fxOrder="eq,cho,dly,rev,dist,comp" fxShown="0">
   <PARAMS>

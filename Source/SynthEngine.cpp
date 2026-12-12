@@ -112,6 +112,7 @@ void SynthEngine::prepare (double sampleRate, int maxBlock)
     hpWide.setType (juce::dsp::LinkwitzRileyFilterType::lowpass);   // aigus = signal - ses graves (voir render)
     lpMono.prepare (spec);
     hpWide.prepare (spec);
+    monoMix = -1.0f;
     cutSmoothed = 120.0f;
     lpMono.setCutoffFrequency (cutSmoothed);
     hpWide.setCutoffFrequency (cutSmoothed);
@@ -128,6 +129,15 @@ void SynthEngine::prepare (double sampleRate, int maxBlock)
     for (int b = 0; b < kMaxBus; ++b) { busOutL[b] = busStore.data() + (size_t) b * 2 * (size_t) busCap; busOutR[b] = busOutL[b] + busCap; }
     allNotesOff();
     for (auto& v : voices) { for (auto& e : v.env) e = {}; v.note = -1; v.gate = false; }
+}
+
+void SynthEngine::panic() noexcept
+{
+    lpMono.reset(); hpWide.reset();
+    masterPrev = 0.5f; monoMix = -1.0f; wheelSemis = 0.0f;
+    sustainPedal = false; monoCount = 0; lastVoice = nullptr;
+    for (auto& v : voices) v = Voice();
+    for (auto& l : lfos) l = Lfo();
 }
 
 void SynthEngine::allNotesOff()
@@ -678,7 +688,10 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
     if (multi) std::fill (extraBus.get(), extraBus.get() + (size_t) kMaxBus * 2 * kChunk, 0.0f);
     // 1.1.75 : le canal mono (0) des voix ne sert qu'aux graves mono du Biband. Eteint : les filtres
     // ne le calculent plus (un tiers de leur cout). Rallume : il repart de la moyenne gauche / droite.
-    const bool needMono = uMono->load() > 0.5f && busMap.bib0;
+    const bool wantMono = uMono->load() > 0.5f && busMap.bib0;
+    if (monoMix < 0.0f) monoMix = wantMono ? 1.0f : 0.0f;                  // premier bloc : pas de fondu
+    if (wantMono && monoMix <= 0.0f) { lpMono.reset(); hpWide.reset(); }   // pas de reste d'un ancien passage
+    const bool needMono = wantMono || monoMix > 0.0f;                      // pendant le fondu de sortie aussi
     if (needMono && ! monoWasOn)
         for (auto& v : voices)
             for (auto& f : v.flt)
@@ -1247,6 +1260,7 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
     const float gA = masterPrev * 0.5f, gB = master * 0.5f;
     masterPrev = master;
     const bool monoLows = needMono;
+    const float monoStep = (float) (1.0 / (0.02 * sr)) * (wantMono ? 1.0f : -1.0f);   // 20 ms
     for (int k = 1; k < nBus; ++k)
     {
         const float* bl = extraBus.get() + (size_t) k * 2 * kChunk;
@@ -1270,8 +1284,17 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
             const float m = lpMono.processSample (0, monoBus[i]);
             const float a = wideL[i] - hpWide.processSample (0, wideL[i]);
             const float b = wideR[i] - hpWide.processSample (1, wideR[i]);
-            L[i] += (m + a) * og;
-            R[i] += (m + b) * og;
+            if (wantMono && monoMix >= 1.0f)
+            {
+                L[i] += (m + a) * og;
+                R[i] += (m + b) * og;
+            }
+            else
+            {
+                monoMix = juce::jlimit (0.0f, 1.0f, monoMix + monoStep);
+                L[i] += (wideL[i] + monoMix * (m + a - wideL[i])) * og;
+                R[i] += (wideR[i] + monoMix * (m + b - wideR[i])) * og;
+            }
         }
         else { L[i] += wideL[i] * og; R[i] += wideR[i] * og; }
     }

@@ -897,6 +897,10 @@ void AxoneProcessor::ensureFactoryPresets()
         file.getParentDirectory().createDirectory();
         file.replaceWithData (data, (size_t) size);
     }
+    // 1.1.80 : les versions retouchees ont pris le nom des originaux ; les anciennes copies d'usine disparaissent
+    for (auto* dead : { "Arp/Neuron Arp Modified", "Bass/Cassette Saw Bass Modified", "Bass/Dusty Round Modified", "Bass/Hollow Neuro Modified",
+                        "Bass/Pulse Runner Modified", "Bass/Pulse Runner Modified V2", "Bass/Wobble Cell Modified" })
+        root.getChildFile (juce::String (dead) + ".axpreset").deleteFile();
     for (auto& fp : factories())
     {
         auto file = root.getChildFile (fp.cat).getChildFile (juce::String (fp.name) + ".axpreset");

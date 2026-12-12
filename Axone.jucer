@@ -4,7 +4,7 @@
               addUsingNamespaceToJuceHeader="0" jucerFormatVersion="1"
               defines="JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1" companyName="Side Key System"
               companyEmail="https://sidekey.fr" companyWebsite="https://sidekey.fr"
-              version="1.1.79" bundleIdentifier="com.SideKeySystem.Axone"
+              version="1.1.80" bundleIdentifier="com.SideKeySystem.Axone"
               displaySplashScreen="0" pluginFormats="buildVST3,buildStandalone" pluginName="Axone"
               pluginDesc="Wavetable Synth" pluginManufacturer="Side Key System"
               pluginManufacturerCode="SdKy" pluginCode="Axne"
@@ -90,6 +90,12 @@
       <FILE id="AxgAb3" name="about_signature_sunny.png" compile="0" resource="1" file="Source/about_signature_sunny.png"/>
       <FILE id="AxgAb4" name="about_sidekey_monogram.png" compile="0" resource="1" file="Source/about_sidekey_monogram.png"/>
       <FILE id="AxgAbout" name="AboutPage.h" compile="0" resource="0" file="Source/AboutPage.h"/>
+      <FILE id="AxgFq0" name="Arp__Neuron Arp.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Arp__Neuron Arp.axpreset"/>
+      <FILE id="AxgFq1" name="Bass__Cassette Saw Bass.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Cassette Saw Bass.axpreset"/>
+      <FILE id="AxgFq2" name="Bass__Dusty Round.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Dusty Round.axpreset"/>
+      <FILE id="AxgFq3" name="Bass__Hollow Neuro.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Hollow Neuro.axpreset"/>
+      <FILE id="AxgFq4" name="Bass__Pulse Runner.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Pulse Runner.axpreset"/>
+      <FILE id="AxgFq5" name="Bass__Wobble Cell.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Wobble Cell.axpreset"/>
       <FILE id="AxgTsv" name="translations.tsv" compile="0" resource="1" file="Source/translations.tsv"/>
       <FILE id="AxgWd4k" name="bois_wood_4k.jpg" compile="0" resource="1" file="Source/bois_wood_4k.jpg"/>
       <FILE id="AxgWdv2" name="bois_sunny_v2.jpg" compile="0" resource="1" file="Source/bois_sunny_v2.jpg"/>
@@ -110,17 +116,10 @@
       <FILE id="AxgPrm14" name="Triplepulse.wav" compile="0" resource="1" file="Source/TablesPremium/Triplepulse.wav"/>
       <FILE id="AxgPrm15" name="Cyber.wav" compile="0" resource="1" file="Source/TablesPremium/Cyber.wav"/>
       <FILE id="AxgPrm16" name="Side to square.wav" compile="0" resource="1" file="Source/TablesPremium/Side to square.wav"/>
-      <FILE id="AxgFp0" name="Arp__Neuron Arp Modified.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Arp__Neuron Arp Modified.axpreset"/>
-      <FILE id="AxgFp1" name="Bass__Cassette Saw Bass Modified.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Cassette Saw Bass Modified.axpreset"/>
-      <FILE id="AxgFp2" name="Bass__Dusty Round Modified.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Dusty Round Modified.axpreset"/>
-      <FILE id="AxgFp3" name="Bass__Hollow Neuro Modified.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Hollow Neuro Modified.axpreset"/>
-      <FILE id="AxgFp4" name="Bass__Pulse Runner Modified.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Pulse Runner Modified.axpreset"/>
-      <FILE id="AxgFp5" name="Bass__Wobble Cell Modified.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Wobble Cell Modified.axpreset"/>
       <FILE id="AxgFp6" name="Init__Init.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Init__Init.axpreset"/>
       <FILE id="AxgFp7" name="Bass__Bass gritty.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Bass gritty.axpreset"/>
       <FILE id="AxgFp8" name="Bass__Bass snack.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Bass snack.axpreset"/>
       <FILE id="AxgFp9" name="Bass__Cassette Saw Bass V2.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Cassette Saw Bass V2.axpreset"/>
-      <FILE id="AxgFp10" name="Bass__Pulse Runner Modified V2.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Pulse Runner Modified V2.axpreset"/>
       <FILE id="AxgFp11" name="Bass__Shark Shake.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Shark Shake.axpreset"/>
       <FILE id="AxgFp12" name="Synth__PhilGoodOne.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Synth__PhilGoodOne.axpreset"/>
       <FILE id="AxgFp13" name="Bass__303 Raise.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__303 Raise.axpreset"/>

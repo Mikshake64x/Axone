@@ -834,6 +834,39 @@ juce::String AxoneProcessor::renderOffline (AxoneProcessor& src, const juce::Fil
     return juce::String (busy / (seconds * 1000.0) * 100.0, 2) + " % du temps reel (" + juce::String (busy, 1) + " ms pour " + juce::String (seconds, 1) + " s)";
 }
 
+// Une sortie infinie, invalide ou enorme reste enfermee dans les filtres et les effets : plus de son jusqu'a
+// la reinsertion du plugin. On vide tout et on note l'etage (1 moteur, 2 effets, 3 soft clip).
+bool AxoneProcessor::guard (juce::AudioBuffer<float>& buffer, int stage) noexcept
+{
+    for (int c = 0; c < buffer.getNumChannels(); ++c)
+    {
+        const float* p = buffer.getReadPointer (c);
+        for (int i = 0; i < buffer.getNumSamples(); ++i)
+            if (! (std::abs (p[i]) < 1.0e4f))
+            {
+                buffer.clear();
+                engine.panic();
+                fx.panic();
+                if (clipOs != nullptr) clipOs->reset();
+                for (auto& cl : clipper) cl.reset();
+                silenceLog.owner = this;
+                silenceLog.stage.store (stage);
+                silenceLog.triggerAsyncUpdate();
+                return true;
+            }
+    }
+    return false;
+}
+
+void AxoneProcessor::SilenceLog::handleAsyncUpdate()
+{
+    static const char* const names[] { "?", "moteur", "effets", "soft clip" };
+    const auto f = AxoneProcessor::prefsFile().getSiblingFile ("son_coupe.log");
+    if (f.getSize() > 100000) f.deleteFile();
+    f.appendText (juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H:%M:%S") + "  etage : " + names[juce::jlimit (0, 3, stage.load())]
+                  + "  son : " + owner->presetName + "  version " + ProjectInfo::versionString + juce::newLine);
+}
+
 void AxoneProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     rate.store (sampleRate);
@@ -926,6 +959,11 @@ void AxoneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         bm.bib0 = ! pl.custom || pl.busBiband[0];
     }
     engine.render (buffer, midi, hostPos.hasValue() ? &*hostPos : nullptr);
+    guard (buffer, 1);
+    {   // essai (AXONE_NANTEST=1) : une valeur invalide envoyee dans les effets, une fois
+        static const bool nanTest = juce::SystemStats::getEnvironmentVariable ("AXONE_NANTEST", {}).isNotEmpty();
+        if (nanTest && ++nanCountdown == 100 && buffer.getNumSamples() > 0) buffer.setSample (0, 0, std::numeric_limits<float>::quiet_NaN());
+    }
     fx.bbCut = engine.bandCut();
     fx.bbMono = engine.monoLowsOn();
     if (prof != nullptr) tp1 = juce::Time::getMillisecondCounterHiRes();
@@ -933,8 +971,17 @@ void AxoneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         fx.process (buffer.getWritePointer (0), buffer.getWritePointer (1), buffer.getNumSamples(), hostBpm.load(),
                     engine.busOutL, engine.busOutR);
     if (prof != nullptr) tp2 = juce::Time::getMillisecondCounterHiRes();
+    guard (buffer, 2);
     renderStudio (buffer);   // 1.1.60 : ecoute du Studio de tables (rien tant qu'on n'appuie pas sur Play)
     softClip (buffer);
+    guard (buffer, 3);
+    // un changement de son qui n'aboutit pas ne doit jamais laisser le synthe muet
+    if (const int s = switchState.load(); s == 1 || s == 2)
+    {
+        switchHeld += buffer.getNumSamples();
+        if (switchHeld > (int) getSampleRate()) { switchState.store (3); switchHeld = 0; }
+    }
+    else switchHeld = 0;
     // 1.1.75 : changement de son : fondu de sortie (8 ms vers le silence, 15 ms pour revenir)
     lastBlockMs.store (juce::Time::getMillisecondCounterHiRes());
     if (const int st = switchState.load(); st != 0 || switchGain < 1.0f)
@@ -1160,8 +1207,11 @@ void AxoneProcessor::removeMod (int slot)
     ++modVersion;
 }
 
-void AxoneProcessor::setModAmount (int slot, float amt)
+void AxoneProcessor::setModAmount (int slot, float amt, bool fine)
 {
+    // 1.1.80 : sur PITCH (+-36 demi-tons) la quantite avance par demi-tons entiers ; Maj (fine) : libre
+    static const int tPitch = Params::modTargetIndex ("pitch");
+    if (! fine && slot >= 0 && engine.slots[(size_t) slot].target.load() == tPitch) amt = std::round (amt * 72.0f) / 72.0f;
     if (slot < 0 || slot >= SynthEngine::kSlots) return;
     engine.slots[(size_t) slot].amt.store (juce::jlimit (-1.0f, 1.0f, amt));
     ++amtVersion;

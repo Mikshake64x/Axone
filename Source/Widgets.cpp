@@ -21,6 +21,22 @@ void InsetView::drawBackground (juce::Graphics& g)
 }
 
 //==============================================================================
+namespace
+{
+    bool onPitch (const AxoneProcessor& p, int slot)
+    {
+        static const int tPitch = Params::modTargetIndex ("pitch");
+        return slot >= 0 && p.engine.slots[(size_t) slot].target.load() == tPitch;
+    }
+    // quantite d'une modulation de PITCH en demi-tons ("+12", "-3,50")
+    juce::String semitones (float amt)
+    {
+        const float st = amt * 72.0f, whole = std::round (st);
+        const auto t = std::abs (st - whole) < 0.01f ? juce::String ((int) whole) : juce::String (st, 2).replaceCharacter ('.', ',');
+        return (st > 0.005f ? "+" : "") + t;
+    }
+}
+
 ModChip::ModChip (AxoneProcessor& p, int s, juce::String t) : slot (s), proc (p), target (std::move (t))
 {
     setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
@@ -34,8 +50,9 @@ void ModChip::updateTip()
     const int pc = juce::roundToInt (a * 100.0f);
     juce::String reach;
     if (auto* k = dynamic_cast<ModKnob*> (getParentComponent())) reach = "  " + k->modValueText (slot, true);
-    setTooltip (Soft::sourceName (sl.src.load()) + U8 (" \xe2\x86\x92 ") + target + " : " + (pc >= 0 ? "+" : "") + juce::String (pc)
-                + " %" + reach + U8 ("  (tirer \xe2\x86\x95 : niveau \xc2\xb7 clic droit : r\xc3\xa9glages)"));
+    const auto amount = onPitch (proc, slot) ? semitones (a) + " demi-tons" : (pc >= 0 ? "+" : "") + juce::String (pc) + " %";
+    setTooltip (Soft::sourceName (sl.src.load()) + U8 (" \xe2\x86\x92 ") + target + " : " + amount
+                + reach + U8 ("  (tirer \xe2\x86\x95 : niveau \xc2\xb7 clic droit : r\xc3\xa9glages)"));
 }
 
 void ModChip::paint (juce::Graphics& g)
@@ -131,8 +148,9 @@ namespace
             target = targetName;
             level.setSliderStyle (juce::Slider::LinearHorizontal);
             level.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-            level.setRange (-1.0, 1.0, 0.01);
-            level.setDoubleClickReturnValue (true, 0.3);
+            const bool pitch = onPitch (proc, slot);
+            level.setRange (-1.0, 1.0, pitch ? 1.0 / 72.0 : 0.01);
+            level.setDoubleClickReturnValue (true, pitch ? 12.0 / 72.0 : 0.3);
             level.getProperties().set ("fader", true);
             level.getProperties().set ("fromColour", (juce::int64) col.getARGB());
             level.getProperties().set ("toColour", (juce::int64) col.getARGB());
@@ -147,7 +165,8 @@ namespace
             uni.onClick = [this] { proc.setModBipolar (slot, false); sync(); };
             bipo.onClick = [this] { proc.setModBipolar (slot, true); sync(); };
             flip.onClick = [this] { proc.setModAmount (slot, -proc.engine.slots[(size_t) slot].amt.load()); sync(); };
-            reset.onClick = [this] { proc.setModAmount (slot, 0.3f); sync(); };
+            reset.onClick = [this] { proc.setModAmount (slot, onPitch (proc, slot) ? 12.0f / 72.0f : 0.3f); sync(); };
+            if (pitch) reset.setButtonText (U8 ("Remettre \xc3\xa0 +12"));
             remove.onClick = [this]
             {
                 proc.removeMod (slot);
@@ -195,7 +214,7 @@ namespace
             g.drawText ("SENS", 16, 112, 120, 16, juce::Justification::centredLeft);
             g.setColour (col);
             g.setFont (Soft::mono (15.0f));
-            g.drawText ("%", getWidth() - 34, 66, 18, 30, juce::Justification::centredRight);
+            g.drawText (onPitch (proc, slot) ? "st" : "%", getWidth() - 34, 66, 18, 30, juce::Justification::centredRight);
             Soft::inset (g, juce::Rectangle<float> ((float) getWidth() - 96.0f, 68.0f, 62.0f, 26.0f), 9.0f, 2);   // champ du niveau
             Soft::inset (g, juce::Rectangle<float> (16.0f, 132.0f, (float) getWidth() - 32.0f, 72.0f), 14.0f, 3);
         }
@@ -219,7 +238,7 @@ namespace
             {
                 const float a = sl.amt.load();
                 const int pc = juce::roundToInt (a * 100.0f);
-                value.setText ((pc > 0 ? "+" : "") + juce::String (pc), juce::dontSendNotification);
+                value.setText (onPitch (proc, slot) ? semitones (a) : (pc > 0 ? "+" : "") + juce::String (pc), juce::dontSendNotification);
             }
             uni.setToggleState (! sl.bip.load(), juce::dontSendNotification);
             bipo.setToggleState (sl.bip.load(), juce::dontSendNotification);
@@ -230,7 +249,7 @@ namespace
         {
             auto t = value.getText().trim().replaceCharacter (',', '.');
             if (t.isNotEmpty() && t.containsAnyOf ("0123456789"))
-                proc.setModAmount (slot, juce::jlimit (-1.0f, 1.0f, t.getFloatValue() / 100.0f));
+                proc.setModAmount (slot, juce::jlimit (-1.0f, 1.0f, t.getFloatValue() / (onPitch (proc, slot) ? 72.0f : 100.0f)), true);
             sync();
         }
         void timerCallback() override
@@ -262,8 +281,9 @@ void ModChip::showMenu()
 void ModChip::mouseDrag (const juce::MouseEvent& e)
 {
     if (e.mods.isPopupMenu()) return;
-    const float sens = e.mods.isShiftDown() ? 600.0f : 150.0f;
-    proc.setModAmount (slot, startAmt - (float) e.getDistanceFromDragStartY() / sens);
+    const bool fine = e.mods.isShiftDown();
+    const float sens = onPitch (proc, slot) ? (fine ? 1500.0f : 360.0f) : (fine ? 600.0f : 150.0f);   // PITCH : 5 px par demi-ton
+    proc.setModAmount (slot, startAmt - (float) e.getDistanceFromDragStartY() / sens, fine);
     updateTip();
     repaint();
     if (auto* p = getParentComponent()) p->repaint();
@@ -704,7 +724,8 @@ void ModKnob::itemDropped (const SourceDetails& d)
 {
     hover = false;
     const int src = d.description.toString().fromFirstOccurrenceOf (":", false, false).getIntValue();
-    proc.addMod (src, target, 0.3f, 0);   // nouvelle assignation : unipolaire (choix de l'utilisateur)
+    static const int tPitch = Params::modTargetIndex ("pitch");
+    proc.addMod (src, target, target == tPitch ? 12.0f / 72.0f : 0.3f, 0);   // PITCH : une octave   // nouvelle assignation : unipolaire (choix de l'utilisateur)
     repaint();
 }
 
@@ -1528,7 +1549,8 @@ void TargetList::paint (juce::Graphics& g)
         if (s.src.load() != src || s.target.load() < 0) continue;
         any = true;
         const int pc = juce::roundToInt (s.amt.load() * 100.0f);
-        const juce::String t = Params::displayName (Params::modTargets()[s.target.load()]) + " " + (pc >= 0 ? "+" : "") + juce::String (pc) + " %";
+        const juce::String t = Params::displayName (Params::modTargets()[s.target.load()]) + " "
+                              + (Params::modTargets()[s.target.load()] == "pitch" ? semitones (s.amt.load()) + " st" : (pc >= 0 ? "+" : "") + juce::String (pc) + " %");
         const int w = juce::roundToInt (juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), t)) + 16;
         if (x + w > getWidth()) { x = 0; y += 26; }
         if (y + 23 > getHeight()) break;

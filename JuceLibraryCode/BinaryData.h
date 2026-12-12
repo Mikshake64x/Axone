@@ -23,6 +23,24 @@ namespace BinaryData
     extern const char*   about_sidekey_monogram_png;
     const int            about_sidekey_monogram_pngSize = 717595;
 
+    extern const char*   Arp__Neuron_Arp_axpreset;
+    const int            Arp__Neuron_Arp_axpresetSize = 8376;
+
+    extern const char*   Bass__Cassette_Saw_Bass_axpreset;
+    const int            Bass__Cassette_Saw_Bass_axpresetSize = 6984;
+
+    extern const char*   Bass__Dusty_Round_axpreset;
+    const int            Bass__Dusty_Round_axpresetSize = 6810;
+
+    extern const char*   Bass__Hollow_Neuro_axpreset;
+    const int            Bass__Hollow_Neuro_axpresetSize = 7037;
+
+    extern const char*   Bass__Pulse_Runner_axpreset;
+    const int            Bass__Pulse_Runner_axpresetSize = 7975;
+
+    extern const char*   Bass__Wobble_Cell_axpreset;
+    const int            Bass__Wobble_Cell_axpresetSize = 8075;
+
     extern const char*   translations_tsv;
     const int            translations_tsvSize = 146779;
 
@@ -83,24 +101,6 @@ namespace BinaryData
     extern const char*   Side_to_square_wav;
     const int            Side_to_square_wavSize = 524380;
 
-    extern const char*   Arp__Neuron_Arp_Modified_axpreset;
-    const int            Arp__Neuron_Arp_Modified_axpresetSize = 8385;
-
-    extern const char*   Bass__Cassette_Saw_Bass_Modified_axpreset;
-    const int            Bass__Cassette_Saw_Bass_Modified_axpresetSize = 6993;
-
-    extern const char*   Bass__Dusty_Round_Modified_axpreset;
-    const int            Bass__Dusty_Round_Modified_axpresetSize = 6819;
-
-    extern const char*   Bass__Hollow_Neuro_Modified_axpreset;
-    const int            Bass__Hollow_Neuro_Modified_axpresetSize = 7046;
-
-    extern const char*   Bass__Pulse_Runner_Modified_axpreset;
-    const int            Bass__Pulse_Runner_Modified_axpresetSize = 7157;
-
-    extern const char*   Bass__Wobble_Cell_Modified_axpreset;
-    const int            Bass__Wobble_Cell_Modified_axpresetSize = 8084;
-
     extern const char*   Init__Init_axpreset;
     const int            Init__Init_axpresetSize = 7937;
 
@@ -112,9 +112,6 @@ namespace BinaryData
 
     extern const char*   Bass__Cassette_Saw_Bass_V2_axpreset;
     const int            Bass__Cassette_Saw_Bass_V2_axpresetSize = 6970;
-
-    extern const char*   Bass__Pulse_Runner_Modified_V2_axpreset;
-    const int            Bass__Pulse_Runner_Modified_V2_axpresetSize = 7987;
 
     extern const char*   Bass__Shark_Shake_axpreset;
     const int            Bass__Shark_Shake_axpresetSize = 4473;
@@ -138,7 +135,7 @@ namespace BinaryData
     const int            Bass__Axouned_axpresetSize = 9017;
 
     // Number of elements in the namedResourceList and originalFileNames arrays.
-    const int namedResourceListSize = 43;
+    const int namedResourceListSize = 42;
 
     // Points to the start of a list of resource names.
     extern const char* namedResourceList[];

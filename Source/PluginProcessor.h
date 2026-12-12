@@ -66,7 +66,7 @@ public:
     juce::String macroNames[Params::kNumMacros];   // noms des macros (vide : MACRO n)
     std::atomic<int> macroNameVersion { 0 };   // renvoie le slot, -1 si plein / deja la
     void removeMod (int slot);
-    void setModAmount (int slot, float amt);
+    void setModAmount (int slot, float amt, bool fine = false);
     void clearModsFor (int target);
     // LINK table 1 <-> table 2 d'un oscillateur : un reglage qui se delie part de la valeur
     // (et des modulations) de la table 1 ; un reglage qui se lie oublie ceux de la table 2
@@ -255,6 +255,16 @@ private:
     // Soft clip du master (repris du THD de 7pack Alpha : lineaire jusqu'a -3 dB
     // sous le plafond, puis tanh vers -0.5 dBFS), sur-echantillonne x4
     SoftClipper clipper[2];
+    // 1.1.80 : garde-fou contre la perte de son (valeur aberrante) ; note l'etage fautif dans son_coupe.log
+    struct SilenceLog : juce::AsyncUpdater
+    {
+        AxoneProcessor* owner = nullptr;
+        std::atomic<int> stage { 0 };
+        void handleAsyncUpdate() override;
+        ~SilenceLog() override { cancelPendingUpdate(); }
+    } silenceLog;
+    bool guard (juce::AudioBuffer<float>& buffer, int stage) noexcept;
+    int switchHeld = 0, nanCountdown = 0;
     std::unique_ptr<juce::dsp::Oversampling<float>> clipOs;
     int clipOsBlock = 0;
     // 1.1.64 : allumer / couper le soft clip en fondu (avant : saut = clic)

@@ -45,6 +45,7 @@ public:
     // pos : position de l'hote lue une seule fois par bloc par le processeur (Lot 3), nullptr si aucune
     void render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& midi, const juce::AudioPlayHead::PositionInfo* pos);
     void allNotesOff();
+    void panic() noexcept;   // 1.1.80 : vide toutes les memoires apres une valeur aberrante
 
     // tables : 0 = OSC 1 table 1, 1 = OSC 2 table 1, 2 = OSC 1 table 2, 3 = OSC 2 table 2
     std::atomic<Wavetable*> table[4] { nullptr, nullptr, nullptr, nullptr };
@@ -187,6 +188,7 @@ private:
     juce::HeapBlock<float> extraBus;               // bus 1..5 : (stereo gauche, droite) x kChunk
     std::vector<float> busStore;                   // sorties des bus 1..5 (bloc entier)
     int chunkOff = 0, busCap = 0;
+    float monoMix = -1.0f;   // 1.1.80 : part des graves mono (fondu a l'allumage / extinction) ; -1 : premier bloc
     bool monoWasOn = true;   // 1.1.75 : canal mono des filtres calcule seulement pour les graves mono
     juce::HeapBlock<float> monoR;   // sortie mono : canal droit de travail, prepare (Lot 3)
     int monoRSize = 0;

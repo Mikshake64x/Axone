@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<AxonePatch name="Wobble Cell Modified" category="Bass" version="1.1.57" table1="premium:Voie Lactee.wav"
+<AxonePatch name="Wobble Cell" category="Bass" version="1.1.57" table1="premium:Voie Lactee.wav"
             table2="builtin:1" table1b="builtin:3" table2b="builtin:7" fxOrder="eq,cho,dly,rev,dist,comp"
             fxShown="0">
   <PARAMS>
