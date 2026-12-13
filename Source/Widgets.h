@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "SoftLook.h"
 #include "Params.h"
+#include "Lang.h"
 
 class AxoneProcessor;
 
@@ -324,7 +325,7 @@ private:
 class MasterMeter : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    explicit MasterMeter (AxoneProcessor& p) : proc (p) { setTooltip (U8 ("Niveaux de sortie \xc2\xb7 diodes rouges : saturation (clic pour effacer)")); }
+    explicit MasterMeter (AxoneProcessor& p) : proc (p) { setTooltip (TR (U8 ("Niveaux de sortie \xc2\xb7 diodes rouges : saturation (clic pour effacer)"))); }
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override { clipMs[0] = clipMs[1] = 0.0; repaint(); }
     void tick();

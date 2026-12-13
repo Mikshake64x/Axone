@@ -33,7 +33,7 @@ public:
         pseudo.setInputRestrictions (40);
         pseudo.setIndents (10, 0);
         pseudo.setJustification (juce::Justification::centredLeft);
-        pseudo.setTextToShowWhenEmpty (U8 ("Ton pseudo"), Soft::muted);
+        pseudo.setTextToShowWhenEmpty (TR (U8 ("Ton pseudo")), Soft::muted);
         const auto saved = HubSync::config().pseudo;
         const auto forced = juce::SystemStats::getEnvironmentVariable ("AXONE_PSEUDO", {});   // essais
         pseudo.setText (forced.isNotEmpty() ? forced : saved.isNotEmpty() ? saved : proc.authorName, juce::dontSendNotification);
@@ -43,7 +43,7 @@ public:
 
         newTag.setFont (Soft::font (13.5f, true));
         newTag.setInputRestrictions (24);
-        newTag.setTextToShowWhenEmpty (U8 ("Nom du tag, puis Entr\xc3\xa9" "e"), Soft::muted);
+        newTag.setTextToShowWhenEmpty (TR (U8 ("Nom du tag, puis Entr\xc3\xa9" "e")), Soft::muted);
         newTag.onReturnKey = [this]
         {
             const auto t = newTag.getText().trim().toLowerCase();
@@ -63,7 +63,7 @@ public:
         note.setReturnKeyStartsNewLine (true);
         note.setInputRestrictions (400);
         note.setFont (Soft::font (14.0f));
-        note.setTextToShowWhenEmpty (U8 ("Ce qu'il faut essayer\xe2\x80\xa6"), Soft::muted);
+        note.setTextToShowWhenEmpty (TR (U8 ("Ce qu'il faut essayer\xe2\x80\xa6")), Soft::muted);
         note.setText (proc.presetNote, juce::dontSendNotification);
         note.applyColourToAllText (Soft::ink);
         addAndMakeVisible (note);
@@ -88,7 +88,7 @@ public:
         m.author = developer ? proc.presetAuthor : pseudo.getText().trim();
         if (! developer)
         {
-            if (m.author.isEmpty()) { setStatus (U8 ("\xc3\x89" "cris ton pseudo."), Soft::coral); pseudo.grabKeyboardFocus(); return; }
+            if (m.author.isEmpty()) { setStatus (TR (U8 ("\xc3\x89" "cris ton pseudo.")), Soft::coral); pseudo.grabKeyboardFocus(); return; }
             HubSync::remember ("pseudo", m.author);
             m.sender = HubSync::senderId();
         }
@@ -100,7 +100,7 @@ public:
         if (error.isNotEmpty()) { done (error); return; }
         sending = true;
         ok.setEnabled (false);
-        setStatus (U8 ("Envoi en cours\xe2\x80\xa6"), Soft::muted);
+        setStatus (TR (U8 ("Envoi en cours\xe2\x80\xa6")), Soft::muted);
         if (proc.hubJobs == nullptr)
             proc.hubJobs = std::make_unique<juce::ThreadPool> (juce::ThreadPoolOptions{}.withNumberOfThreads (1));
         juce::Component::SafePointer<HubSendPanel> safe (this);
@@ -117,12 +117,12 @@ public:
         g.fillAll (Soft::bg);
         g.setColour (Soft::ink);
         g.setFont (Soft::font (17.0f, true));
-        g.drawText ("Envoyer au Hub", 16, 12, 200, 24, juce::Justification::centredLeft);
+        g.drawText (TR ("Envoyer au Hub"), 16, 12, 200, 24, juce::Justification::centredLeft);
         g.setColour (Soft::muted);
         g.setFont (Soft::font (13.0f));
-        g.drawText ("visible par tous dans le Hub", 16, 12, getWidth() - 32, 24, juce::Justification::centredRight);
+        g.drawText (TR ("visible par tous dans le Hub"), 16, 12, getWidth() - 32, 24, juce::Justification::centredRight);
 
-        label (g, "SON", 46);
+        label (g, TR ("SON"), 46);
         const juce::Rectangle<float> son (16.0f, 64.0f, (float) getWidth() - 32.0f, 40.0f);
         Soft::inset (g, son, 14.0f, 3);
         g.setColour (PresetBrowser::categoryColour (proc.presetCategory));
@@ -136,25 +136,25 @@ public:
 
         if (! developer)
         {
-            label (g, "TON PSEUDO", 114);
+            label (g, TR ("TON PSEUDO"), 114);
             Soft::inset (g, juce::Rectangle<float> (16.0f, 132.0f, (float) getWidth() - 32.0f, 36.0f), 14.0f, 3);
         }
-        label (g, "CE QUI PART", filesY());
+        label (g, TR ("CE QUI PART"), filesY());
         const juce::Rectangle<float> box (16.0f, (float) filesY() + 18.0f, (float) getWidth() - 32.0f, (float) filesH());
         Soft::inset (g, box, 14.0f, 3);
         int y = filesY() + 24;
-        fileRow (g, y, true, "Le preset", {});
+        fileRow (g, y, true, TR ("Le preset"), {});
         y += kFileRow;
         for (auto& t : tables)
         {
-            fileRow (g, y, true, t.entry, "table perso : " + t.slots.joinIntoString (" et "));
+            fileRow (g, y, true, t.entry, TR ("table perso : ") + t.slots.joinIntoString (TR (" et ")));
             y += kFileRow;
         }
-        if (tables.empty()) fileRow (g, y, false, U8 ("Tables d\xc3\xa9j\xc3\xa0 dans Axone"), U8 ("rien d'autre \xc3\xa0 envoyer"));
+        if (tables.empty()) fileRow (g, y, false, TR (U8 ("Tables d\xc3\xa9j\xc3\xa0 dans Axone")), TR (U8 ("rien d'autre \xc3\xa0 envoyer")));
 
         label (g, "TAGS", tagsY());
         if (newTag.isVisible()) Soft::inset (g, newTag.getBounds().toFloat().expanded (2.0f, 0.0f), 12.0f, 2);
-        label (g, "NOTE POUR LE TEST", noteY());
+        label (g, TR ("NOTE POUR LE TEST"), noteY());
         Soft::inset (g, juce::Rectangle<float> (16.0f, (float) noteY() + 18.0f, (float) getWidth() - 32.0f, 70.0f), 14.0f, 3);
         g.setColour (statusColour);
         g.setFont (Soft::font (13.0f, true));
@@ -220,7 +220,7 @@ private:
         repaint();
     }
 
-    static void label (juce::Graphics& g, const char* text, int y)
+    static void label (juce::Graphics& g, const juce::String& text, int y)
     {
         g.setColour (Soft::muted);
         g.setFont (Soft::font (12.0f, true));
@@ -259,9 +259,9 @@ private:
         sent = error.isEmpty();
         if (sent)
         {
-            setStatus (U8 ("Envoy\xc3\xa9 : tout le monde le voit dans le Hub."), Soft::accentDk);
+            setStatus (TR (U8 ("Envoy\xc3\xa9 : tout le monde le voit dans le Hub.")), Soft::accentDk);
             ok.setVisible (false);
-            cancel.setButtonText ("Fermer");
+            cancel.setButtonText (TR ("Fermer"));
         }
         else
         {
@@ -278,7 +278,7 @@ private:
     juce::ValueTree patch;
     std::vector<HubSync::Table> tables;
     juce::OwnedArray<TagChip> chips;
-    juce::TextButton newTagBtn { "+ Nouveau tag" }, cancel { "Annuler" }, ok { "Envoyer" };
+    juce::TextButton newTagBtn { TR ("+ Nouveau tag") }, cancel { TR ("Annuler") }, ok { TR ("Envoyer") };
     juce::TextEditor newTag, note;
     juce::String status;
     juce::Colour statusColour;

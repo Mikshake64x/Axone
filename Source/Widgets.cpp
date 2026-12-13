@@ -37,6 +37,17 @@ namespace
     }
 }
 
+namespace
+{
+    juce::String shownValue (juce::RangedAudioParameter& prm, const juce::String& id)
+    {
+        auto v = prm.getCurrentValueAsText();
+        if (Lang::current() != Lang::French && (id.endsWith ("pan") || id.endsWith ("pan2")))
+            v = v.startsWith ("G ") ? "L " + v.substring (2) : v.startsWith ("D ") ? "R " + v.substring (2) : v;
+        return TR (v);
+    }
+}
+
 ModChip::ModChip (AxoneProcessor& p, int s, juce::String t) : slot (s), proc (p), target (std::move (t))
 {
     setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
@@ -50,9 +61,9 @@ void ModChip::updateTip()
     const int pc = juce::roundToInt (a * 100.0f);
     juce::String reach;
     if (auto* k = dynamic_cast<ModKnob*> (getParentComponent())) reach = "  " + k->modValueText (slot, true);
-    const auto amount = onPitch (proc, slot) ? semitones (a) + " demi-tons" : (pc >= 0 ? "+" : "") + juce::String (pc) + " %";
+    const auto amount = onPitch (proc, slot) ? semitones (a) + TR (" demi-tons") : (pc >= 0 ? "+" : "") + juce::String (pc) + " %";
     setTooltip (Soft::sourceName (sl.src.load()) + U8 (" \xe2\x86\x92 ") + target + " : " + amount
-                + reach + U8 ("  (tirer \xe2\x86\x95 : niveau \xc2\xb7 clic droit : r\xc3\xa9glages)"));
+                + reach + TR (U8 ("  (tirer \xe2\x86\x95 : niveau \xc2\xb7 clic droit : r\xc3\xa9glages)")));
 }
 
 void ModChip::paint (juce::Graphics& g)
@@ -110,7 +121,7 @@ namespace
     class SensButton : public juce::Button
     {
     public:
-        SensButton (bool bipolar) : juce::Button (bipolar ? "Bipolaire" : "Unipolaire"), bip (bipolar) {}
+        SensButton (bool bipolar) : juce::Button (bipolar ? TR ("Bipolaire") : TR ("Unipolaire")), bip (bipolar) {}
         juce::Colour col;
         void paintButton (juce::Graphics& g, bool over, bool) override
         {
@@ -131,7 +142,7 @@ namespace
             g.drawText (getName(), r.removeFromTop (17.0f), juce::Justification::centred);
             g.setColour (ink.withAlpha (0.8f));
             g.setFont (Soft::font (11.0f));
-            g.drawText (bip ? U8 ("autour du bouton") : U8 ("vers le haut"), r.removeFromTop (15.0f), juce::Justification::centred);
+            g.drawText (bip ? TR (U8 ("autour du bouton")) : TR (U8 ("vers le haut")), r.removeFromTop (15.0f), juce::Justification::centred);
         }
     private:
         bool bip;
@@ -166,7 +177,7 @@ namespace
             bipo.onClick = [this] { proc.setModBipolar (slot, true); sync(); };
             flip.onClick = [this] { proc.setModAmount (slot, -proc.engine.slots[(size_t) slot].amt.load()); sync(); };
             reset.onClick = [this] { proc.setModAmount (slot, onPitch (proc, slot) ? 12.0f / 72.0f : 0.3f); sync(); };
-            if (pitch) reset.setButtonText (U8 ("Remettre \xc3\xa0 +12"));
+            if (pitch) reset.setButtonText (TR (U8 ("Remettre \xc3\xa0 +12")));
             remove.onClick = [this]
             {
                 proc.removeMod (slot);
@@ -186,7 +197,7 @@ namespace
             value.onFocusLost = [this] { commitValue(); };
             value.onEscapeKey = [this] { sync(); };
             addAndMakeVisible (value);
-            remove.setButtonText ("Retirer " + title);
+            remove.setButtonText (TR ("Retirer ") + title);
             remove.setColour (juce::TextButton::textColourOffId, Soft::coral);
             for (auto* b : { &flip, &reset, &remove }) addAndMakeVisible (b);
             sync();
@@ -210,8 +221,8 @@ namespace
             g.setFont (Soft::font (14.0f));
             g.drawFittedText (U8 ("\xe2\x86\x92 ") + target, head.withTrimmedLeft (tw), juce::Justification::centredLeft, 1, 0.7f);
             g.setFont (Soft::font (12.0f, true));
-            g.drawText ("NIVEAU", 16, 48, 120, 16, juce::Justification::centredLeft);
-            g.drawText ("SENS", 16, 112, 120, 16, juce::Justification::centredLeft);
+            g.drawText (TR ("NIVEAU"), 16, 48, 120, 16, juce::Justification::centredLeft);
+            g.drawText (TR ("SENS"), 16, 112, 120, 16, juce::Justification::centredLeft);
             g.setColour (col);
             g.setFont (Soft::mono (15.0f));
             g.drawText (onPitch (proc, slot) ? "st" : "%", getWidth() - 34, 66, 18, 30, juce::Justification::centredRight);
@@ -264,7 +275,7 @@ namespace
         juce::Slider level;
         juce::TextEditor value;
         SensButton uni { false }, bipo { true };
-        juce::TextButton flip { U8 ("Inverser \xc2\xb1") }, reset { U8 ("Remettre \xc3\xa0 30 %") }, remove;
+        juce::TextButton flip { TR (U8 ("Inverser \xc2\xb1")) }, reset { TR (U8 ("Remettre \xc3\xa0 30 %")) }, remove;
     };
 }
 
@@ -430,8 +441,8 @@ void ModKnob::refresh (bool force)
                 addAndMakeVisible (chips.add (new ModChip (proc, i, Params::displayName (pid))));
         }
     juce::String tip = label;
-    if (target >= 0) tip << U8 ("  \xe2\x80\x94 glisse un onglet ENV/LFO ici pour moduler");
-    tip << U8 ("  \xe2\x80\x94 clic droit : MIDI Learn");
+    if (target >= 0) tip << TR (U8 ("  \xe2\x80\x94 glisse un onglet ENV/LFO ici pour moduler"));
+    tip << TR (U8 ("  \xe2\x80\x94 clic droit : MIDI Learn"));
     setTooltip (tip);
     resized();
     repaint();
@@ -496,7 +507,7 @@ void ModKnob::paint (juce::Graphics& g)
         g.setColour (rightColour);
         g.drawText ("TABLE 2", sb.getRight() + 6, 0, 64, getHeight(), juce::Justification::centredLeft);
         juce::String val;
-        if (auto* prm = proc.apvts.getParameter (pid)) val = label + " " + prm->getCurrentValueAsText();
+        if (auto* prm = proc.apvts.getParameter (pid)) val = label + " " + shownValue (*prm, pid);
         juce::Colour col = Soft::coral;
         const int ms = shownSlot;
         const int src = ms >= 0 ? proc.engine.slots[(size_t) ms].src.load() : -1;
@@ -508,7 +519,7 @@ void ModKnob::paint (juce::Graphics& g)
     }
     const int y = knob + 3;
     juce::String val;
-    if (auto* prm = proc.apvts.getParameter (pid)) val = prm->getCurrentValueAsText();
+    if (auto* prm = proc.apvts.getParameter (pid)) val = shownValue (*prm, pid);
     juce::String top = label;
     juce::Colour topCol = Soft::muted, valCol = Soft::ink;
     const int ms = shownSlot;
@@ -555,8 +566,8 @@ juce::String ModKnob::modValueText (int s, bool full) const
     auto txt = [prm] (float v) { return prm->getText (juce::jlimit (0.0f, 1.0f, v), 0).trim(); };
     juce::ignoreUnused (src);
     const bool bip = sl.bip.load();
-    if (bip) return (full ? U8 ("de ") : juce::String()) + txt (base - a) + (full ? U8 (" \xc3\xa0 ") : juce::String (" / ")) + txt (base + a);
-    return (full ? U8 ("jusqu'\xc3\xa0 ") : juce::String()) + txt (base + a);
+    if (bip) return (full ? TR (U8 ("de ")) : juce::String()) + txt (base - a) + (full ? U8 (" \xc3\xa0 ") : juce::String (" / ")) + txt (base + a);
+    return (full ? TR (U8 ("jusqu'\xc3\xa0 ")) : juce::String()) + txt (base + a);
 }
 
 void ModKnob::paintOverChildren (juce::Graphics& g)
@@ -691,16 +702,16 @@ void ModKnob::showMenu()
     const int cc = proc.ccFor (pidx);
     m.addSectionHeader (label);
     m.addItem (1, "MIDI Learn");
-    m.addItem (2, cc >= 0 ? "Oublier le CC " + juce::String (cc) : juce::String ("Aucun CC"), cc >= 0);
+    m.addItem (2, cc >= 0 ? TR ("Oublier le CC ") + juce::String (cc) : juce::String (TR ("Aucun CC")), cc >= 0);
     if (target >= 0 && ! chips.isEmpty())
     {
         m.addSeparator();
         for (auto* c : chips)
         {
             const int src = proc.engine.slots[(size_t) c->slot].src.load();
-            if (src >= 0) m.addItem (100 + c->slot, "Retirer " + Soft::sourceName (src));
+            if (src >= 0) m.addItem (100 + c->slot, TR ("Retirer ") + Soft::sourceName (src));
         }
-        if (chips.size() > 1) m.addItem (3, "Retirer toutes les modulations");
+        if (chips.size() > 1) m.addItem (3, TR ("Retirer toutes les modulations"));
     }
     juce::Component::SafePointer<ModKnob> safe (this);
     auto& p = proc;
@@ -811,7 +822,7 @@ void WaveView::paint (juce::Graphics& g)
     juce::Path hp; hp.addRoundedRectangle (hint, 8.0f);
     juce::Path dp; juce::PathStrokeType (1.0f).createDashedStroke (dp, hp, dash, 2);
     g.fillPath (dp);
-    g.drawText (dropHover ? U8 ("l\xc3\xa2" "che le .wav") : U8 ("ou glisse un .wav ici"), hint, juce::Justification::centred);
+    g.drawText (dropHover ? TR (U8 ("l\xc3\xa2" "che le .wav")) : TR (U8 ("ou glisse un .wav ici")), hint, juce::Justification::centred);
     if (dropHover)
     {
         g.setColour (Soft::accent.withAlpha (0.08f));
@@ -914,7 +925,7 @@ void UniView::paint (juce::Graphics& g)
     g.setFont (Soft::font (12.0f, true));
     g.setColour (Soft::ink);
     if (mono) g.drawText ("Mono", (int) area.getX() + 8, (int) area.getBottom() - 19, 70, 16, juce::Justification::left);   // en bas : pas sur la courbe
-    const juce::String vtxt = n == 1 ? juce::String ("1 voix") : U8 ("\xc3\x97 ") + juce::String (n) + " voix";
+    const juce::String vtxt = n == 1 ? juce::String (TR ("1 voix")) : U8 ("\xc3\x97 ") + juce::String (n) + TR (" voix");
     g.drawText (vtxt, (int) area.getRight() - 110, (int) area.getY() + 3, 104, 16, juce::Justification::right);
     if (mono)
     {
@@ -1227,7 +1238,7 @@ void ScopeView::paint (juce::Graphics& g)
     g.setColour (peak >= 0.999f ? Soft::coral : Soft::muted);
     g.setFont (Soft::mono (12.0f));
     const juce::String pk = peak > 0.0001f ? juce::String (juce::Decibels::gainToDecibels (peak), 1).replaceCharacter ('.', ',') + " dBFS" : U8 ("\xe2\x88\x92\xe2\x88\x9e dBFS");
-    Soft::plateText (g, U8 ("cr\xc3\xaa" "te ") + pk, getLocalBounds().reduced (10, 6), juce::Justification::topRight, peak >= 0.999f ? Soft::coral : Soft::muted);
+    Soft::plateText (g, TR (U8 ("cr\xc3\xaa" "te ")) + pk, getLocalBounds().reduced (10, 6), juce::Justification::topRight, peak >= 0.999f ? Soft::coral : Soft::muted);
 }
 
 //==============================================================================
@@ -1418,7 +1429,7 @@ void SourceView::paint (juce::Graphics& g)
 ModTab::ModTab (AxoneProcessor& p, int s) : src (s), proc (p)
 {
     setMouseCursor (juce::MouseCursor::DraggingHandCursor);
-    setTooltip (U8 ("Clic : afficher \xc2\xb7 glisser sur une molette : assigner"));
+    setTooltip (TR (U8 ("Clic : afficher \xc2\xb7 glisser sur une molette : assigner")));
 }
 
 void ModTab::paint (juce::Graphics& g)
@@ -1689,7 +1700,7 @@ void FilterView::mouseDoubleClick (const juce::MouseEvent&)
 MacroGrip::MacroGrip (int s) : src (s)
 {
     setMouseCursor (juce::MouseCursor::DraggingHandCursor);
-    setTooltip (U8 ("Glisse sur une molette pour la piloter avec cette macro"));
+    setTooltip (TR (U8 ("Glisse sur une molette pour la piloter avec cette macro")));
 }
 
 void MacroGrip::paint (juce::Graphics& g)

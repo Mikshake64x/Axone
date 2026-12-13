@@ -22,7 +22,8 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
     setLookAndFeel (&look);
     standalone = proc.wrapperType == juce::AudioProcessor::wrapperType_Standalone;
     auto& sh = proc.scopeHost;
-    Lang::set (sh.language >= 0 ? sh.language : Lang::fromSystem());
+    juce::ignoreUnused (sh);
+    Lang::set (proc.uiLanguage == 0 ? Lang::French : Lang::English);
     Col::vivid = 0;
     OptionsUi::lightTheme() = ! proc.darkMode;
     Ui::textScale = 1.3f;   // textes de l'oscilloscope et des options plus grands
@@ -30,7 +31,7 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
     // ---- en-tete
     tempo = std::make_unique<TempoLed> (proc);
     addAndMakeVisible (*tempo);
-    themeBtn.setTooltip (U8 ("Th\xc3\xa8me clair / sombre"));
+    themeBtn.setTooltip (TR (U8 ("Th\xc3\xa8me clair / sombre")));
     themeBtn.setToggleState (proc.darkMode, juce::dontSendNotification);
     themeBtn.onClick = [this] { applyTheme (themeBtn.getToggleState()); };
     addAndMakeVisible (themeBtn);
@@ -41,10 +42,10 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
     catBtn.onClick = [this] { showCategoryMenu(); };
     nameBtn.onClick = [this] { if (browser != nullptr && browser->isVisible()) closeBrowser(); else openBrowser(); };
     saveBtn.onClick = [this] { showSaveDialog (&saveBtn); };
-    prevBtn.setTooltip (U8 ("Pr\xc3\xa9r\xc3\xa9glage pr\xc3\xa9" "c\xc3\xa9" "dent (dans le th\xc3\xa8me choisi)"));
-    nextBtn.setTooltip (U8 ("Pr\xc3\xa9r\xc3\xa9glage suivant (dans le th\xc3\xa8me choisi)"));
-    catBtn.setTooltip (U8 ("Th\xc3\xa8me parcouru par les fl\xc3\xa8" "ches"));
-    nameBtn.setTooltip (U8 ("Ouvrir le navigateur de pr\xc3\xa9r\xc3\xa9glages"));
+    prevBtn.setTooltip (TR (U8 ("Pr\xc3\xa9r\xc3\xa9glage pr\xc3\xa9" "c\xc3\xa9" "dent (dans le th\xc3\xa8me choisi)")));
+    nextBtn.setTooltip (TR (U8 ("Pr\xc3\xa9r\xc3\xa9glage suivant (dans le th\xc3\xa8me choisi)")));
+    catBtn.setTooltip (TR (U8 ("Th\xc3\xa8me parcouru par les fl\xc3\xa8" "ches")));
+    nameBtn.setTooltip (TR (U8 ("Ouvrir le navigateur de pr\xc3\xa9r\xc3\xa9glages")));
     for (auto* b : { &prevBtn, &nextBtn, &catBtn, &nameBtn, &saveBtn }) addAndMakeVisible (b);
     for (auto* b : std::initializer_list<juce::Button*> { &prevBtn, &nextBtn, &catBtn, &nameBtn, &undoBtn, &redoBtn, &patchBtn, &studioBtn, &audioBtn })
         b->getProperties().set ("hdr", 1);   // 1.1.75 : en-tete en couleur
@@ -52,7 +53,7 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
     // 1.1.55 : plus de bouton "i" dans l'en-tete (la fiche du son est dans le gestionnaire de presets)
     // etoiles : seulement dans le gestionnaire de presets (plus dans l'en-tete, 1.1.25)
     patchBtn.setClickingTogglesState (false);
-    patchBtn.setTooltip (U8 ("Vue PATCH : brancher les sources, les filtres, la sortie et l'oscilloscope avec des c\xc3\xa2" "bles"));
+    patchBtn.setTooltip (TR (U8 ("Vue PATCH : brancher les sources, les filtres, la sortie et l'oscilloscope avec des c\xc3\xa2" "bles")));
     patchBtn.onClick = [this] { fadePatch (! patchOpen()); };
     addAndMakeVisible (patchBtn);
     patch = std::make_unique<PatchView> (proc);
@@ -212,7 +213,7 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
             {
                 if (safe == nullptr) return;
                 juce::Array<juce::File> files;
-                AxoneProcessor::presetRoot().getChildFile ("Usine").findChildFiles (files, juce::File::findFiles, true, "*.axpreset");
+                AxoneProcessor::presetRoot().getChildFile (TR ("Usine")).findChildFiles (files, juce::File::findFiles, true, "*.axpreset");
                 double total = 0.0, worst = 0.0;
                 int changes = 0;
                 juce::String slow;   // 1.1.75 : les plus lents (passe 1 = premier chargement)
@@ -445,7 +446,7 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
         addAndMakeVisible (u.link);
         // un seul bouton : 3D <-> Onde
         u.viewBtn.onClick = [this, o] { proc.waveOnly[o] = ! proc.waveOnly[o]; applyWaveStyles(); };
-        u.viewBtn.setTooltip (U8 ("Vue 3D des frames ou seulement la forme d'onde jou\xc3\xa9" "e (un clic pour changer)"));
+        u.viewBtn.setTooltip (TR (U8 ("Vue 3D des frames ou seulement la forme d'onde jou\xc3\xa9" "e (un clic pour changer)")));
         addAndMakeVisible (u.viewBtn);
         // onglets Table 1 / Table 2 : les reglages de la table choisie
         for (int t = 0; t < 2; ++t)
@@ -453,7 +454,7 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
             auto& b = t == 0 ? u.tab1 : u.tab2;
             b.setClickingTogglesState (false);
             b.onClick = [this, o, t] { setOscTab (o, t); };
-            b.setTooltip (U8 (t == 0 ? "Table 1 : choix, import et position (MORPH \xc3\xa0 0 %)" : "Table 2 : choix, import et position (MORPH \xc3\xa0 100 %)"));
+            b.setTooltip (t == 0 ? TR ("Table 1 : choix, import et position (MORPH \xc3\xa0 0 %)") : TR ("Table 2 : choix, import et position (MORPH \xc3\xa0 100 %)"));
             addAndMakeVisible (b);
         }
         u.view = std::make_unique<GpuWaveView> (proc, o);
@@ -461,14 +462,14 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
         u.view->onFileDropped = [this, o] (const juce::File& f) { importWav (o, f); };
         addAndMakeVisible (*u.view);
         u.knobs2 = { addKnob (pre + "pos2", "POSITION"), addKnob (pre + "bend2", "BEND"), addKnob (pre + "phase2", "PHASE"),
-                     addKnob (pre + "oct2", "OCTAVE"), addKnob (pre + "semi2", "DEMI-TON"), addKnob (pre + "fine2", "FIN"),
-                     addKnob (pre + "pan2", "PAN"), addKnob (pre + "level2", "NIVEAU") };
+                     addKnob (pre + "oct2", "OCTAVE"), addKnob (pre + "semi2", TR ("DEMI-TON")), addKnob (pre + "fine2", TR ("FIN")),
+                     addKnob (pre + "pan2", "PAN"), addKnob (pre + "level2", TR ("NIVEAU")) };
         u.pos2 = u.knobs2[0];
         u.morph = addKnob (pre + "morph", "MORPH", 0, true);
-        u.morph->setTooltip (U8 ("MORPH : fondu de la table 1 (\xc3\xa0 gauche) vers la table 2 (\xc3\xa0 droite) \xe2\x80\x94 glisse un onglet ENV/LFO ici pour le moduler"));
+        u.morph->setTooltip (TR (U8 ("MORPH : fondu de la table 1 (\xc3\xa0 gauche) vers la table 2 (\xc3\xa0 droite) \xe2\x80\x94 glisse un onglet ENV/LFO ici pour le moduler")));
         u.knobs = { addKnob (pre + "pos", "POSITION"), addKnob (pre + "bend", "BEND"), addKnob (pre + "phase", "PHASE"),
-                    addKnob (pre + "oct", "OCTAVE"), addKnob (pre + "semi", "DEMI-TON"), addKnob (pre + "fine", "FIN"),
-                    addKnob (pre + "pan", "PAN"), addKnob (pre + "level", "NIVEAU") };
+                    addKnob (pre + "oct", "OCTAVE"), addKnob (pre + "semi", TR ("DEMI-TON")), addKnob (pre + "fine", TR ("FIN")),
+                    addKnob (pre + "pan", "PAN"), addKnob (pre + "level", TR ("NIVEAU")) };
         for (int s = 0; s < 2; ++s)
         {
             auto& sl = u.send[s];
@@ -476,7 +477,7 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
             sl.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
             sl.setPopupDisplayEnabled (true, true, this);
             sl.getProperties().set ("litColour", (juce::int64) (s == 0 ? Soft::accent : Soft::coral).getARGB());
-            sl.setTooltip (U8 (s == 0 ? "Envoi vers le filtre 1" : "Envoi vers le filtre 2"));
+            sl.setTooltip (s == 0 ? TR ("Envoi vers le filtre 1") : TR ("Envoi vers le filtre 2"));
             addAndMakeVisible (sl);
             u.sendAtt[s] = std::make_unique<SliderAtt> (proc.apvts, pre + (s == 0 ? "f1" : "f2"), sl);
         }
@@ -492,11 +493,11 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
         static const int value[] { 0, 3, 1, 2 };
         static const char* tip[] { "Sinus", "Triangle", "Dent de scie", "Carr\xc3\xa9" };
         auto* b = subShape.add (new ShapeButton (i, false));
-        b->setTooltip (juce::String ("Sub : ") + U8 (tip[i]));
+        b->setTooltip (juce::String ("Sub : ") + TR (U8 (tip[i])));
         b->onClick = [this, i] { if (auto* prm = proc.apvts.getParameter ("s_shape")) prm->setValueNotifyingHost (prm->convertTo0to1 ((float) value[i])); };
         addAndMakeVisible (b);
     }
-    subKnobs = { addKnob ("s_oct", "OCTAVE", 54), addKnob ("s_pan", "PAN", 54), addKnob ("s_level", "NIVEAU", 54) };   // envois : vue PATCH
+    subKnobs = { addKnob ("s_oct", "OCTAVE", 54), addKnob ("s_pan", "PAN", 54), addKnob ("s_level", TR ("NIVEAU"), 54) };   // envois : vue PATCH
 
     // ---- filtres
     for (int f = 0; f < 2; ++f)
@@ -509,19 +510,19 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
         u.typeAtt = std::make_unique<ChoiceIdAttachment> (*proc.apvts.getParameter (pre + "type"), u.type);
         u.view = std::make_unique<FilterView> (proc, pre);
         addAndMakeVisible (*u.view);
-        u.knobs = { addKnob (pre + "cut", "COUPURE", 52), addKnob (pre + "res", U8 ("R\xc3\x89SO."), 52), addKnob (pre + "drive", "DRIVE", 52),
-                    addKnob (pre + "key", "SUIVI", 52), addKnob (pre + "vowel", "VOYELLE", 52) };
+        u.knobs = { addKnob (pre + "cut", TR ("COUPURE"), 52), addKnob (pre + "res", TR (U8 ("R\xc3\x89SO.")), 52), addKnob (pre + "drive", "DRIVE", 52),
+                    addKnob (pre + "key", TR ("SUIVI"), 52), addKnob (pre + "vowel", TR ("VOYELLE"), 52) };
     }
-    route.addItemList ({ U8 ("Parall\xc3\xa8le"), U8 ("S\xc3\xa9rie F1 > F2"), "Patch libre" }, 1);
+    route.addItemList ({ TR (U8 ("Parall\xc3\xa8le")), TR (U8 ("S\xc3\xa9rie F1 > F2")), TR ("Patch libre") }, 1);
     route.setItemEnabled (3, false);
-    route.setTooltip (U8 ("Parall\xc3\xa8le : F1 + F2 \xc2\xb7 S\xc3\xa9rie : F1 puis F2 \xc2\xb7 le reste se r\xc3\xa8gle dans la vue PATCH"));
+    route.setTooltip (TR (U8 ("Parall\xc3\xa8le : F1 + F2 \xc2\xb7 S\xc3\xa9rie : F1 puis F2 \xc2\xb7 le reste se r\xc3\xa8gle dans la vue PATCH")));
     addAndMakeVisible (route);
     route.onChange = [this] { applyRoute (route.getSelectedId()); };
     syncRoute();
 
     // ---- bruit
     addToggle (noiseOn, "n_on");
-    noiseKnobs = { addKnob ("n_level", "NIVEAU", 54), addKnob ("n_color", "COULEUR", 54), addKnob ("n_width", "LARGEUR", 54) };   // envois : vue PATCH
+    noiseKnobs = { addKnob ("n_level", TR ("NIVEAU"), 54), addKnob ("n_color", TR ("COULEUR"), 54), addKnob ("n_width", TR ("LARGEUR"), 54) };   // envois : vue PATCH
 
     // ---- macros
     for (int m = 0; m < Params::kNumMacros; ++m)
@@ -560,7 +561,7 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
     addAndMakeVisible (*scope);
     scope->addAndMakeVisible (scopeFrame);
     scopeFrame.useTheme(); uniFrame.useTheme(); merlinFrame.useTheme();   // couleurs du theme ouvert
-    scopeStereo.setButtonText (U8 ("ST\xc3\x89R\xc3\x89O"));
+    scopeStereo.setButtonText (TR (U8 ("ST\xc3\x89R\xc3\x89O")));
     for (auto* b : { &scopeMono, &scopeStereo })
     {
         b->onClick = [this, b]
@@ -574,7 +575,7 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
         };
         addAndMakeVisible (b);
     }
-    scopeUni.setTooltip (U8 ("Une ligne par voix d'unisson de la derni\xc3\xa8re note jou\xc3\xa9" "e (le nombre suit VOIX)"));
+    scopeUni.setTooltip (TR (U8 ("Une ligne par voix d'unisson de la derni\xc3\xa8re note jou\xc3\xa9" "e (le nombre suit VOIX)")));
     scopeUni.onClick = [this] { proc.scopeUnison = true; proc.scopeModule = 0; applyScopeMode(); };
     scope->addMouseListener (this, true);   // clic droit : modules de Merlin Alpha
     addAndMakeVisible (scopeUni);
@@ -590,16 +591,16 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
     addToggle (uniO2, "u_o2");
     addToggle (monoBtn, "u_mono");
     addToggle (uniRetrig, "u_retrig");
-    uniO1.setTooltip ("L'oscillateur 1 passe en unisson");
-    uniO2.setTooltip ("L'oscillateur 2 passe en unisson");
-    monoBtn.setTooltip (U8 ("Sous la coupure, le son reste mono (pas de probl\xc3\xa8me de phase dans les graves)"));
-    uKnobs = { addKnob ("u_voices", "VOIX", 50), addKnob ("u_detune", U8 ("D\xc3\x89" "SACCORD"), 50), addKnob ("u_width", "LARGEUR", 50),
-               addKnob ("u_cut", "COUPURE", 50), addKnob ("u_mix", "MIX", 50), addKnob ("u_phase", "PHASE", 50) };
+    uniO1.setTooltip (TR ("L'oscillateur 1 passe en unisson"));
+    uniO2.setTooltip (TR ("L'oscillateur 2 passe en unisson"));
+    monoBtn.setTooltip (TR (U8 ("Sous la coupure, le son reste mono (pas de probl\xc3\xa8me de phase dans les graves)")));
+    uKnobs = { addKnob ("u_voices", TR ("VOIX"), 50), addKnob ("u_detune", TR (U8 ("D\xc3\x89" "SACCORD")), 50), addKnob ("u_width", TR ("LARGEUR"), 50),
+               addKnob ("u_cut", TR ("COUPURE"), 50), addKnob ("u_mix", "MIX", 50), addKnob ("u_phase", "PHASE", 50) };
 
     // ---- glide + master
     addToggle (glideOn, "g_on");
     addToggle (legatoBtn, "g_legato");
-    legatoBtn.setTooltip (U8 ("Glide seulement quand les notes se chevauchent ; en MONO, les notes li\xc3\xa9" "es ne relancent pas les enveloppes"));
+    legatoBtn.setTooltip (TR (U8 ("Glide seulement quand les notes se chevauchent ; en MONO, les notes li\xc3\xa9" "es ne relancent pas les enveloppes")));
     for (auto* b : { &monoModeBtn, &polyModeBtn })
     {
         b->setClickingTogglesState (false);
@@ -609,15 +610,15 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
         };
         addAndMakeVisible (b);
     }
-    monoModeBtn.setTooltip (U8 ("Monophonique : une seule note \xc3\xa0 la fois (la derni\xc3\xa8re jou\xc3\xa9" "e)"));
-    polyModeBtn.setTooltip (U8 ("Polyphonique : jusqu'\xc3\xa0 8 notes ensemble"));
-    glideKnob = addKnob ("g_time", "TEMPS", 66);
+    monoModeBtn.setTooltip (TR (U8 ("Monophonique : une seule note \xc3\xa0 la fois (la derni\xc3\xa8re jou\xc3\xa9" "e)")));
+    polyModeBtn.setTooltip (TR (U8 ("Polyphonique : jusqu'\xc3\xa0 8 notes ensemble")));
+    glideKnob = addKnob ("g_time", TR ("TEMPS"), 66);
     master = addKnob ("master", "MASTER", 76);
     master->slider.setDoubleClickReturnValue (true, 1.0);   // 1.1.62 : double-clic = 0 dB (le defaut du parametre reste -6 dB)
     pitchKnob = addKnob ("pitch", "PITCH", 52);   // transpose tout le synthe (modulable) ; suit la molette de pitch du clavier
     vibratoKnob = addKnob ("vibrato", "VIBRATO", 40);   // deuxieme molette des claviers : pas encore branchee
     addToggle (softClipBtn, "sc_on");
-    softClipBtn.setTooltip (U8 ("Soft clip sur le master (comme le THD de 7pack Alpha) : arrondit les cr\xc3\xaates au lieu de cliper, plafond -0,5 dBFS \xc2\xb7 le texte rougit quand il travaille"));
+    softClipBtn.setTooltip (TR (U8 ("Soft clip sur le master (comme le THD de 7pack Alpha) : arrondit les cr\xc3\xaates au lieu de cliper, plafond -0,5 dBFS \xc2\xb7 le texte rougit quand il travaille")));
     meter = std::make_unique<MasterMeter> (proc);
     addAndMakeVisible (*meter);
 
@@ -643,8 +644,8 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
         addAndMakeVisible (b);
     }
     for (auto* b : { &syncBtn, &retrigBtn, &lfoOnBtn }) { b->setClickingTogglesState (true); addAndMakeVisible (b); }
-    retrigBtn.setTooltip (U8 ("Le LFO repart du d\xc3\xa9" "but \xc3\xa0 chaque note (cale-le avec la phase)"));
-    lfoOnBtn.setTooltip ("Allume / coupe ce LFO");
+    retrigBtn.setTooltip (TR (U8 ("Le LFO repart du d\xc3\xa9" "but \xc3\xa0 chaque note (cale-le avec la phase)")));
+    lfoOnBtn.setTooltip (TR ("Allume / coupe ce LFO"));
     targets = std::make_unique<TargetList> (proc);
     addAndMakeVisible (*targets);
     srcLabel.setFont (Soft::font (13.0f, true));
@@ -653,13 +654,13 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
     const char* envNames[] { "ATTAQUE", "D\xc3\x89" "CLIN", "MAINTIEN", "REL\xc3\x82" "CHE" };
     for (int e = 0; e < Params::kNumEnvs; ++e)
         for (int k = 0; k < 4; ++k)
-            srcKnobs[e].push_back (addKnob ("e" + juce::String (e + 1) + "_" + envIds[k], U8 (envNames[k]), 68));
+            srcKnobs[e].push_back (addKnob ("e" + juce::String (e + 1) + "_" + envIds[k], TR (U8 (envNames[k])), 68));
     for (int l = 0; l < Params::kNumLfos; ++l)
     {
         const juce::String pre = "l" + juce::String (l + 1) + "_";
-        srcKnobs[Params::kNumEnvs + l] = { addKnob (pre + "rate", "VITESSE", 68), addKnob (pre + "div", "DIVISION", 68), addKnob (pre + "depth", "AMPLITUDE", 68),
-                            addKnob (pre + "phase", "PHASE", 68), addKnob (pre + "smooth", "LISSAGE", 68),
-                            addKnob (pre + "drift", U8 ("D\xc3\x89RIVE"), 68) };   // 1.1.62
+        srcKnobs[Params::kNumEnvs + l] = { addKnob (pre + "rate", TR ("VITESSE"), 68), addKnob (pre + "div", "DIVISION", 68), addKnob (pre + "depth", "AMPLITUDE", 68),
+                            addKnob (pre + "phase", "PHASE", 68), addKnob (pre + "smooth", TR ("LISSAGE"), 68),
+                            addKnob (pre + "drift", TR (U8 ("D\xc3\x89RIVE")), 68) };   // 1.1.62
     }
 
     // ---- Options
@@ -710,6 +711,14 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
         };
         o.onInitSound = [this] { initSound(); };
         o.onAbout = [this] { openAbout(); };
+        o.onLanguage = [this] (int i)
+        {
+            if (i == proc.uiLanguage) return;
+            proc.uiLanguage = i;
+            proc.savePrefsIfChanged();
+            Lang::set (i == 0 ? Lang::French : Lang::English);
+            if (onLanguageChanged) onLanguageChanged();   // l'editeur refait l'interface dans la nouvelle langue
+        };
         o.onOpenTables = [] { Wavetable::userFolder().startAsProcess(); };
         addChildComponent (options);
     }
@@ -1036,7 +1045,7 @@ void AxonePanel::updateMacroLabels()
         const auto n = proc.macroNames[m].trim();
         macroKnobs[(size_t) m]->setLabel (n.isEmpty() ? "MACRO " + juce::String (m + 1) : n.toUpperCase());
         macroKnobs[(size_t) m]->setTooltip ((n.isEmpty() ? "Macro " + juce::String (m + 1) : n)
-                                            + U8 ("  \xe2\x80\x94 double-clic sur le nom pour le changer \xc2\xb7 glisse la poign\xc3\xa9" "e M") + juce::String (m + 1) + U8 (" sur une molette"));
+                                            + TR (U8 ("  \xe2\x80\x94 double-clic sur le nom pour le changer \xc2\xb7 glisse la poign\xc3\xa9" "e M")) + juce::String (m + 1) + TR (U8 (" sur une molette")));
     }
 }
 
@@ -1112,8 +1121,8 @@ void AxonePanel::fillTableBox (int o)
         for (int i : sorted (names, 0, juce::jmin (10, names.size()))) usine.addItem (i + 1, names[i]);
         for (int i : sorted (names, 10, juce::jmin (18, names.size()))) analog.addItem (i + 1, names[i]);   // 1.1.57 : formes analogiques a part
         for (int i : sorted (names, 18, names.size())) fm.addItem (i + 1, names[i]);                       // 1.1.76 : synthese FM
-        root->addSubMenu ("Usine", usine);
-        root->addSubMenu ("Analogiques", analog);
+        root->addSubMenu (TR ("Usine"), usine);
+        root->addSubMenu (TR ("Analogiques"), analog);
         root->addSubMenu ("FM", fm);
         juce::PopupMenu prem;
         const auto pn = Wavetable::premiumNames();
@@ -1123,7 +1132,7 @@ void AxonePanel::fillTableBox (int o)
         juce::PopupMenu osca;
         const auto an = Wavetable::analogNames();
         for (int i = 0; i < an.size(); ++i) osca.addItem (400 + i, an[i]);
-        root->addSubMenu ("Oscillateurs analogiques", osca);
+        root->addSubMenu (TR ("Oscillateurs analogiques"), osca);
     }
     u.userFiles.clear();
     auto byName = [] (const juce::File& a, const juce::File& b) { return a.getFileName().compareIgnoreCase (b.getFileName()) < 0; };
@@ -1140,13 +1149,13 @@ void AxonePanel::fillTableBox (int o)
         if (files.size() > 0) root->addSubMenu (title, m);
     };
     const auto userDir = Wavetable::userFolder();
-    addFolder ("Mes tables", userDir, false);
+    addFolder (TR ("Mes tables"), userDir, false);
     auto subDirs = userDir.findChildFiles (juce::File::findDirectories, false);
     std::sort (subDirs.begin(), subDirs.end(), byName);
     for (auto& d : subDirs) addFolder (d.getFileName(), d, true);
     u.table.addSeparator();
-    u.table.addItem (U8 ("Importer un .wav\xe2\x80\xa6"), 999);
-    u.table.addItem ("Ouvrir le dossier des tables", 998);
+    u.table.addItem (TR (U8 ("Importer un .wav\xe2\x80\xa6")), 999);
+    u.table.addItem (TR ("Ouvrir le dossier des tables"), 998);
 
     const auto src = proc.tableSource (slotOf (o));
     int sel = 0;
@@ -1166,7 +1175,7 @@ void AxonePanel::fillTableBox (int o)
 
 void AxonePanel::chooseWav (int o)
 {
-    chooser = std::make_unique<juce::FileChooser> ("Importer une table d'onde", juce::File(), "*.wav");
+    chooser = std::make_unique<juce::FileChooser> (TR ("Importer une table d'onde"), juce::File(), "*.wav");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [this, o] (const juce::FileChooser& fc)
     {
@@ -1182,7 +1191,7 @@ void AxonePanel::importWav (int o, const juce::File& f)
     if (Wavetable::loadWav (f, err) == nullptr)
     {
         juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Axone",
-                                                U8 ("Impossible d'importer ") + f.getFileName() + " : " + err);
+                                                TR (U8 ("Impossible d'importer ")) + f.getFileName() + " : " + err);
         fillTableBox (o);
         return;
     }
@@ -1223,7 +1232,7 @@ void AxonePanel::selectSource (int s)
         retrigAtt = std::make_unique<ButtonAtt> (proc.apvts, pre + "retrig", retrigBtn);
         lfoOnAtt = std::make_unique<ButtonAtt> (proc.apvts, pre + "on", lfoOnBtn);
     }
-    srcLabel.setText ("FORME", juce::dontSendNotification);
+    srcLabel.setText (TR ("FORME"), juce::dontSendNotification);
     srcLabel.setVisible (lfo);   // enveloppes : seulement les molettes
     updateSourcePanel();
     layoutSourcePanel();   // Lot 1 : plus de remise en page complete (clignotement des ecrans OpenGL)
@@ -1499,15 +1508,15 @@ void AxonePanel::drawMain (juce::Graphics& g)
         Soft::raised (g, oscPanel[o].toFloat(), 22.0f, 9);
         const auto in = oscPanel[o].reduced (16);
         title ({ in.getX() + 62, in.getY(), 64, 28 }, "OSC " + juce::String (o + 1));
-        small ({ in.getX(), in.getBottom() - 16, 66, 22 }, "ENVOIS");   // 1.1.63 : 6 px plus bas
-        small ({ in.getX() + 58, in.getBottom() - 16, 60, 22 }, "VERS F1", juce::Justification::centredRight);
-        small ({ in.getX() + 280, in.getBottom() - 16, 66, 22 }, "VERS F2", juce::Justification::centredRight);
+        small ({ in.getX(), in.getBottom() - 16, 66, 22 }, TR ("ENVOIS"));   // 1.1.63 : 6 px plus bas
+        small ({ in.getX() + 58, in.getBottom() - 16, 60, 22 }, TR ("VERS F1"), juce::Justification::centredRight);
+        small ({ in.getX() + 280, in.getBottom() - 16, 66, 22 }, TR ("VERS F2"), juce::Justification::centredRight);
     }
     Soft::raised (g, subPanel.toFloat(), 22.0f, 9);
     title ({ subPanel.getX() + 16 + 62, subPanel.getY() + 16, 80, 28 }, "Sub");
     Soft::raised (g, filterPanel.toFloat(), 22.0f, 9);
     for (int f = 0; f < 2; ++f)
-        title ({ filterPanel.getX() + 16 + f * ((filterPanel.getWidth() - 32) / 2 + 8) + 62, filterPanel.getY() + 16, 80, 28 }, "Filtre " + juce::String (f + 1));
+        title ({ filterPanel.getX() + 16 + f * ((filterPanel.getWidth() - 32) / 2 + 8) + 62, filterPanel.getY() + 16, 80, 28 }, TR ("Filtre ") + juce::String (f + 1));
     g.setColour (Soft::track);
     g.fillRect (filterPanel.getX() + 16 + (filterPanel.getWidth() - 32) / 2 - 1, filterPanel.getY() + 20, 1, filterPanel.getHeight() - 40);
     Soft::raised (g, noisePanel.toFloat(), 22.0f, 9);
@@ -1515,13 +1524,13 @@ void AxonePanel::drawMain (juce::Graphics& g)
     Soft::raised (g, fxPanel.toFloat(), 22.0f, 9);
     {
         const auto in = fxPanel.reduced (16);
-        title (in.withHeight (22).translated (0, -3), "Multi-effet");
+        title (in.withHeight (22).translated (0, -3), TR ("Multi-effet"));
     }
     Soft::raised (g, srcPanel.toFloat(), 22.0f, 9);
     Soft::raised (g, scopePanel.toFloat(), 22.0f, 9);
     title (scopePanel.reduced (16).withHeight (22).translated (0, -3), "Scope");
     Soft::raised (g, uniPanel.toFloat(), 22.0f, 9);
-    title ({ uniPanel.getX() + 16 + 62, uniPanel.getY() + 16, 200, 28 }, "Biband Unisson");
+    title ({ uniPanel.getX() + 16 + 62, uniPanel.getY() + 16, 200, 28 }, TR ("Biband Unisson"));
     Soft::raised (g, outPanel.toFloat(), 22.0f, 9);
     {
         const auto in = outPanel.reduced (16);
@@ -1605,7 +1614,7 @@ void AxonePanel::paintOverChildren (juce::Graphics& g)
         g.setColour (Soft::source (3));
         g.setFont (Soft::font (13.0f, true));
         const bool waiting = proc.learnParam.load() >= 0;
-        g.drawText (waiting ? U8 ("Bouge un contr\xc3\xb4leur MIDI\xe2\x80\xa6") : U8 ("MIDI Learn : clique une molette \xc3\xa0 assigner"),
+        g.drawText (waiting ? TR (U8 ("Bouge un contr\xc3\xb4leur MIDI\xe2\x80\xa6")) : TR (U8 ("MIDI Learn : clique une molette \xc3\xa0 assigner")),
                     380 + kOx, 60, 500, 16, juce::Justification::centredLeft);
     }
 }
@@ -1789,7 +1798,7 @@ void AxonePanel::timerCallback()
                 else if (a < 93)
                 {
                     juce::Array<juce::File> fs;
-                    AxoneProcessor::presetRoot().getChildFile ("Usine").findChildFiles (fs, juce::File::findFiles, true, "*.axpreset");
+                    AxoneProcessor::presetRoot().getChildFile (TR ("Usine")).findChildFiles (fs, juce::File::findFiles, true, "*.axpreset");
                     if (! fs.isEmpty()) { proc.loadPreset (fs[rnd.nextInt (fs.size())]); updatePresetLabels(); fillTableBox (0); fillTableBox (1); mine.clear(); }
                 }
                 else if (a < 96) fadePatch (! patchOpen());
@@ -1940,6 +1949,7 @@ AxoneOptions::State AxonePanel::optionsState() const
     s.waveStyle = proc.waveStyle;
     s.wood = proc.woodStyle;
     s.logo = proc.logoStyle;
+    s.language = proc.uiLanguage;
     s.pedals = proc.pedalStyle;
     s.knobs = proc.knobStyle;
     s.dark = proc.darkMode;
@@ -2068,6 +2078,12 @@ void AxonePanel::initSound()
 
 // Le tiroir passe devant la droite de la fenetre : les ecrans OpenGL (rien ne
 // peut etre peint par-dessus) sont suspendus tant qu'il est ouvert.
+void AxonePanel::showLanguageOptions()
+{
+    openOptions();
+    options.showPage (5);
+}
+
 void AxonePanel::openOptions()
 {
     options.setState (optionsState());
@@ -2093,7 +2109,7 @@ void AxonePanel::updatePresetLabels()
     nameBtn.setButtonText (proc.presetName.isEmpty() ? juce::String ("Init") : proc.presetName);
     if (infoBtn != nullptr) infoBtn->repaint();
     if (stars != nullptr) stars->repaint();
-    catBtn.setButtonText (proc.presetFilter.isEmpty() ? juce::String ("Tous") + U8 (" \xe2\x96\xbe") : proc.presetFilter + U8 (" \xe2\x96\xbe"));
+    catBtn.setButtonText (proc.presetFilter.isEmpty() ? juce::String (TR ("Tous")) + U8 (" \xe2\x96\xbe") : proc.presetFilter + U8 (" \xe2\x96\xbe"));
     catBtn.setColour (juce::TextButton::textColourOffId, proc.presetFilter.isEmpty() ? Soft::ink : PresetBrowser::categoryColour (proc.presetFilter));
     if (proc.presetFilter.isEmpty()) catBtn.getProperties().remove ("hdrInk");
     else catBtn.getProperties().set ("hdrInk", (juce::int64) PresetBrowser::categoryColour (proc.presetFilter).getARGB());
@@ -2164,6 +2180,7 @@ void AxonePanel::runClickTest (juce::StringArray steps, juce::String log)
     }
     if (kind == "about") testMouse (logoHit, logoHit.getLocalBounds().getCentre().toFloat(), 1);
     if (kind == "closeabout" && about.isVisible()) testMouse (about, { 6.0f, 6.0f }, 1);
+    if (kind == "lang" && options.onLanguage) options.onLanguage (arg.getIntValue());   // essai : change de langue a chaud
     if (kind == "browser") openBrowser();
     // 1.1.58 : fenetres d'effet et patch, fermes par un vrai clic sur leur croix
     if (kind == "fx") openFx (juce::jlimit (0, Fx::kCount - 1, arg.getIntValue()));
@@ -2216,13 +2233,13 @@ void AxonePanel::stepPreset (int dir)
 void AxonePanel::showCategoryMenu()
 {
     juce::PopupMenu m;
-    m.addSectionHeader (U8 ("Th\xc3\xa8me parcouru par les fl\xc3\xa8" "ches"));
-    m.addItem (1, "Tous", true, proc.presetFilter.isEmpty());
+    m.addSectionHeader (TR (U8 ("Th\xc3\xa8me parcouru par les fl\xc3\xa8" "ches")));
+    m.addItem (1, TR ("Tous"), true, proc.presetFilter.isEmpty());
     const auto& cats = AxoneProcessor::presetCategories();
     for (int i = 0; i < cats.size(); ++i) m.addItem (10 + i, cats[i], true, proc.presetFilter == cats[i]);
     m.addSeparator();
-    m.addItem (2, U8 ("Sauvegarder le son\xe2\x80\xa6"));
-    m.addItem (3, U8 ("Importer des sons\xe2\x80\xa6"));
+    m.addItem (2, TR (U8 ("Sauvegarder le son\xe2\x80\xa6")));
+    m.addItem (3, TR (U8 ("Importer des sons\xe2\x80\xa6")));
     juce::Component::SafePointer<AxonePanel> safe (this);
     m.setLookAndFeel (&look);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&catBtn), [safe] (int r)
@@ -2581,22 +2598,48 @@ void AxonePanel::syncRoute()
 }
 
 //==============================================================================
-AxoneEditor::AxoneEditor (AxoneProcessor& p) : AudioProcessorEditor (&p), proc (p), panel (p)
+AxoneEditor::AxoneEditor (AxoneProcessor& p) : AudioProcessorEditor (&p), proc (p)
 {
     setLookAndFeel (&look);
     glComp = std::make_unique<GlCompositor> (*this);   // avant le panneau : ses ecrans s'y rattachent en arrivant
-    addAndMakeVisible (panel);
-    panel.setBounds (0, 0, kW, kH);
-    panel.setOpaque (true);
-    // cadre bois : le synthe garde sa taille, la fenetre s'agrandit du bois tout autour
-    panel.onWoodChanged = [this] { loadWood(); applySize (fixedScale()); repaint(); };
+    buildPanel();
     loadWood();
-    panel.onScaleRequest = [this] (float) { applySize (fixedScale()); };
     // tailles fixes (1.1.29) : pas de poignee, l'hote ne peut pas tirer la fenetre ;
     // la taille se choisit dans Options > Taille (200 a 50 %, 1.1.49)
     setResizable (false, false);
     applySize (fixedScale());
     glComp->attach();
+}
+
+// Le synthe (AxonePanel) : cree a l'ouverture, refait quand la langue change
+void AxoneEditor::buildPanel()
+{
+    Lang::set (proc.uiLanguage == 0 ? Lang::French : Lang::English);   // avant : les boutons prennent leur texte en naissant
+    panel = std::make_unique<AxonePanel> (proc);
+    addAndMakeVisible (*panel);
+    panel->setBounds (0, 0, kW, kH);
+    panel->setOpaque (true);
+    // cadre bois : le synthe garde sa taille, la fenetre s'agrandit du bois tout autour
+    panel->onWoodChanged = [this] { loadWood(); applySize (fixedScale()); repaint(); };
+    panel->onScaleRequest = [this] (float) { applySize (fixedScale()); };
+    panel->onLanguageChanged = [this]
+    {
+        juce::Component::SafePointer<AxoneEditor> safe (this);
+        juce::MessageManager::callAsync ([safe] { if (safe != nullptr) safe->rebuildForLanguage(); });   // apres le clic
+    };
+}
+
+// Meme chemin qu'une fermeture puis reouverture de la fenetre : les ecrans OpenGL sont liberes puis rattaches.
+void AxoneEditor::rebuildForLanguage()
+{
+    if (glComp != nullptr) glComp->detach();
+    panel.reset();
+    glComp.reset();
+    glComp = std::make_unique<GlCompositor> (*this);
+    buildPanel();
+    applySize (fixedScale());
+    glComp->attach();
+    panel->showLanguageOptions();
 }
 
 float AxoneEditor::fixedScale() const { return AxoneProcessor::kScale100 * (float) proc.windowPct / 100.0f; }
@@ -2632,12 +2675,13 @@ void AxoneEditor::resized()
 {
     // l'echelle choisie (pas celle deduite de la fenetre arrondie : les ecrans OpenGL et leurs cadres tombent juste)
     const float s = fixedScale();
-    panel.setBounds (0, 0, kW, kH);
+    if (panel == nullptr) return;
+    panel->setBounds (0, 0, kW, kH);
     proc.uiScale = s;
     woodCache = {};
     const bool wood = proc.woodStyle > 0 && woodImage.isValid();
     const float m = wood ? (float) kWood * s : 0.0f;
-    panel.setTransform (juce::AffineTransform::scale (s).translated (m, m));
+    panel->setTransform (juce::AffineTransform::scale (s).translated (m, m));
     panelArea = wood ? juce::Rectangle<float> (m, m, (float) kW * s, (float) kH * s) : juce::Rectangle<float>();
 }
 

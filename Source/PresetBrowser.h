@@ -50,7 +50,7 @@ namespace Stars
 class StarBar : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    explicit StarBar (AxoneProcessor& p) : proc (p) { setTooltip (U8 ("Note du pr\xc3\xa9r\xc3\xa9glage charg\xc3\xa9 (reclic sur la m\xc3\xaame \xc3\xa9toile : aucune)")); }
+    explicit StarBar (AxoneProcessor& p) : proc (p) { setTooltip (TR (U8 ("Note du pr\xc3\xa9r\xc3\xa9glage charg\xc3\xa9 (reclic sur la m\xc3\xaame \xc3\xa9toile : aucune)"))); }
     std::function<void()> onChanged;
     void paint (juce::Graphics& g) override
     {
@@ -122,7 +122,7 @@ public:
         {
             g.setColour (Soft::coral);
             g.setFont (Soft::font (12.5f, true));
-            g.drawText (U8 ("Ce nom est vide ou d\xc3\xa9j\xc3\xa0 pris."), 16, 94, getWidth() - 32, 16, juce::Justification::centredLeft);
+            g.drawText (TR (U8 ("Ce nom est vide ou d\xc3\xa9j\xc3\xa0 pris.")), 16, 94, getWidth() - 32, 16, juce::Justification::centredLeft);
         }
     }
     void resized() override
@@ -141,7 +141,7 @@ private:
     }
     juce::String title;
     juce::TextEditor name;
-    juce::TextButton cancel { "Annuler" }, ok;
+    juce::TextButton cancel { TR ("Annuler") }, ok;
     bool refused = false;
 };
 
@@ -191,7 +191,7 @@ public:
             for (auto* b : { &importBtn, &sendBtn, &folderBtn, &closeBtn, &delBtn }) b->getProperties().set ("hdr", 1);
             delBtn.getProperties().set ("hdrInk", (juce::int64) Soft::saveRed().getARGB());
         }
-        search.setTextToShowWhenEmpty (U8 ("Chercher un son\xe2\x80\xa6 (nom, th\xc3\xa8me ou auteur)"), Soft::muted);
+        search.setTextToShowWhenEmpty (TR (U8 ("Chercher un son\xe2\x80\xa6 (nom, th\xc3\xa8me ou auteur)")), Soft::muted);
         search.setFont (Soft::font (16.0f));
         search.setIndents (34, 0);
         search.setJustification (juce::Justification::centredLeft);   // texte centre en hauteur (loupe, croix)
@@ -199,11 +199,11 @@ public:
         search.onKey = [this] (const juce::KeyPress& k) { return handleKey (k); };
         addAndMakeVisible (search);
         clearBtn.onClick = [this] { search.clear(); refresh(); search.grabKeyboardFocus(); };
-        clearBtn.setTooltip ("Effacer la recherche");
+        clearBtn.setTooltip (TR ("Effacer la recherche"));
         addAndMakeVisible (clearBtn);
         viewport.setWantsKeyboardFocus (false);
         list.setWantsKeyboardFocus (false);
-        list.setTooltip (U8 ("clic : \xc3\xa9" "couter \xc2\xb7 double-clic ou Entr\xc3\xa9" "e : charger et fermer \xc2\xb7 \xe2\x86\x91 \xe2\x86\x93 : son pr\xc3\xa9" "c\xc3\xa9" "dent / suivant \xc2\xb7 clic sur les \xc3\xa9toiles : noter"));
+        list.setTooltip (TR (U8 ("clic : \xc3\xa9" "couter \xc2\xb7 double-clic ou Entr\xc3\xa9" "e : charger et fermer \xc2\xb7 \xe2\x86\x91 \xe2\x86\x93 : son pr\xc3\xa9" "c\xc3\xa9" "dent / suivant \xc2\xb7 clic sur les \xc3\xa9toiles : noter")));
         delBtn.onClick = [this] { deleteSelected(); };
         folderBtn.onClick = [] { AxoneProcessor::presetRoot().startAsProcess(); };
         closeBtn.onClick = [this] { if (onClose) onClose(); };
@@ -242,7 +242,7 @@ public:
         search.setColour (juce::TextEditor::textColourId, Soft::ink);
         search.setColour (juce::TextEditor::highlightColourId, Soft::accent.withAlpha (0.3f));
         search.setColour (juce::CaretComponent::caretColourId, Soft::accent);
-        search.setTextToShowWhenEmpty (U8 ("Chercher un son\xe2\x80\xa6 (nom, th\xc3\xa8me ou auteur)"), Soft::muted);
+        search.setTextToShowWhenEmpty (TR (U8 ("Chercher un son\xe2\x80\xa6 (nom, th\xc3\xa8me ou auteur)")), Soft::muted);
         for (auto* b : catBtns)
             b->setToggleState (b->filter == proc.presetFilter, juce::dontSendNotification);
         selected = -1;
@@ -265,7 +265,7 @@ public:
         g.fillPath (p);
         g.setColour (Soft::ink);
         g.setFont (Soft::font (25.0f, true));
-        g.drawText (U8 ("Pr\xc3\xa9r\xc3\xa9glages"), 40, 28, 300, 32, juce::Justification::centredLeft);
+        g.drawText (TR (U8 ("Pr\xc3\xa9r\xc3\xa9glages")), 40, 28, 300, 32, juce::Justification::centredLeft);
         // champ de recherche en creux, loupe, nombre de sons trouves
         Soft::inset (g, search.getBounds().toFloat().expanded (2.0f), 16.0f, 3);
         {
@@ -277,7 +277,7 @@ public:
         }
         g.setColour (Soft::muted);
         g.setFont (Soft::font (15.0f, true));
-        g.drawText (juce::String ((int) items.size()) + ((int) items.size() > 1 ? " sons" : " son"),
+        g.drawText (juce::String ((int) items.size()) + ((int) items.size() > 1 ? TR (" sons") : TR (" son")),
                     search.getRight() + 12, 30, 110, 30, juce::Justification::centredLeft);
         Soft::inset (g, viewport.getBounds().getUnion (header.getBounds()).toFloat().expanded (4.0f), 14.0f, 4);
     }
@@ -377,7 +377,7 @@ private:
                 if (hover == i) { g.setColour (Soft::bg.withAlpha (0.8f)); g.fillRoundedRectangle (r.toFloat().expanded (4.0f, -2.0f), 8.0f); }
                 g.setColour (on ? Soft::accent : Soft::muted);
                 g.setFont (Soft::font (15.5f, true));
-                juce::String t = U8 (names[i]);
+                juce::String t = TR (U8 (names[i]));
                 g.drawText (t, r, juce::Justification::centredLeft);
                 if (on)
                 {
@@ -445,7 +445,7 @@ private:
                 }
                 g.setColour (Soft::muted);
                 g.setFont (Soft::font (15.0f));
-                g.drawFittedText (p.author.isNotEmpty() ? p.author : p.factory ? juce::String ("Usine") : juce::String ("Utilisateur"),
+                g.drawFittedText (p.author.isNotEmpty() ? p.author : p.factory ? juce::String (TR ("Usine")) : juce::String (TR ("Utilisateur")),
                                   c.author, juce::Justification::centredLeft, 1, 0.8f);
                 Stars::draw (g, starArea (c), p.stars, hoverRow == i ? hoverStar : 0);
                 g.setColour (Soft::muted);
@@ -517,7 +517,7 @@ private:
         }
         void setup()
         {
-            editBtn.setButtonText ("Modifier");
+            editBtn.setButtonText (TR ("Modifier"));
             editBtn.onClick = [this] { if (editing) commit(); else startEdit(); };
             addChildComponent (editBtn);
             for (auto* e : { &authorEd, &siteEd })
@@ -531,8 +531,8 @@ private:
                 e->onReturnKey = [this] { commit(); };
                 e->onEscapeKey = [this] { endEdit(); };
             }
-            authorEd.setTextToShowWhenEmpty ("ton nom", Soft::muted);
-            siteEd.setTextToShowWhenEmpty ("ton site", Soft::muted);
+            authorEd.setTextToShowWhenEmpty (TR ("ton nom"), Soft::muted);
+            siteEd.setTextToShowWhenEmpty (TR ("ton site"), Soft::muted);
         }
         // selection changee : bouton visible pour un son de l'utilisateur, edition abandonnee
         void update()
@@ -571,7 +571,7 @@ private:
         {
             editing = false;
             for (auto* e : { &authorEd, &siteEd }) e->setVisible (false);
-            editBtn.setButtonText ("Modifier");
+            editBtn.setButtonText (TR ("Modifier"));
             repaint();
         }
         void resized() override
@@ -594,11 +594,11 @@ private:
             auto left = r.removeFromLeft (juce::jmin (320.0f, r.getWidth() * 0.4f));
             g.setColour (Soft::muted);
             g.setFont (Soft::font (11.5f, true));
-            g.drawText ("FICHE DU SON", left.removeFromTop (16.0f), juce::Justification::centredLeft);
+            g.drawText (TR ("FICHE DU SON"), left.removeFromTop (16.0f), juce::Justification::centredLeft);
             if (p == nullptr)
             {
                 g.setFont (Soft::font (14.0f));
-                g.drawText (U8 ("Choisis un son pour voir sa fiche."), left.removeFromTop (28.0f), juce::Justification::centredLeft);
+                g.drawText (TR (U8 ("Choisis un son pour voir sa fiche.")), left.removeFromTop (28.0f), juce::Justification::centredLeft);
                 return;
             }
             {
@@ -614,7 +614,7 @@ private:
                 auto row = left.removeFromTop (22.0f);
                 g.setColour (Soft::muted);
                 g.setFont (Soft::font (14.0f));
-                const juce::String par ("par ");
+                const juce::String par (TR ("par "));
                 g.drawText (par, row, juce::Justification::centredLeft);
                 const float pw = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), par);
                 g.setColour (Soft::ink);
@@ -643,7 +643,7 @@ private:
             g.drawText ("NOTE", well.removeFromTop (16.0f), juce::Justification::centredLeft);
             g.setColour (p->note.isNotEmpty() ? Soft::ink : Soft::muted);
             g.setFont (Soft::font (14.5f));
-            g.drawFittedText (p->note.isNotEmpty() ? p->note : U8 ("Pas de note pour ce son."), well.toNearestInt(),
+            g.drawFittedText (p->note.isNotEmpty() ? p->note : TR (U8 ("Pas de note pour ce son.")), well.toNearestInt(),
                               juce::Justification::topLeft, 4, 0.9f);
         }
         void mouseMove (const juce::MouseEvent& e) override
@@ -749,7 +749,7 @@ private:
         catBtns.clear();
         auto add = [this] (const juce::String& text, const juce::String& filter)
         {
-            auto* b = catBtns.add (new SectionButton (text, filter));
+            auto* b = catBtns.add (new SectionButton (text == "Usine" ? TR ("Usine") : text, filter));
             b->onClick = [this, filter] { proc.presetFilter = filter; refresh(); if (onLoaded) onLoaded(); };
             if (AxoneProcessor::isUserSection (filter))
             {
@@ -758,9 +758,9 @@ private:
             }
             addAndMakeVisible (b);
         };
-        add ("Tous", {});
+        add (TR ("Tous"), {});
         for (auto& c : sections) add (c, c);
-        if (loose) add ("Sans section", AxoneProcessor::kNoSection);
+        if (loose) add (TR ("Sans section"), AxoneProcessor::kNoSection);
         if (! getLocalBounds().isEmpty()) resized();
     }
 
@@ -774,7 +774,7 @@ private:
 
     void askNewSection()
     {
-        auto panel = std::make_unique<NamePanel> (U8 ("Nouvelle section"), U8 ("Nom de la section"), U8 ("Cr\xc3\xa9" "er"));
+        auto panel = std::make_unique<NamePanel> (TR (U8 ("Nouvelle section")), TR (U8 ("Nom de la section")), TR (U8 ("Cr\xc3\xa9" "er")));
         juce::Component::SafePointer<PresetBrowser> safe (this);
         panel->onOk = [safe] (const juce::String& name)
         {
@@ -792,7 +792,7 @@ private:
     {
         juce::PopupMenu m;
         m.addSectionHeader (name);
-        m.addItem (1, U8 ("Supprimer la section (ses sons restent, sans section)"));
+        m.addItem (1, TR (U8 ("Supprimer la section (ses sons restent, sans section)")));
         juce::Component::SafePointer<PresetBrowser> safe (this);
         m.setLookAndFeel (&getLookAndFeel());
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this)
@@ -807,7 +807,7 @@ private:
 
     void importPresets()
     {
-        chooser = std::make_unique<juce::FileChooser> (U8 ("Importer des sons (.axpreset)"),
+        chooser = std::make_unique<juce::FileChooser> (TR (U8 ("Importer des sons (.axpreset)")),
                                                        juce::File::getSpecialLocation (juce::File::userDocumentsDirectory), "*.axpreset");
         juce::Component::SafePointer<PresetBrowser> safe (this);
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::canSelectMultipleItems,
@@ -834,9 +834,9 @@ private:
         if (selected < 0 || items[(size_t) selected].factory) return;
         const auto f = items[(size_t) selected].file;
         juce::Component::SafePointer<PresetBrowser> safe (this);
-        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, U8 ("Supprimer le pr\xc3\xa9r\xc3\xa9glage"),
-                                            U8 ("\xc2\xab ") + f.getFileNameWithoutExtension() + U8 (" \xc2\xbb ira dans la corbeille."),
-                                            "Supprimer", "Annuler", nullptr,
+        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, TR (U8 ("Supprimer le pr\xc3\xa9r\xc3\xa9glage")),
+                                            U8 ("\xc2\xab ") + f.getFileNameWithoutExtension() + TR (U8 (" \xc2\xbb ira dans la corbeille.")),
+                                            TR ("Supprimer"), TR ("Annuler"), nullptr,
                                             juce::ModalCallbackFunction::create ([safe, f] (int r)
                                             {
                                                 if (r == 1 && safe != nullptr) { f.moveToTrash(); AxoneProcessor::presetsChanged(); safe->refresh(); }
@@ -851,8 +851,8 @@ private:
     juce::Viewport viewport;
     List list;
     InfoStrip info;
-    juce::TextButton delBtn { "Supprimer" }, folderBtn { "Ouvrir le dossier" }, closeBtn { "Fermer" }, clearBtn { "x" };
-    juce::TextButton importBtn { "Importer" }, saveBtn { "Sauvegarder" }, sendBtn { "Envoyer au Hub" };
+    juce::TextButton delBtn { TR ("Supprimer") }, folderBtn { TR ("Ouvrir le dossier") }, closeBtn { TR ("Fermer") }, clearBtn { "x" };
+    juce::TextButton importBtn { TR ("Importer") }, saveBtn { TR ("Sauvegarder") }, sendBtn { TR ("Envoyer au Hub") };
     std::unique_ptr<juce::FileChooser> chooser;
     SearchBox search;
     std::vector<AxoneProcessor::PresetInfo> items;
@@ -871,7 +871,7 @@ public:
         name.setIndents (12, 0);
         name.setJustification (juce::Justification::centredLeft);
         name.setInputRestrictions (40);
-        name.setTextToShowWhenEmpty ("Nom du son", Soft::muted);
+        name.setTextToShowWhenEmpty (TR ("Nom du son"), Soft::muted);
         name.setText (proc.presetName == "Init" ? juce::String() : proc.presetName, juce::dontSendNotification);
         name.setColour (juce::TextEditor::backgroundColourId, juce::Colours::transparentBlack);
         name.setColour (juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
@@ -899,7 +899,7 @@ public:
         note.setReturnKeyStartsNewLine (true);
         note.setInputRestrictions (400);
         note.setFont (Soft::font (14.0f));
-        note.setTextToShowWhenEmpty (U8 ("Ex. : M1 ouvre le filtre, M2 ajoute la distorsion."), Soft::muted);
+        note.setTextToShowWhenEmpty (TR (U8 ("Ex. : M1 ouvre le filtre, M2 ajoute la distorsion.")), Soft::muted);
         if (proc.presetName != "Init") note.setText (proc.presetNote, juce::dontSendNotification);   // on reprend la note du son
         note.onTextChange = [this] { repaint(); };
         note.onEscapeKey = [this] { close(); };
@@ -920,7 +920,7 @@ public:
             ed->onReturnKey = [this] { save(); };
             ed->onEscapeKey = [this] { close(); };
         }
-        ovAuthor.setTextToShowWhenEmpty ("Nom", Soft::muted);
+        ovAuthor.setTextToShowWhenEmpty (TR ("Nom"), Soft::muted);
         ovSite.setTextToShowWhenEmpty ("site", Soft::muted);
         ovSite.setColour (juce::TextEditor::textColourId, Soft::accent);
         note.applyColourToAllText (Soft::ink);
@@ -959,27 +959,27 @@ public:
         head.removeFromLeft (8);
         g.setColour (Soft::ink);
         g.setFont (Soft::font (16.0f, true));
-        const juce::String title ("Enregistrer");
+        const juce::String title (TR ("Enregistrer"));
         g.drawText (title, head, juce::Justification::centredLeft);
         const int tw = juce::roundToInt (juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), title)) + 8;
         g.setColour (Soft::muted);
         g.setFont (Soft::font (14.0f));
-        g.drawFittedText ("le son en cours", head.withTrimmedLeft (tw), juce::Justification::centredLeft, 1, 0.7f);
+        g.drawFittedText (TR ("le son en cours"), head.withTrimmedLeft (tw), juce::Justification::centredLeft, 1, 0.7f);
         g.setFont (Soft::font (12.0f, true));
-        g.drawText ("NOM", 16, 48, 200, 16, juce::Justification::centredLeft);
-        g.drawText (U8 ("TH\xc3\x88ME"), 16, 122, 200, 16, juce::Justification::centredLeft);
+        g.drawText (TR ("NOM"), 16, 48, 200, 16, juce::Justification::centredLeft);
+        g.drawText (TR (U8 ("TH\xc3\x88ME")), 16, 122, 200, 16, juce::Justification::centredLeft);
         Soft::inset (g, juce::Rectangle<float> (16.0f, 66.0f, (float) getWidth() - 32.0f, 44.0f), 14.0f, 3);
         Soft::inset (g, juce::Rectangle<float> (16.0f, 140.0f, (float) getWidth() - 32.0f, (float) wellH()), 14.0f, 3);
         // 1.1.48 : note et auteur
         g.setColour (Soft::accentDk);
         g.setFont (Soft::font (12.0f, true));
         g.drawText ("NOTE", 16, noteY(), 60, 16, juce::Justification::centredLeft);
-        g.drawText ("AUTEUR", 16, authorY(), 70, 18, juce::Justification::centredLeft);
+        g.drawText (TR ("AUTEUR"), 16, authorY(), 70, 18, juce::Justification::centredLeft);
         g.setColour (Soft::muted);
         g.setFont (Soft::font (12.0f));
-        g.drawText (U8 ("comment le jouer, quelle macro tourner\xe2\x80\xa6"), 60, noteY(), 260, 16, juce::Justification::centredLeft);
+        g.drawText (TR (U8 ("comment le jouer, quelle macro tourner\xe2\x80\xa6")), 60, noteY(), 260, 16, juce::Justification::centredLeft);
         g.drawText (juce::String (note.getTotalNumChars()) + " / 400", getWidth() - 96, noteY(), 80, 16, juce::Justification::centredRight);
-        g.drawText (override_ ? U8 ("seulement pour ce son") : U8 ("repris des options"), 76, authorY(), 160, 18, juce::Justification::centredLeft);
+        g.drawText (override_ ? TR (U8 ("seulement pour ce son")) : TR (U8 ("repris des options")), 76, authorY(), 160, 18, juce::Justification::centredLeft);
         Soft::inset (g, juce::Rectangle<float> (16.0f, (float) noteY() + 20.0f, (float) getWidth() - 32.0f, 72.0f), 14.0f, 3);
         if (override_)
         {
@@ -996,7 +996,7 @@ public:
             {
                 g.setColour (Soft::muted);
                 g.setFont (Soft::font (13.5f));
-                g.drawFittedText (U8 ("Aucun auteur : r\xc3\xa8gle-le dans Options > Jeu"), t.toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
+                g.drawFittedText (TR (U8 ("Aucun auteur : r\xc3\xa8gle-le dans Options > Jeu")), t.toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
             }
             else
             {
@@ -1019,7 +1019,7 @@ public:
         {
             g.setColour (Soft::coral);
             g.setFont (Soft::font (12.5f, true));
-            g.drawFittedText (U8 ("Ce nom existe d\xc3\xa9j\xc3\xa0 dans ") + cat + U8 (" : il sera remplac\xc3\xa9."),
+            g.drawFittedText (TR (U8 ("Ce nom existe d\xc3\xa9j\xc3\xa0 dans ")) + cat + TR (U8 (" : il sera remplac\xc3\xa9.")),
                               16, 140 + wellH() + 4, getWidth() - 32, 16, juce::Justification::centredLeft, 1, 0.8f);
         }
     }
@@ -1069,7 +1069,7 @@ private:
     {
         ovAuthor.setVisible (override_);
         ovSite.setVisible (override_);
-        overrideBtn.setButtonText (override_ ? U8 ("Reprendre les options") : U8 ("Changer pour ce son"));
+        overrideBtn.setButtonText (override_ ? TR (U8 ("Reprendre les options")) : TR (U8 ("Changer pour ce son")));
         repaint();
     }
 
@@ -1103,7 +1103,7 @@ private:
     juce::TextEditor name;
     juce::String cat;
     juce::OwnedArray<CatChip> cats;
-    juce::TextButton cancel { "Annuler" }, ok { "Enregistrer" };
+    juce::TextButton cancel { TR ("Annuler") }, ok { TR ("Enregistrer") };
     juce::TextEditor note, ovAuthor, ovSite;
     juce::TextButton overrideBtn;
     bool override_ = false;
@@ -1169,8 +1169,8 @@ public:
             auto row = r.removeFromTop (22.0f);
             g.setColour (Soft::muted);
             g.setFont (Soft::font (13.5f));
-            g.drawText ("par ", row, juce::Justification::centredLeft);
-            const float pw = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), "par ");
+            g.drawText (TR ("par "), row, juce::Justification::centredLeft);
+            const float pw = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), TR ("par "));
             g.setColour (Soft::ink);
             g.setFont (Soft::font (13.5f, true));
             g.drawText (proc.presetAuthor.isNotEmpty() ? proc.presetAuthor : U8 ("\xe2\x80\x94"), row.withTrimmedLeft (pw), juce::Justification::centredLeft, true);
@@ -1191,7 +1191,7 @@ public:
             {
                 g.setColour (Soft::muted);
                 g.setFont (Soft::font (14.0f));
-                g.drawText (U8 ("Pas de note pour ce son."), box, juce::Justification::centredLeft);
+                g.drawText (TR (U8 ("Pas de note pour ce son.")), box, juce::Justification::centredLeft);
             }
         }
         siteHit = {};

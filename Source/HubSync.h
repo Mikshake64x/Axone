@@ -117,18 +117,18 @@ namespace HubSync
         for (auto& t : customTables (original))
         {
             if (! juce::File::isAbsolutePath (t.source) || ! juce::File (t.source).existsAsFile())
-                return "Table introuvable : " + t.entry;
+                return TR ("Table introuvable : ") + t.entry;
             zip.addFile (juce::File (t.source), 6, "tables/" + t.entry);
             tableNames.add (t.entry);
             for (auto* key : kTableKeys)
                 if (patch.getProperty (key).toString() == t.source) patch.setProperty (key, "hubtable:" + t.entry, nullptr);
         }
         auto xml = patch.createXml();
-        if (xml == nullptr) return "Son illisible.";
+        if (xml == nullptr) return TR ("Son illisible.");
         const auto text = xml->toString();
         zip.addEntry (new juce::MemoryInputStream (text.toRawUTF8(), text.getNumBytesAsUTF8(), true), 9, "preset.axpreset", juce::Time::getCurrentTime());
         juce::MemoryOutputStream out (zipData, false);
-        if (! zip.writeToStream (out, nullptr)) return "Impossible de preparer le paquet.";
+        if (! zip.writeToStream (out, nullptr)) return TR ("Impossible de preparer le paquet.");
         return {};
     }
 
@@ -167,12 +167,12 @@ namespace HubSync
                                                  .withHttpRequestCmd ("POST"));
         const auto reply = stream != nullptr ? juce::JSON::parse (stream->readEntireStreamAsString()) : juce::var();
         if (status == 200 && (bool) reply.getProperty ("ok", false)) return {};
-        if (status == 401) return juce::String::fromUTF8 ("Cl\xc3\xa9 dev refus\xc3\xa9" "e.");
-        if (status == 404) return juce::String::fromUTF8 ("Le serveur n'a pas encore la section presets.");
-        if (status == 413) return juce::String::fromUTF8 ("Trop gros : les tables de ce son d\xc3\xa9passent la limite.");
-        if (status == 429) return juce::String::fromUTF8 ("Trop d'envois aujourd'hui : r\xc3\xa9" "essaie demain.");
-        if (status == 507) return juce::String::fromUTF8 ("La bo\xc3\xaete de r\xc3\xa9" "ception est pleine, pr\xc3\xa9viens Side Key System.");
-        if (status == 0) return juce::String::fromUTF8 ("Pas de connexion au serveur.");
-        return "Erreur du serveur (" + juce::String (status) + ").";
+        if (status == 401) return TR ("Cl\xc3\xa9 dev refus\xc3\xa9" "e.");
+        if (status == 404) return TR ("Le serveur n'a pas encore la section presets.");
+        if (status == 413) return TR ("Trop gros : les tables de ce son d\xc3\xa9passent la limite.");
+        if (status == 429) return TR ("Trop d'envois aujourd'hui : r\xc3\xa9" "essaie demain.");
+        if (status == 507) return TR ("La bo\xc3\xaete de r\xc3\xa9" "ception est pleine, pr\xc3\xa9viens Side Key System.");
+        if (status == 0) return TR ("Pas de connexion au serveur.");
+        return TR ("Erreur du serveur (") + juce::String (status) + ").";
     }
 }

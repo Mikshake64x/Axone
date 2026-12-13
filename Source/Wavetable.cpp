@@ -1,5 +1,6 @@
 #include "Wavetable.h"
 #include "Params.h"
+#include "Lang.h"
 #include <map>
 #include <mutex>
 
@@ -73,11 +74,13 @@ std::unique_ptr<Wavetable> Wavetable::fromFrames (const std::vector<float>& fram
 juce::StringArray Wavetable::builtinNames()
 {
     // l'index est enregistre dans les sons ("builtin:<i>") : on n'ajoute qu'a la fin
-    return { "Basic Shapes", "Harmonic Sweep", "PWM", "Formants", "Sync Saw", "FM Bells", "Organ", "Growl", "Chip", "Basic Shapes 2",
+    juce::StringArray names { "Basic Shapes", "Harmonic Sweep", "PWM", "Formants", "Sync Saw", "FM Bells", "Organ", "Growl", "Chip", "Basic Shapes 2",
              // 1.1.57 : formes d'oscillateurs analogiques (dossier "Analogiques" du menu)
              "Acid Saw", "Acid Square", "Hyper Saw", "VCO Poly", "DCO Poly", "CEM Poly", "Mono Saw", "Mono Square",
              // 1.1.76 : synthese FM numerique (dossier "FM" du menu)
              "FM Piano", "FM Cristal", "FM Cordes", "FM Voix" };
+    for (auto& x : names) x = TR (x);
+    return names;
 }
 
 //==============================================================================
@@ -464,7 +467,7 @@ std::unique_ptr<Wavetable> Wavetable::loadWav (const juce::File& file, juce::Str
     juce::AudioFormatManager fm;
     fm.registerBasicFormats();
     std::unique_ptr<juce::AudioFormatReader> reader (fm.createReaderFor (file));
-    if (reader == nullptr) { error = "Fichier illisible"; return nullptr; }
+    if (reader == nullptr) { error = TR ("Fichier illisible"); return nullptr; }
     // debut du fichier : bloc "clm " eventuel (taille des cycles des tables Serum / Wavefield)
     int clm = 0;
     if (auto in = file.createInputStream())
@@ -481,7 +484,7 @@ std::unique_ptr<Wavetable> Wavetable::fromReader (juce::AudioFormatReader& rd, i
 {
     auto* reader = &rd;
     const auto len = (int) juce::jmin<juce::int64> (reader->lengthInSamples, (juce::int64) N * MAX_FRAMES);
-    if (len < 8) { error = "Fichier trop court"; return nullptr; }
+    if (len < 8) { error = TR ("Fichier trop court"); return nullptr; }
 
     juce::AudioBuffer<float> buf ((int) reader->numChannels, len);
     reader->read (&buf, 0, len, 0, true, true);
@@ -537,7 +540,7 @@ namespace
 juce::StringArray Wavetable::premiumNames()
 {
     juce::StringArray a;
-    for (auto& p : kPremium) a.add (juce::String::fromUTF8 (p.name));
+    for (auto& p : kPremium) a.add (TR (juce::String::fromUTF8 (p.name)));
     return a;
 }
 
@@ -599,7 +602,9 @@ std::shared_ptr<Wavetable> Wavetable::shared (const juce::String& source)
 // (forme selon POSITION) servent seulement aux ecrans.
 juce::StringArray Wavetable::analogNames()
 {
-    return { "Sinus", "Triangle", "Requin", "Scie", U8 ("Carr\xc3\xa9"), "Pulse" };
+    juce::StringArray n { "Sinus", "Triangle", "Requin", "Scie", U8 ("Carr\xc3\xa9"), "Pulse" };
+    for (auto& x : n) x = TR (x);
+    return n;
 }
 
 std::unique_ptr<Wavetable> Wavetable::analogOsc (int shape)

@@ -205,8 +205,8 @@ public:
         g.fillEllipse (28.0f, 32.0f, 14.0f, 14.0f);
         g.setColour (Soft::ink);
         g.setFont (Soft::font (20.0f, true));
-        g.drawText ("Studio de tables", juce::Rectangle<float> (52.0f, 22.0f, 200.0f, 34.0f), juce::Justification::centredLeft);
-        label (g, "IMAGES", lblFrames, juce::Justification::centredRight);
+        g.drawText (TR ("Studio de tables"), juce::Rectangle<float> (52.0f, 22.0f, 200.0f, 34.0f), juce::Justification::centredLeft);
+        label (g, TR ("IMAGES"), lblFrames, juce::Justification::centredRight);
         g.setColour (Soft::muted);
         g.setFont (Soft::mono (11.0f));
         g.drawText (U8 ("\xc3\x97 2048"), lblSize, juce::Justification::centredLeft);
@@ -233,9 +233,9 @@ public:
                 g.drawText (juce::String (h), juce::Rectangle<float> (r.getX() + ((float) h - 0.5f) * bw - 14.0f, r.getBottom() + 4.0f, 28.0f, 16.0f), juce::Justification::centred, false);
         }
         g.setFont (Soft::font (11.0f, true));
-        Soft::plateText (g, "Harmoniques", vSpec.reduced (12.0f, 10.0f).toNearestInt(), juce::Justification::topLeft, Soft::muted);
+        Soft::plateText (g, TR ("Harmoniques"), vSpec.reduced (12.0f, 10.0f).toNearestInt(), juce::Justification::topLeft, Soft::muted);
         // transport
-        label (g, "IMAGE", lblImage, juce::Justification::centredLeft);
+        label (g, TR ("IMAGE"), lblImage, juce::Justification::centredLeft);
         Soft::inset (g, sliderTrack(), 6.0f, 3);
         label (g, "NOTE", lblNote, juce::Justification::centredRight);
         // ligne de la table
@@ -247,7 +247,7 @@ public:
         Soft::raised (g, globCard, 18.0f, 6);
         g.setColour (Soft::ink);
         g.setFont (Soft::font (14.0f, true));
-        g.drawText ("Sur toute la table", juce::Rectangle<float> (globCard.getX() + 16.0f, globCard.getY() + 10.0f, 340.0f, 28.0f), juce::Justification::centredLeft);
+        g.drawText (TR ("Sur toute la table"), juce::Rectangle<float> (globCard.getX() + 16.0f, globCard.getY() + 10.0f, 340.0f, 28.0f), juce::Justification::centredLeft);
     }
 
     // ---- structure : segments, cartes des calques, boutons de choix (refait par rebuild())
@@ -258,7 +258,7 @@ public:
         g.fillEllipse (layerPanel.getX() + 16.0f, layerPanel.getY() + 19.0f, 10.0f, 10.0f);
         g.setColour (Soft::ink);
         g.setFont (Soft::font (14.0f, true));
-        g.drawText (U8 ("Calques de \xc2\xab ") + seg.name + U8 (" \xc2\xbb"), juce::Rectangle<float> (layerPanel.getX() + 34.0f, layerPanel.getY() + 10.0f, 360.0f, 28.0f), juce::Justification::centredLeft);
+        g.drawText (TR (U8 ("Calques de \xc2\xab ")) + seg.name + U8 (" \xc2\xbb"), juce::Rectangle<float> (layerPanel.getX() + 34.0f, layerPanel.getY() + 10.0f, 360.0f, 28.0f), juce::Justification::centredLeft);
         for (auto& c : cards) drawCardStatic (g, c);
         if (addLayerR.getWidth() > 0)
         {
@@ -270,7 +270,7 @@ public:
             g.fillPath (dashed);
             g.setColour (Soft::muted);
             g.setFont (Soft::font (13.0f, true));
-            g.drawText ("+ Calque", addLayerR, juce::Justification::centred);
+            g.drawText (TR ("+ Calque"), addLayerR, juce::Justification::centred);
         }
         g.setColour (Soft::ink);
         g.setFont (Soft::font (14.0f, true));
@@ -307,7 +307,7 @@ public:
         // message d'etat / aide du panneau des calques
         g.setColour (status.isNotEmpty() ? Soft::accentDk : Soft::muted);
         g.setFont (Soft::font (status.isNotEmpty() ? 12.0f : 10.5f, status.isNotEmpty()));
-        g.drawText (status.isNotEmpty() ? status : U8 ("m\xc3\xa9lange de haut en bas \xc2\xb7 4 calques max"),
+        g.drawText (status.isNotEmpty() ? status : TR (U8 ("m\xc3\xa9lange de haut en bas \xc2\xb7 4 calques max")),
                     juce::Rectangle<float> (layerPanel.getRight() - 360.0f, layerPanel.getY() + 10.0f, 340.0f, 28.0f), juce::Justification::centredRight);
         for (auto& c : cards) drawCardLive (g, c);
         for (auto& k : knobs) drawKnob (g, k);
@@ -365,7 +365,7 @@ private:
     AxoneProcessor& proc;
     Studio::Model& m;
     FxUi::CloseCross closeBtn;
-    juce::TextButton loadBtn { U8 ("Charger dans\xe2\x80\xa6") }, saveBtn { "Enregistrer" }, addSegBtn { "+ Segment" }, delSegBtn { "Retirer" };
+    juce::TextButton loadBtn { TR (U8 ("Charger dans\xe2\x80\xa6")) }, saveBtn { TR ("Enregistrer") }, addSegBtn { "+ Segment" }, delSegBtn { TR ("Retirer") };
     juce::TextEditor nameEd;
     juce::TextButton undoBtn { U8 ("\xe2\x86\xb6") }, redoBtn { U8 ("\xe2\x86\xb7") };
     bool combPage = juce::SystemStats::getEnvironmentVariable ("AXONE_COMB", {}).isNotEmpty();   // 1.1.70 : page HYPERCOMB
@@ -419,8 +419,8 @@ private:
     // ---- 1.1.62 : Enregistrer demande le nom de la table
     void askSaveName()
     {
-        auto panel = std::make_unique<NamePanel> (U8 ("Enregistrer la table"), U8 ("Nom de la table"), U8 ("Enregistrer"));
-        panel->setInitialText (nameEd.getText().trim().isNotEmpty() ? nameEd.getText().trim() : juce::String ("Ma table"));
+        auto panel = std::make_unique<NamePanel> (TR (U8 ("Enregistrer la table")), TR (U8 ("Nom de la table")), TR (U8 ("Enregistrer")));
+        panel->setInitialText (nameEd.getText().trim().isNotEmpty() ? nameEd.getText().trim() : juce::String (TR ("Ma table")));
         juce::Component::SafePointer<TableStudio> safe (this);
         panel->onOk = [safe] (const juce::String& n)
         {
@@ -607,7 +607,7 @@ private:
             hits.push_back (h);
         }
         {
-            Choice c; c.r = { 640.0f, 352.0f, 132.0f, 36.0f }; c.text = "Balayage"; c.on = sweep; c.hasLed = true; c.led = sweep ? Soft::accent : Soft::track;
+            Choice c; c.r = { 640.0f, 352.0f, 132.0f, 36.0f }; c.text = TR ("Balayage"); c.on = sweep; c.hasLed = true; c.led = sweep ? Soft::accent : Soft::track;
             choices.push_back (c);
             Hit h; h.r = c.r; h.down = [this] (const juce::MouseEvent&) { sweep = ! sweep; needRebuild = true; };
             hits.push_back (h);
@@ -701,17 +701,17 @@ private:
         segCard = { 776.0f, 478.0f, W - 24.0f - 776.0f, 262.0f };
         {
             const float x0 = segCard.getX() + 16.0f, w = segCard.getWidth() - 32.0f;
-            const juce::String dirs[] { "Avant", U8 ("Arri\xc3\xa8re"), "Aller-retour" };
+            const juce::String dirs[] { TR ("Avant"), TR (U8 ("Arri\xc3\xa8re")), TR ("Aller-retour") };
             for (int i = 0; i < 3; ++i)
                 addChoice ({ x0 + (float) i * (w + 8.0f) / 3.0f, segCard.getY() + 46.0f, (w - 16.0f) / 3.0f, 34.0f }, dirs[i], seg.dir == i, false,
                            [this, i] { m.segs[(size_t) sel].dir = i; changed(); needRebuild = true; });
-            const juce::String trans[] { U8 ("Gliss\xc3\xa9"), "Fondu", U8 ("Compress\xc3\xa9") };
+            const juce::String trans[] { TR (U8 ("Gliss\xc3\xa9")), TR ("Fondu"), TR (U8 ("Compress\xc3\xa9")) };
             for (int i = 0; i < 3; ++i)
                 addChoice ({ x0 + (float) i * (w + 8.0f) / 3.0f, segCard.getY() + 88.0f, (w - 16.0f) / 3.0f, 34.0f }, trans[i], seg.trans == i, false,
                            [this, i] { m.segs[(size_t) sel].trans = i; changed(); needRebuild = true; });
             const float cw = w / 4.0f, ky = segCard.getY() + 134.0f;
             addKnob ({ x0, ky, cw, 96.0f }, "PHASE", &seg.phase, 0.0f, 1.0f, 0.0f, false, [] (float v) { return juce::String (juce::roundToInt (v * 360.0f)) + U8 ("\xc2\xb0"); }, Soft::accent);
-            addKnob ({ x0 + cw, ky, cw, 96.0f }, "MOUVEMENT", &seg.motion, -4.0f, 4.0f, 0.0f, true, sgn, Soft::accent);
+            addKnob ({ x0 + cw, ky, cw, 96.0f }, TR ("MOUVEMENT"), &seg.motion, -4.0f, 4.0f, 0.0f, true, sgn, Soft::accent);
             auto toggle = [this] (juce::Rectangle<float> r, const juce::String& t, bool on, std::function<void()> act)
             {
                 Choice c; c.r = r; c.text = t; c.on = on; c.hasLed = true; c.led = on ? Soft::accent : Soft::track;
@@ -719,8 +719,8 @@ private:
                 Hit h; h.r = r; h.down = [act] (const juce::MouseEvent&) { act(); };
                 hits.push_back (h);
             };
-            toggle ({ x0 + 2.0f * cw + 4.0f, ky + 26.0f, cw - 8.0f, 36.0f }, "Inverser", seg.inv, [this] { m.segs[(size_t) sel].inv = ! m.segs[(size_t) sel].inv; changed(); needRebuild = true; });
-            toggle ({ x0 + 3.0f * cw + 4.0f, ky + 26.0f, cw - 8.0f, 36.0f }, "Miroir", seg.mir, [this] { m.segs[(size_t) sel].mir = ! m.segs[(size_t) sel].mir; changed(); needRebuild = true; });
+            toggle ({ x0 + 2.0f * cw + 4.0f, ky + 26.0f, cw - 8.0f, 36.0f }, TR ("Inverser"), seg.inv, [this] { m.segs[(size_t) sel].inv = ! m.segs[(size_t) sel].inv; changed(); needRebuild = true; });
+            toggle ({ x0 + 3.0f * cw + 4.0f, ky + 26.0f, cw - 8.0f, 36.0f }, TR ("Miroir"), seg.mir, [this] { m.segs[(size_t) sel].mir = ! m.segs[(size_t) sel].mir; changed(); needRebuild = true; });
         }
         // ---- sur toute la table
         globCard = { 776.0f, 754.0f, W - 24.0f - 776.0f, H - 24.0f - 754.0f };
@@ -730,10 +730,10 @@ private:
         if (combPage)
         {
             const float x0 = globCard.getX() + 16.0f, cw = (globCard.getWidth() - 32.0f) / 4.0f, ky = globCard.getY() + 48.0f;
-            addKnob ({ x0, ky, cw, 96.0f }, "DOSAGE", &m.comb, 0.0f, 1.0f, 0.0f, false, [] (float v) { return v < 0.005f ? juce::String ("Off") : pct (v); }, Soft::accent);
-            addKnob ({ x0 + cw, ky, cw, 96.0f }, U8 ("\xc3\x89" "CART"), &m.combTeeth, 2.0f, 32.0f, 6.0f, false, [] (float v) { return juce::String (v, 1).replaceCharacter ('.', ','); }, Soft::accent);
-            addKnob ({ x0 + 2.0f * cw, ky, cw, 96.0f }, "PEIGNES", &m.combStack, 1.0f, 4.0f, 2.0f, false, [] (float v) { return juce::String (juce::roundToInt (v)); }, Soft::accent);
-            addKnob ({ x0 + 3.0f * cw, ky, cw, 96.0f }, "BALAYAGE", &m.combMove, 0.0f, 1.0f, 0.5f, false, pct, Soft::accent);
+            addKnob ({ x0, ky, cw, 96.0f }, TR ("DOSAGE"), &m.comb, 0.0f, 1.0f, 0.0f, false, [] (float v) { return v < 0.005f ? juce::String ("Off") : pct (v); }, Soft::accent);
+            addKnob ({ x0 + cw, ky, cw, 96.0f }, TR (U8 ("\xc3\x89" "CART")), &m.combTeeth, 2.0f, 32.0f, 6.0f, false, [] (float v) { return juce::String (v, 1).replaceCharacter ('.', ','); }, Soft::accent);
+            addKnob ({ x0 + 2.0f * cw, ky, cw, 96.0f }, TR ("PEIGNES"), &m.combStack, 1.0f, 4.0f, 2.0f, false, [] (float v) { return juce::String (juce::roundToInt (v)); }, Soft::accent);
+            addKnob ({ x0 + 3.0f * cw, ky, cw, 96.0f }, TR ("BALAYAGE"), &m.combMove, 0.0f, 1.0f, 0.5f, false, pct, Soft::accent);
         }
         else
         {
@@ -741,7 +741,7 @@ private:
             addKnob ({ x0, ky, cw, 96.0f }, "FOLD", &m.fold, 0.0f, 1.0f, 0.0f, false, [] (float v) { return v < 0.005f ? juce::String ("Off") : pct (v); }, Soft::accent);
             addKnob ({ x0 + cw, ky, cw, 96.0f }, "BEND", &m.bend, -1.0f, 1.0f, 0.0f, true, [] (float v) { return std::abs (v) < 0.01f ? juce::String ("0") : sgn (v); }, Soft::accent);
             addKnob ({ x0 + 2.0f * cw, ky, cw, 96.0f }, "CRUSH", &m.crush, 16.0f, 2.0f, 16.0f, false, [] (float v) { return v > 15.5f ? juce::String ("Off") : juce::String (juce::roundToInt (v)) + " bits"; }, Soft::accent);
-            addKnob ({ x0 + 3.0f * cw, ky, cw, 96.0f }, U8 ("FONDU SEG."), &m.xf, 0.0f, 0.5f, 0.15f, false, pct, Soft::accent);
+            addKnob ({ x0 + 3.0f * cw, ky, cw, 96.0f }, TR (U8 ("FONDU SEG.")), &m.xf, 0.0f, 0.5f, 0.15f, false, pct, Soft::accent);
         }
 
         // ---- selecteur de forme (par-dessus tout, en dernier)
@@ -849,9 +849,9 @@ private:
             return std::function<juce::String (float)> (count);
         }();
         struct Def { juce::String name; float* v0; float* v1; float a, b; bool active; std::function<juce::String (float)> fmt; };
-        const Def defs[3] { { "COMPTE", &l.c0, &l.c1, 1.0f, 16.0f, true, count },
-                            { "LARGEUR", &l.w0, &l.w1, 0.05f, 1.0f, true, [] (float v) { return comma (v, 2); } },
-                            { S.pname != nullptr ? U8 (S.pname) : U8 ("R\xc3\x89GLAGE"), &l.x0, &l.x1, S.pa, S.pb, S.pname != nullptr, pf } };
+        const Def defs[3] { { TR ("COMPTE"), &l.c0, &l.c1, 1.0f, 16.0f, true, count },
+                            { TR ("LARGEUR"), &l.w0, &l.w1, 0.05f, 1.0f, true, [] (float v) { return comma (v, 2); } },
+                            { S.pname != nullptr ? TR (U8 (S.pname)) : TR (U8 ("R\xc3\x89GLAGE")), &l.x0, &l.x1, S.pa, S.pb, S.pname != nullptr, pf } };
         for (int k = 0; k < 3; ++k)
         {
             const float rx = x + 252.0f + (float) k * 122.0f;
@@ -888,7 +888,7 @@ private:
             hits.push_back (h);
         }
         cards.push_back (c);
-        addKnob ({ x + r.getWidth() - 86.0f, y + 6.0f, 56.0f, 86.0f }, "NIVEAU", &l.gain, 0.0f, 1.0f, 1.0f, false, pct, layerColour (li), true);
+        addKnob ({ x + r.getWidth() - 86.0f, y + 6.0f, 56.0f, 86.0f }, TR ("NIVEAU"), &l.gain, 0.0f, 1.0f, 1.0f, false, pct, layerColour (li), true);
     }
     static float trackX (juce::Rectangle<float> tr, float a, float b, float v)
     {
@@ -1012,7 +1012,7 @@ private:
     juce::File saveTable (bool announce)
     {
         auto name = nameEd.getText().trim();
-        if (name.isEmpty()) name = "Ma table";
+        if (name.isEmpty()) name = TR ("Ma table");
         m.name = name;
         const auto folder = Wavetable::userFolder();
         auto f = folder.getChildFile (juce::File::createLegalFileName (name) + ".wav");
@@ -1024,11 +1024,11 @@ private:
         for (int fi = 0; fi < N; ++fi) Studio::renderFrame (m, fi, Wavetable::N, data.data() + (size_t) fi * Wavetable::N);
         if (! Studio::writeWav (f, data, Wavetable::N))
         {
-            setStatus (U8 ("Impossible d'\xc3\xa9" "crire ") + f.getFileName());
+            setStatus (TR (U8 ("Impossible d'\xc3\xa9" "crire ")) + f.getFileName());
             return {};
         }
         writtenFiles.insert (f.getFullPathName());
-        if (announce) setStatus (U8 ("Enregistr\xc3\xa9" "e dans Mes tables : ") + f.getFileNameWithoutExtension());
+        if (announce) setStatus (TR (U8 ("Enregistr\xc3\xa9" "e dans Mes tables : ")) + f.getFileNameWithoutExtension());
         if (onTablesChanged) onTablesChanged();
         return f;
     }
@@ -1037,7 +1037,7 @@ private:
     {
         juce::PopupMenu menu;
         menu.setLookAndFeel (&getLookAndFeel());
-        menu.addSectionHeader ("Charger la table dans");
+        menu.addSectionHeader (TR ("Charger la table dans"));
         menu.addItem (1, "OSC 1 · Table 1");
         menu.addItem (3, "OSC 1 · Table 2");
         menu.addItem (2, "OSC 2 · Table 1");
@@ -1052,7 +1052,7 @@ private:
             if (safe->proc.loadTable (slot, f.getFullPathName()))
             {
                 static const char* where[] { "OSC 1 \xc2\xb7 Table 1", "OSC 2 \xc2\xb7 Table 1", "OSC 1 \xc2\xb7 Table 2", "OSC 2 \xc2\xb7 Table 2" };
-                safe->setStatus (U8 ("Charg\xc3\xa9" "e dans ") + U8 (where[slot]));
+                safe->setStatus (TR (U8 ("Charg\xc3\xa9" "e dans ")) + U8 (where[slot]));
                 if (safe->onTablesChanged) safe->onTablesChanged();
             }
         });
@@ -1222,7 +1222,7 @@ private:
             g.setFont (Soft::font (12.5f, true));
             g.drawText (seg.name, juce::Rectangle<float> (r.getX() + 27.0f, r.getY() + 4.0f, r.getWidth() - 32.0f, 22.0f), juce::Justification::centredLeft, false);
             juce::StringArray parts;
-            for (auto& l : seg.layers) if (l.on) parts.add (U8 (S[(size_t) l.shape].name));
+            for (auto& l : seg.layers) if (l.on) parts.add (TR (U8 (S[(size_t) l.shape].name)));
             g.setColour (Soft::muted);
             g.setFont (Soft::font (10.5f));
             g.drawText (parts.isEmpty() ? juce::String ("vide") : parts.joinIntoString (" + "), juce::Rectangle<float> (r.getX() + 12.0f, r.getY() + 25.0f, r.getWidth() - 16.0f, 18.0f), juce::Justification::centredLeft, false);
@@ -1257,7 +1257,7 @@ private:
         g.strokePath (iconPath (l.shape, { c.shape.getX() + 8.0f, c.shape.getY() + 9.0f, 22.0f, 14.0f }, S.pd), juce::PathStrokeType (1.7f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         g.setColour (Soft::ink);
         g.setFont (Soft::font (12.5f, true));
-        g.drawFittedText (U8 (S.name), juce::Rectangle<int> ((int) c.shape.getX() + 36, (int) c.shape.getY(), (int) c.shape.getWidth() - 52, (int) c.shape.getHeight()), juce::Justification::centredLeft, 1, 0.75f);
+        g.drawFittedText (TR (U8 (S.name)), juce::Rectangle<int> ((int) c.shape.getX() + 36, (int) c.shape.getY(), (int) c.shape.getWidth() - 52, (int) c.shape.getHeight()), juce::Justification::centredLeft, 1, 0.75f);
         {
             juce::Path a;
             const float ax = c.shape.getRight() - 13.0f, ay = c.shape.getCentreY();
@@ -1269,7 +1269,7 @@ private:
         {
             g.setColour (Soft::muted);
             g.setFont (Soft::font (10.0f, true));
-            g.drawText (U8 ("BASE DU M\xc3\x89LANGE"), juce::Rectangle<float> (c.r.getX() + 12.0f, c.r.getY() + 54.0f, 160.0f, 24.0f), juce::Justification::centredLeft, false);
+            g.drawText (TR (U8 ("BASE DU M\xc3\x89LANGE")), juce::Rectangle<float> (c.r.getX() + 12.0f, c.r.getY() + 54.0f, 160.0f, 24.0f), juce::Justification::centredLeft, false);
         }
         Soft::inset (g, c.mini, 10.0f, 3);   // puits de l'apercu
         for (auto& R : c.ranges)
@@ -1354,7 +1354,7 @@ private:
             for (auto& s : S) if (s.fam == f) ++n;
             g.setColour (f == pickFam ? Soft::accentDk : Soft::ink);
             g.setFont (Soft::font (12.5f, true));
-            g.drawText (U8 (Studio::familyName (f)), r.reduced (10.0f, 0.0f), juce::Justification::centredLeft, false);
+            g.drawText (TR (U8 (Studio::familyName (f))), r.reduced (10.0f, 0.0f), juce::Justification::centredLeft, false);
             g.setColour (Soft::muted);
             g.setFont (Soft::mono (10.5f));
             g.drawText (juce::String (n), r.reduced (10.0f, 0.0f), juce::Justification::centredRight, false);
@@ -1368,7 +1368,7 @@ private:
             g.strokePath (iconPath (si, { r.getX() + 10.0f, r.getY() + 8.0f, 24.0f, 14.0f }, S[(size_t) si].pd), juce::PathStrokeType (1.7f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
             g.setColour (on ? Soft::accentDk : Soft::ink);
             g.setFont (Soft::font (12.5f, true));
-            g.drawFittedText (U8 (S[(size_t) si].name), juce::Rectangle<int> ((int) r.getX() + 42, (int) r.getY(), (int) r.getWidth() - 48, (int) r.getHeight()), juce::Justification::centredLeft, 1, 0.75f);
+            g.drawFittedText (TR (U8 (S[(size_t) si].name)), juce::Rectangle<int> ((int) r.getX() + 42, (int) r.getY(), (int) r.getWidth() - 48, (int) r.getHeight()), juce::Justification::centredLeft, 1, 0.75f);
         }
     }
 

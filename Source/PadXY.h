@@ -26,7 +26,7 @@ public:
             };
             addAndMakeVisible (box[a]);
         }
-        back.setButtonText ("RETOUR");
+        back.setButtonText (TR ("RETOUR"));
         back.setClickingTogglesState (true);
         back.onClick = [this] { proc.padReturn = back.getToggleState(); };
         addAndMakeVisible (back);
@@ -57,13 +57,13 @@ public:
         g.drawText ("PAD X/Y", x, 22, 200, 32, juce::Justification::centredLeft);
         g.setFont (Soft::font (12.0f, true));
         g.setColour (colX());
-        g.drawText (U8 ("X  \xe2\x80\x94  de gauche \xc3\xa0 droite"), x, 88, 284, 18, juce::Justification::centredLeft);
+        g.drawText (TR (U8 ("X  \xe2\x80\x94  de gauche \xc3\xa0 droite")), x, 88, 284, 18, juce::Justification::centredLeft);
         g.setColour (colY());
-        g.drawText (U8 ("Y  \xe2\x80\x94  de bas en haut"), x, 178, 284, 18, juce::Justification::centredLeft);
+        g.drawText (TR (U8 ("Y  \xe2\x80\x94  de bas en haut")), x, 178, 284, 18, juce::Justification::centredLeft);
         g.setColour (Soft::muted);
         g.setFont (Soft::font (12.0f));
-        g.drawFittedText (ids.isEmpty() ? U8 ("Ajoute un effet avec le + du Multi-effet : ses r\xc3\xa9glages appara\xc3\xaetront ici.")
-                                        : U8 ("Clique et glisse dans le carr\xc3\xa9. RETOUR allum\xc3\xa9 : au rel\xc3\xa2" "cher, les r\xc3\xa9glages reviennent o\xc3\xb9 ils \xc3\xa9taient."),
+        g.drawFittedText (ids.isEmpty() ? TR (U8 ("Ajoute un effet avec le + du Multi-effet : ses r\xc3\xa9glages appara\xc3\xaetront ici."))
+                                        : TR (U8 ("Clique et glisse dans le carr\xc3\xa9. RETOUR allum\xc3\xa9 : au rel\xc3\xa2" "cher, les r\xc3\xa9glages reviennent o\xc3\xb9 ils \xc3\xa9taient.")),
                           x, 330, 284, 60, juce::Justification::topLeft, 3);
         int y = 410;
         for (int a = 0; a < 2; ++a)
@@ -74,7 +74,7 @@ public:
                 g.drawText (a == 0 ? "X" : "Y", x, y, 20, 40, juce::Justification::centredLeft);
                 g.setColour (a == 0 ? colX() : colY());
                 g.setFont (Soft::mono (28.0f));
-                g.drawText (q->getCurrentValueAsText(), x + 28, y, 256, 40, juce::Justification::centredLeft);
+                g.drawText (TR (q->getCurrentValueAsText()), x + 28, y, 256, 40, juce::Justification::centredLeft);
                 y += 46;
             }
 

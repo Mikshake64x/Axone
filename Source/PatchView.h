@@ -33,8 +33,8 @@ public:
             { "osc2",  "OSC 2",        juce::Colour (0xffd6456a), { 40, 200 },  {}, "OSC 2" },
             { "sub",   "SUB",          juce::Colour (0xff0e8c83), { 40, 360 },  {}, "SUB" },
             { "noise", "NOISE",        juce::Colour (0xff8a91a0), { 40, 520 },  {}, "NOISE" },
-            { "f1",    "FILTRE 1",     juce::Colour (0xffe0a030), { 360, 30 },  { "osc1", "osc2", "sub", "noise", "f2" }, "F1" },
-            { "f2",    "FILTRE 2",     juce::Colour (0xff38a169), { 360, 380 }, { "osc1", "osc2", "sub", "noise", "f1" }, "F2" },
+            { "f1",    TR ("FILTRE 1"),     juce::Colour (0xffe0a030), { 360, 30 },  { "osc1", "osc2", "sub", "noise", "f2" }, "F1" },
+            { "f2",    TR ("FILTRE 2"),     juce::Colour (0xff38a169), { 360, 380 }, { "osc1", "osc2", "sub", "noise", "f1" }, "F2" },
             { "scope", "OSCILLOSCOPE", juce::Colour (0xff5fd3e6), { 880, 600 }, {}, "SCOPE" },
         };
         // "fx" : le cable "sortie" de la source, vers le module du multi-effet qu'elle nourrit
@@ -48,7 +48,7 @@ public:
         };
         loadPositions();
         syncModules();
-        setTooltip (U8 ("Tire une sortie (rond de droite) vers une prise d'entr\xc3\xa9" "e \xc2\xb7 tire un c\xc3\xa2" "ble hors de sa prise pour le d\xc3\xa9" "brancher \xc2\xb7 pastille : tirer haut / bas pour le niveau \xc2\xb7 clic droit : retirer"));
+        setTooltip (TR (U8 ("Tire une sortie (rond de droite) vers une prise d'entr\xc3\xa9" "e \xc2\xb7 tire un c\xc3\xa2" "ble hors de sa prise pour le d\xc3\xa9" "brancher \xc2\xb7 pastille : tirer haut / bas pour le niveau \xc2\xb7 clic droit : retirer")));
     }
 
     void resized() override { closeX.setBounds (getWidth() - 14 - 38, 12, 38, 38); syncModules(); }
@@ -145,8 +145,8 @@ public:
         // 1.1.75 : routage libre : le dire, et comment revenir
         g.setFont (Soft::font (12.5f, true));
         g.setColour (rv.custom ? Soft::accent : Soft::muted.withAlpha (0.8f));
-        g.drawText (rv.custom ? U8 ("C\xc3\xa2" "blage libre des effets \xc2\xb7 clic droit sur le fond : revenir \xc3\xa0 la cha\xc3\xaene")
-                              : U8 ("Effets en cha\xc3\xaene \xc2\xb7 tire un c\xc3\xa2" "ble d'un module pour les c\xc3\xa2" "bler librement"),
+        g.drawText (rv.custom ? TR (U8 ("C\xc3\xa2" "blage libre des effets \xc2\xb7 clic droit sur le fond : revenir \xc3\xa0 la cha\xc3\xaene"))
+                              : TR (U8 ("Effets en cha\xc3\xaene \xc2\xb7 tire un c\xc3\xa2" "ble d'un module pour les c\xc3\xa2" "bler librement")),
                     getLocalBounds().reduced (26, 16).removeFromBottom (18), juce::Justification::centredLeft);
         if (message.isNotEmpty())
         {
@@ -334,7 +334,7 @@ public:
                     if (old.from >= 0) m.remove (old);
                     if (toCode >= 0 && toCode != from.code) m.add (ne);
                 });
-                if (! ok) message = U8 ("Pas de boucle : ce c\xc3\xa2" "ble reviendrait sur lui-m\xc3\xaame.");
+                if (! ok) message = TR (U8 ("Pas de boucle : ce c\xc3\xa2" "ble reviendrait sur lui-m\xc3\xaame."));
             }
             syncModules();
             repaint();
@@ -457,7 +457,7 @@ private:
     }
     juce::String modSub (int code) const
     {
-        if (code == Route::kBB) return bibandOn() ? U8 ("graves mono \xc2\xb7 ") + proc.apvts.getParameter ("u_cut")->getCurrentValueAsText() : U8 ("\xc3\xa9teint \xc2\xb7 son direct");
+        if (code == Route::kBB) return bibandOn() ? TR (U8 ("graves mono \xc2\xb7 ")) + proc.apvts.getParameter ("u_cut")->getCurrentValueAsText() : TR (U8 ("\xc3\xa9teint \xc2\xb7 son direct"));
         return FxUi::summary (proc, code);
     }
     void toggleModule (int code)
@@ -593,11 +593,11 @@ private:
     {
         juce::PopupMenu m;
         m.addSectionHeader (modTitle (code));
-        if (Route::isPedal (code)) m.addItem (1, "Ouvrir");
-        if (code != Route::kOUT) m.addItem (2, modOn (code) ? U8 ("\xc3\x89teindre") : juce::String ("Allumer"));
+        if (Route::isPedal (code)) m.addItem (1, TR ("Ouvrir"));
+        if (code != Route::kOUT) m.addItem (2, modOn (code) ? TR (U8 ("\xc3\x89teindre")) : juce::String (TR ("Allumer")));
         m.addSeparator();
-        m.addItem (3, U8 ("D\xc3\xa9" "brancher ses entr\xc3\xa9" "es"));
-        if (code != Route::kOUT) m.addItem (4, U8 ("D\xc3\xa9" "brancher ses sorties"));
+        m.addItem (3, TR (U8 ("D\xc3\xa9" "brancher ses entr\xc3\xa9" "es")));
+        if (code != Route::kOUT) m.addItem (4, TR (U8 ("D\xc3\xa9" "brancher ses sorties")));
         juce::Component::SafePointer<PatchView> safe (this);
         m.setLookAndFeel (&getLookAndFeel());
         m.showMenuAsync (juce::PopupMenu::Options(), [safe, code] (int r)
@@ -619,12 +619,12 @@ private:
         juce::PopupMenu m;
         m.addSectionHeader (modTitle (code));
         std::vector<Route::Edge> list;
-        for (auto& e : rv.edges) if (e.to == code && e.toPort == portIndex) { list.push_back (e); m.addItem ((int) list.size(), U8 ("D\xc3\xa9" "brancher ") + modTitle (e.from)); }
+        for (auto& e : rv.edges) if (e.to == code && e.toPort == portIndex) { list.push_back (e); m.addItem ((int) list.size(), TR (U8 ("D\xc3\xa9" "brancher ")) + modTitle (e.from)); }
         std::vector<int> srcs;
         if (portIndex == 0)
             for (int s = 0; s < Route::kSrc; ++s)
                 if (rv.srcDest[s] == code && value (cables[(size_t) outCable (s)].param) > 0.0005f)
-                { srcs.push_back (s); m.addItem (100 + s, U8 ("D\xc3\xa9" "brancher ") + node (cables[(size_t) outCable (s)].from).title); }
+                { srcs.push_back (s); m.addItem (100 + s, TR (U8 ("D\xc3\xa9" "brancher ")) + node (cables[(size_t) outCable (s)].from).title); }
         if (list.empty() && srcs.empty()) return;
         juce::Component::SafePointer<PatchView> safe (this);
         m.setLookAndFeel (&getLookAndFeel());
@@ -641,8 +641,8 @@ private:
     {
         if (! rv.custom) return;
         juce::PopupMenu m;
-        m.addSectionHeader ("Multi-effet");
-        m.addItem (1, U8 ("Revenir \xc3\xa0 la cha\xc3\xaene (ordre des p\xc3\xa9" "dales)"));
+        m.addSectionHeader (TR ("Multi-effet"));
+        m.addItem (1, TR (U8 ("Revenir \xc3\xa0 la cha\xc3\xaene (ordre des p\xc3\xa9" "dales)")));
         juce::Component::SafePointer<PatchView> safe (this);
         m.setLookAndFeel (&getLookAndFeel());
         m.showMenuAsync (juce::PopupMenu::Options(), [safe] (int r)
@@ -771,11 +771,11 @@ private:
         if (n.id == "osc1") return tableName (0);
         if (n.id == "osc2") return tableName (1);
         if (n.id == "sub") return txt ("s_shape") + U8 (" \xc2\xb7 ") + txt ("s_oct") + " oct";
-        if (n.id == "noise") return "couleur " + txt ("n_color");
+        if (n.id == "noise") return TR ("couleur ") + txt ("n_color");
         if (n.id == "f1") return txt ("f_type") + U8 (" \xc2\xb7 ") + txt ("f_cut");
         if (n.id == "f2") return txt ("f2_type") + U8 (" \xc2\xb7 ") + txt ("f2_cut");
         static const char* taps[] { "la sortie (OUT)", "OSC 1", "OSC 2", "le sub", "le bruit", "le filtre 1", "le filtre 2" };
-        return U8 ("affiche ") + U8 (taps[juce::jlimit (0, 6, proc.engine.scopeTap.load())]);
+        return TR (U8 ("affiche ")) + TR (U8 (taps[juce::jlimit (0, 6, proc.engine.scopeTap.load())]));
     }
 
     bool isOn (const Node& n) const
@@ -872,7 +872,7 @@ private:
         if (target->id == from || ! target->ins.contains (from)) return false;
         if ((from == "f2" && target->id == "f1" && value ("f1_f2") > 0.0005f) || (from == "f1" && target->id == "f2" && value ("f2_f1") > 0.0005f))
         {
-            message = U8 ("Pas de boucle : retire d'abord le c\xc3\xa2" "ble entre les filtres dans l'autre sens.");
+            message = TR (U8 ("Pas de boucle : retire d'abord le c\xc3\xa2" "ble entre les filtres dans l'autre sens."));
             return false;
         }
         if (auto* c = cableFor (from, target->id))
@@ -888,9 +888,9 @@ private:
     {
         juce::PopupMenu m;
         m.addSectionHeader (node (c.from).title + "  >  " + (c.to == "fx" ? modTitle (rv.srcDest[srcIndex (c.from)]) : node (c.to).title));
-        m.addItem (1, U8 ("D\xc3\xa9" "brancher ce c\xc3\xa2" "ble"));
-        m.addItem (2, U8 ("Remettre \xc3\xa0 100 %"));
-        m.addItem (3, U8 ("Mettre \xc3\xa0 50 %"));
+        m.addItem (1, TR (U8 ("D\xc3\xa9" "brancher ce c\xc3\xa2" "ble")));
+        m.addItem (2, TR (U8 ("Remettre \xc3\xa0 100 %")));
+        m.addItem (3, TR (U8 ("Mettre \xc3\xa0 50 %")));
         juce::Component::SafePointer<PatchView> safe (this);
         const auto param = c.param;
         m.setLookAndFeel (&getLookAndFeel());

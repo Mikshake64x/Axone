@@ -20,7 +20,7 @@ namespace FxUi
 class CloseCross : public juce::Button
 {
 public:
-    CloseCross() : juce::Button ("Fermer") { setTitle (juce::String::fromUTF8 ("Fermer")); setWantsKeyboardFocus (false); }
+    CloseCross() : juce::Button (TR ("Fermer")) { setTitle (TR ("Fermer")); setWantsKeyboardFocus (false); }
     void paintButton (juce::Graphics& g, bool over, bool down) override
     {
         const auto b = getLocalBounds().toFloat().reduced (3.0f);
@@ -50,13 +50,13 @@ inline juce::String name (int id)
 {
     static const char* n[] { "EQ 3 bandes", "Chorus", "Delay", "Reverb", "Distorsion", "Compresseur" };
     const int t = Fx::typeOf (id);
-    return juce::String (t < Fx::kFirstMore ? n[t] : Fx::moreDef (t).name) + instSuffix (id);
+    return TR (juce::String (t < Fx::kFirstMore ? n[t] : Fx::moreDef (t).name)) + instSuffix (id);
 }
 inline juce::String shortName (int id)   // cases du panneau (1.1.47 : 5 colonnes, plus etroites)
 {
     static const char* n[] { "EQ", "CHORUS", "DELAY", "REVERB", "DISTO", "COMP" };
     const int t = Fx::typeOf (id);
-    return juce::String (t < Fx::kFirstMore ? n[t] : Fx::moreDef (t).shortName) + instSuffix (id);
+    return TR (juce::String (t < Fx::kFirstMore ? n[t] : Fx::moreDef (t).shortName)) + instSuffix (id);
 }
 inline juce::String onId (int id) { return Fx::onPid (id); }
 // 1.1.62 : exemplaire de la fenetre d'effet ouverte. Ses graphes et ses ecrans lisent les reglages
@@ -77,7 +77,7 @@ inline float pvRaw (AxoneProcessor& p, const juce::String& id)
 inline juce::String txtRaw (AxoneProcessor& p, const juce::String& id)
 {
     auto* q = p.apvts.getParameter (id);
-    return q != nullptr ? q->getCurrentValueAsText() : juce::String();
+    return q != nullptr ? TR (q->getCurrentValueAsText()) : juce::String();
 }
 inline float pv (AxoneProcessor& p, const juce::String& id) { return pvRaw (p, mapId (id)); }
 inline juce::String txt (AxoneProcessor& p, const juce::String& id) { return txtRaw (p, mapId (id)); }
@@ -105,7 +105,7 @@ inline juce::String summary (AxoneProcessor& p, int id)
     const int k = Fx::instOf (id);
     auto pq = [&p, k] (const char* b) { return pvRaw (p, Fx::pid (b, k)); };
     auto tq = [&p, k] (const char* b) { return txtRaw (p, Fx::pid (b, k)); };
-    if (pvRaw (p, onId (id)) < 0.5f) return U8 ("\xc3\xa9teint \xc2\xb7 son direct");
+    if (pvRaw (p, onId (id)) < 0.5f) return TR (U8 ("\xc3\xa9teint \xc2\xb7 son direct"));
     if (const int t = Fx::typeOf (id); t >= Fx::kFirstMore)
     {
         const auto& d = Fx::moreDef (t);
@@ -207,7 +207,7 @@ public:
             const auto c1 = cardRect (1);
             g.setColour (Soft::muted);
             g.setFont (Soft::font (13.0f));
-            g.drawFittedText (U8 ("Aucun effet : le son va droit au Master. Le + ajoute un effet."),
+            g.drawFittedText (TR (U8 ("Aucun effet : le son va droit au Master. Le + ajoute un effet.")),
                               juce::Rectangle<float> (c1.getX() + 6.0f, c1.getY(), (float) getWidth() - c1.getX() - 6.0f, c1.getHeight()).toNearestInt(),
                               juce::Justification::centredLeft, 2, 0.9f);
         }
@@ -216,7 +216,7 @@ public:
             const auto c = cardRect (n + 1);
             g.setColour (Soft::accent);
             g.setFont (Soft::font (12.5f, true));
-            g.drawFittedText (U8 ("C\xc3\xa2" "blage libre : l'ordre se r\xc3\xa8gle dans le PATCH"),
+            g.drawFittedText (TR (U8 ("C\xc3\xa2" "blage libre : l'ordre se r\xc3\xa8gle dans le PATCH")),
                               juce::Rectangle<float> (c.getX() + 4.0f, c.getY(), (float) getWidth() - c.getX() - 4.0f, c.getHeight()).toNearestInt(),
                               juce::Justification::centredLeft, 3, 0.85f);
         }
@@ -295,14 +295,14 @@ private:
     void showAddMenu()
     {
         juce::PopupMenu m;
-        m.addSectionHeader ("Ajouter un effet");
+        m.addSectionHeader (TR ("Ajouter un effet"));
         const std::vector<std::pair<juce::String, std::vector<int>>> groups {
             { "Saturation", { Fx::DISTORTION, Fx::SAT, Fx::FUZZ } },
-            { "Filtres", { Fx::WAH, Fx::FILTER } },
-            { U8 ("Dynamique et \xc3\xa9galisation"), { Fx::COMP, Fx::EQ, Fx::GEQ } },
+            { TR ("Filtres"), { Fx::WAH, Fx::FILTER } },
+            { TR (U8 ("Dynamique et \xc3\xa9galisation")), { Fx::COMP, Fx::EQ, Fx::GEQ } },
             { "Modulation", { Fx::CHORUS, Fx::PHASER, Fx::FLANGER, Fx::DIMENSION } },
-            { "Espace", { Fx::DELAY, Fx::RACK, Fx::REVERSE, Fx::REVERB } },
-            { "Routage", { Fx::SPLIT } } };
+            { TR ("Espace"), { Fx::DELAY, Fx::RACK, Fx::REVERSE, Fx::REVERB } },
+            { TR ("Routage"), { Fx::SPLIT } } };
         for (auto& gr : groups)
         {
             m.addSectionHeader (gr.first);
@@ -310,7 +310,7 @@ private:
             {
                 // 1.1.62 : jusqu'a 3 exemplaires du meme effet
                 const int used = proc.fxTypeCount (type);
-                if (used >= Fx::kInst) m.addItem (100 + type, name (type) + U8 ("  \xc2\xb7 3 sur 3"), false);
+                if (used >= Fx::kInst) m.addItem (100 + type, name (type) + TR (U8 ("  \xc2\xb7 3 sur 3")), false);
                 else m.addColouredItem (100 + type, name (type) + (used > 0 ? U8 ("  \xc2\xb7 ") + juce::String (used + 1) + U8 ("e") : juce::String()), colour (type));
             }
         }
@@ -330,10 +330,10 @@ private:
     {
         juce::PopupMenu m;
         m.addSectionHeader (name (id));
-        m.addItem (1, "Ouvrir");
-        m.addItem (2, pvRaw (proc, onId (id)) > 0.5f ? U8 ("\xc3\x89teindre") : juce::String ("Allumer"));
+        m.addItem (1, TR ("Ouvrir"));
+        m.addItem (2, pvRaw (proc, onId (id)) > 0.5f ? TR (U8 ("\xc3\x89teindre")) : juce::String (TR ("Allumer")));
         m.addSeparator();
-        m.addItem (3, "Retirer " + name (id));
+        m.addItem (3, TR ("Retirer ") + name (id));
         m.setLookAndFeel (&getLookAndFeel());
         juce::Component::SafePointer<Slots> safe (this);
         m.showMenuAsync (juce::PopupMenu::Options(), [safe, id] (int r)
@@ -366,7 +366,7 @@ private:
         g.fillRoundedRectangle (c.getCentreX() - 1.3f, c.getCentreY() - k, 2.6f, 2.0f * k, 1.3f);
         g.setColour (Soft::muted);
         g.setFont (Soft::font (12.0f, true));
-        g.drawText ("Ajouter", juce::Rectangle<float> (r.getX(), c.getBottom() + 6.0f, r.getWidth(), 20.0f), juce::Justification::centred);
+        g.drawText (TR ("Ajouter"), juce::Rectangle<float> (r.getX(), c.getBottom() + 6.0f, r.getWidth(), 20.0f), juce::Justification::centred);
     }
 
     // 1.1.68 : une mini-pedale (style A : deux petits knobs ; B : un seul, plus gros)
@@ -436,7 +436,7 @@ public:
     ChoiceSeg (AxoneProcessor& p, const juce::String& id)
         : att (*p.apvts.getParameter (id), [this] (float v) { cur = juce::roundToInt (v); repaint(); })
     {
-        if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (p.apvts.getParameter (id))) items = c->choices;
+        if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (p.apvts.getParameter (id))) for (auto& choice : c->choices) items.add (TR (choice));
         att.sendInitialUpdate();
     }
     juce::StringArray items, subs;
@@ -898,7 +898,7 @@ public:
         }
         g.setColour (col);
         g.strokePath (pc, juce::PathStrokeType (2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        gridText (g, U8 ("entr\xc3\xa9" "e"), { sq.getRight() - 60.0f, sq.getCentreY() + 2.0f, 58.0f, 14.0f }, juce::Justification::centredRight);
+        gridText (g, TR (U8 ("entr\xc3\xa9" "e")), { sq.getRight() - 60.0f, sq.getCentreY() + 2.0f, 58.0f, 14.0f }, juce::Justification::centredRight);
         gridText (g, "sortie", { sq.getCentreX() + 5.0f, sq.getY(), 60.0f, 14.0f }, juce::Justification::centredLeft);
 
         g.setColour (Soft::track.withAlpha (0.6f));
@@ -917,7 +917,7 @@ public:
         g.fillPath (ad);
         g.setColour (col);
         g.strokePath (b, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        gridText (g, U8 ("une sinuso\xc3\xaf" "de : avant (pointill\xc3\xa9s) / apr\xc3\xa8s"), { r.getX(), r.getY(), r.getWidth(), 14.0f }, juce::Justification::centredLeft);
+        gridText (g, TR (U8 ("une sinuso\xc3\xaf" "de : avant (pointill\xc3\xa9s) / apr\xc3\xa8s")), { r.getX(), r.getY(), r.getWidth(), 14.0f }, juce::Justification::centredLeft);
     }
 };
 
@@ -1186,7 +1186,7 @@ public:
         if (t >= Fx::kFirstMore)
         {
             const auto& d = Fx::moreDef (t);
-            s = style == 1 ? txt (proc, juce::String (d.prefix) + "_mode") : juce::String (d.name);
+            s = style == 1 ? txt (proc, juce::String (d.prefix) + "_mode") : TR (juce::String (d.name));
         }
         else if (t == Fx::DELAY) s = txt (proc, "dl_mode");
         else if (t == Fx::DISTORTION) s = txt (proc, "ds_type");
@@ -1264,9 +1264,9 @@ public:
             {
                 const float x = 30.0f + (float) b * 236.0f;
                 well (x, 252.0f, 226.0f, 204.0f, 22.0f);
-                label (juce::String::fromUTF8 (band[b]), x, 258.0f, 226.0f, 18.0f, 13.0f, EqGraph::bandColour (b));
+                label (TR (juce::String::fromUTF8 (band[b])), x, 258.0f, 226.0f, 18.0f, 13.0f, EqGraph::bandColour (b));
                 if (b != 1) segs[(size_t) (b == 0 ? 0 : 1)]->setBounds (R (x + 5.0f, 277.0f, 216.0f, 36.0f));
-                else label ("CLOCHE", x, 286.0f, 226.0f, 18.0f);
+                else label (TR ("CLOCHE"), x, 286.0f, 226.0f, 18.0f);
                 centreIn (3 * b + 1, x + 113.0f, 316.0f, 138.0f);
                 centreIn (3 * b, x + 36.0f, 340.0f, 112.0f);
                 centreIn (3 * b + 2, x + 190.0f, 340.0f, 112.0f);
@@ -1351,7 +1351,7 @@ public:
                 {
                     const float x = 30.0f + sw + 10.0f;
                     well (x, 314.0f, 128.0f, 142.0f, 20.0f);
-                    label (U8 ("SUR\xc3\x89" "CHANT."), x, 319.0f, 128.0f, 18.0f);
+                    label (TR (U8 ("SUR\xc3\x89" "CHANT.")), x, 319.0f, 128.0f, 18.0f);
                     segs[1]->vertical = true;
                     segs[1]->setBounds (R (x + 6.0f, 340.0f, 116.0f, 110.0f));
                 }
@@ -1441,12 +1441,12 @@ private:
         if (type() == 0)
         {
             graph = new EqGraph (proc);
-            knob ("eq_f1", U8 ("FR\xc3\x89Q."), 54); knob ("eq_g1", "GAIN", 54); knob ("eq_q1", "Q", 54);
-            knob ("eq_f2", U8 ("FR\xc3\x89Q."), 54); knob ("eq_g2", "GAIN", 54); knob ("eq_q2", "Q", 54);
-            knob ("eq_f3", U8 ("FR\xc3\x89Q."), 54); knob ("eq_g3", "GAIN", 54); knob ("eq_q3", "Q", 54);
-            knob ("eq_out", "SORTIE", 64);
+            knob ("eq_f1", TR (U8 ("FR\xc3\x89Q.")), 54); knob ("eq_g1", "GAIN", 54); knob ("eq_q1", "Q", 54);
+            knob ("eq_f2", TR (U8 ("FR\xc3\x89Q.")), 54); knob ("eq_g2", "GAIN", 54); knob ("eq_q2", "Q", 54);
+            knob ("eq_f3", TR (U8 ("FR\xc3\x89Q.")), 54); knob ("eq_g3", "GAIN", 54); knob ("eq_q3", "Q", 54);
+            knob ("eq_out", TR ("SORTIE"), 64);
             seg ("eq_t1"); seg ("eq_t3");
-            help = U8 ("Tire les pastilles 1, 2, 3 du graphe : fr\xc3\xa9quence et gain. Molette sur une pastille : largeur (Q).");
+            help = TR (U8 ("Tire les pastilles 1, 2, 3 du graphe : fr\xc3\xa9quence et gain. Molette sur une pastille : largeur (Q)."));
         }
         else if (type() == 1)
         {
@@ -1454,22 +1454,22 @@ private:
             graph = cv;
             gl.push_back (cv);
             seg ("ch_voices");
-            knob ("ch_rate", "RATE", 56); knob ("ch_depth", "DEPTH", 56); knob ("ch_delay", "DELAY", 56); knob ("ch_spread", U8 ("\xc3\x89" "CART"), 56);
+            knob ("ch_rate", "RATE", 56); knob ("ch_depth", "DEPTH", 56); knob ("ch_delay", "DELAY", 56); knob ("ch_spread", TR (U8 ("\xc3\x89" "CART")), 56);
             knob ("ch_fb", "FEEDBACK", 56); knob ("ch_send", "SEND", 56); knob ("ch_mix", "MIX", 56); knob ("ch_low", "LOW CUT", 56);
-            help = U8 ("Chaque voix est une copie retard\xc3\xa9" "e dont le retard ondule. LOW CUT : les graves restent hors du chorus, nets et au centre. FEEDBACK au-del\xc3\xa0 de 30 % : on part vers le flanger.");
+            help = TR (U8 ("Chaque voix est une copie retard\xc3\xa9" "e dont le retard ondule. LOW CUT : les graves restent hors du chorus, nets et au centre. FEEDBACK au-del\xc3\xa0 de 30 % : on part vers le flanger."));
         }
         else if (type() == 2)
         {
             graph = new DlyGraph (proc);
             tailView = new FxGl::TailView (proc, fxId);
             auto* s = seg ("dl_mode");
-            s->subs = { "G et D " + U8 ("s\xc3\xa9par\xc3\xa9s"), "G, D, G, D...", "G nourrit D", U8 ("m\xc3\xaame \xc3\xa9" "cho"), U8 ("\xc3\xa9largisseur") };
+            s->subs = { TR ("G et D ") + TR (U8 ("s\xc3\xa9par\xc3\xa9s")), "G, D, G, D...", TR ("G nourrit D"), TR (U8 ("m\xc3\xaame \xc3\xa9" "cho")), TR (U8 ("\xc3\xa9largisseur")) };
             toggle ("dl_sync", "SYNC tempo"); toggle ("dl_link", "G = D");
-            knob ("dl_nl", "TEMPS G", 70); knob ("dl_nr", "TEMPS D", 70);
-            knob ("dl_tl", "TEMPS G", 70); knob ("dl_tr", "TEMPS D", 70);
-            knob ("dl_fb", "FEEDBACK", 56); knob ("dl_send", "SEND", 56); knob ("dl_mix", "MIX", 56); knob ("dl_width", "LARGEUR", 56);
+            knob ("dl_nl", TR ("TEMPS G"), 70); knob ("dl_nr", TR ("TEMPS D"), 70);
+            knob ("dl_tl", TR ("TEMPS G"), 70); knob ("dl_tr", TR ("TEMPS D"), 70);
+            knob ("dl_fb", "FEEDBACK", 56); knob ("dl_send", "SEND", 56); knob ("dl_mix", "MIX", 56); knob ("dl_width", TR ("LARGEUR"), 56);
             knob ("dl_low", "LOW CUT", 56); knob ("dl_high", "HIGH CUT", 56); knob ("dl_haas", "HAAS", 56);
-            help = U8 ("SYNC : temps en valeurs de note, cal\xc3\xa9" "es sur le tempo. G = D : les deux c\xc3\xb4t\xc3\xa9s bougent ensemble. LOW / HIGH CUT : les r\xc3\xa9p\xc3\xa9titions s'assombrissent ou s'all\xc3\xa8gent.");
+            help = TR (U8 ("SYNC : temps en valeurs de note, cal\xc3\xa9" "es sur le tempo. G = D : les deux c\xc3\xb4t\xc3\xa9s bougent ensemble. LOW / HIGH CUT : les r\xc3\xa9p\xc3\xa9titions s'assombrissent ou s'all\xc3\xa8gent."));
         }
         else if (type() == Fx::COMP)
         {
@@ -1487,10 +1487,10 @@ private:
         {
             graph = new DistGraph (proc);
             auto* s = seg ("ds_type");
-            s->subs = { "chaude", "nasale", "musicale", "nette", U8 ("une moiti\xc3\xa9"), U8 ("repli\xc3\xa9") };
+            s->subs = { "chaude", "nasale", "musicale", "nette", TR (U8 ("une moiti\xc3\xa9")), TR (U8 ("repli\xc3\xa9")) };
             seg ("ds_os");
-            knob ("ds_drive", "DRIVE", 70); knob ("ds_tone", "TON", 70); knob ("ds_level", "NIVEAU", 70); knob ("ds_mix", "MIX", 70);
-            help = U8 ("\xc3\x97" "2 / \xc3\x97" "4 : la courbe travaille plus vite que l'audio, les aigus ne se replient pas. \xc3\x97" "1 : le son brut, comme l'original.");
+            knob ("ds_drive", "DRIVE", 70); knob ("ds_tone", TR ("TON"), 70); knob ("ds_level", TR ("NIVEAU"), 70); knob ("ds_mix", "MIX", 70);
+            help = TR (U8 ("\xc3\x97" "2 / \xc3\x97" "4 : la courbe travaille plus vite que l'audio, les aigus ne se replient pas. \xc3\x97" "1 : le son brut, comme l'original."));
         }
         else if (type() >= Fx::kFirstMore)
         {
@@ -1498,22 +1498,22 @@ private:
             const juce::String pre = juce::String (d.prefix) + "_";
             graph = new MoreGraph (proc, fxId);
             seg ((pre + "mode").toRawUTF8());
-            if (type() == Fx::GEQ) knob ("gq_out", "SORTIE", 64);
+            if (type() == Fx::GEQ) knob ("gq_out", TR ("SORTIE"), 64);
             else
                 for (int i = 0; i < d.nKnobs; ++i)
-                    knob ((pre + d.knobs[i].key).toRawUTF8(), juce::String::fromUTF8 (d.knobs[i].label), 64);
+                    knob ((pre + d.knobs[i].key).toRawUTF8(), TR (juce::String::fromUTF8 (d.knobs[i].label)), 64);
         }
         else
         {
             graph = new RevGraph (proc);
             tailView = new FxGl::TailView (proc, fxId);
             auto* s = seg ("rv_model");
-            s->subs = { U8 ("petite pi\xc3\xa8" "ce"), "grande salle", "plaque", U8 ("chambre d'\xc3\xa9" "cho"), U8 ("r\xc3\xa9" "flexions seules"), "murs durs", U8 ("sc\xc3\xa8ne") };
+            s->subs = { TR (U8 ("petite pi\xc3\xa8" "ce")), TR ("grande salle"), "plaque", TR (U8 ("chambre d'\xc3\xa9" "cho")), TR (U8 ("r\xc3\xa9" "flexions seules")), TR ("murs durs"), TR (U8 ("sc\xc3\xa8ne")) };
             s->onPicked = [this] (int m) { applyReverbModel (m); };
-            knob ("rv_send", "SEND", 70); knob ("rv_mix", "MIX", 70); knob ("rv_size", "TAILLE", 70);
-            knob ("rv_decay", "DECAY", 56); knob ("rv_pre", "PRE-DELAY", 56); knob ("rv_damp", "AMORTI", 56);
-            knob ("rv_width", "LARGEUR", 56); knob ("rv_low", "LOW CUT", 56); knob ("rv_high", "HIGH CUT", 56);
-            help = U8 ("SEND : quantit\xc3\xa9 de son envoy\xc3\xa9" "e dans la reverb. MIX : dosage reverb / son direct. TAILLE : dimensions de la pi\xc3\xa8" "ce. Choisir un mod\xc3\xa8le pose ses r\xc3\xa9glages de d\xc3\xa9part.");
+            knob ("rv_send", "SEND", 70); knob ("rv_mix", "MIX", 70); knob ("rv_size", TR ("TAILLE"), 70);
+            knob ("rv_decay", "DECAY", 56); knob ("rv_pre", "PRE-DELAY", 56); knob ("rv_damp", TR ("AMORTI"), 56);
+            knob ("rv_width", TR ("LARGEUR"), 56); knob ("rv_low", "LOW CUT", 56); knob ("rv_high", "HIGH CUT", 56);
+            help = TR (U8 ("SEND : quantit\xc3\xa9 de son envoy\xc3\xa9" "e dans la reverb. MIX : dosage reverb / son direct. TAILLE : dimensions de la pi\xc3\xa8" "ce. Choisir un mod\xc3\xa8le pose ses r\xc3\xa9glages de d\xc3\xa9part."));
         }
         for (auto* s : segs) s->subs.clear();   // 1.1.68 : un seul mot par bouton
         parts.add (graph);
@@ -1549,7 +1549,7 @@ private:
                 "Douce \xe2\x80\x94 arrondi progressif des cr\xc3\xaa" "tes, sym\xc3\xa9trique. La plus musicale.",
                 "Dure \xe2\x80\x94 \xc3\xa9" "cr\xc3\xaa" "tage net \xc3\xa0 0,6 : son agressif, beaucoup d'harmoniques.",
                 "Asym. \xe2\x80\x94 le haut sature, le bas reste presque propre : grain particulier, \xc3\xa0 doser avec le MIX." };
-            return juce::String::fromUTF8 (t[juce::jlimit (0, 4, (int) pv (proc, "ds_type"))]);
+            return TR (juce::String::fromUTF8 (t[juce::jlimit (0, 4, (int) pv (proc, "ds_type"))]));
         }
         if (type() == 3)
         {
@@ -1561,7 +1561,7 @@ private:
                 "Early Ref. \xe2\x80\x94 seulement les premi\xc3\xa8res r\xc3\xa9" "flexions : de la profondeur sans brouiller.",
                 "Reflective \xe2\x80\x94 murs durs : r\xc3\xa9" "flexions fortes en rafale, aigus qui durent. Son brillant, m\xc3\xa9tallique.",
                 "Stage \xe2\x80\x94 grande sc\xc3\xa8ne : un premier \xc3\xa9" "cho franc qui revient du fond, puis une queue moyenne." };
-            return juce::String::fromUTF8 (t[juce::jlimit (0, 6, (int) pv (proc, "rv_model"))]);
+            return TR (juce::String::fromUTF8 (t[juce::jlimit (0, 6, (int) pv (proc, "rv_model"))]));
         }
         static const char* t[] {
             "St\xc3\xa9r\xc3\xa9o \xe2\x80\x94 deux delays ind\xc3\xa9pendants. Deux temps diff\xc3\xa9rents (1/8. et 1/4) : les r\xc3\xa9p\xc3\xa9titions se croisent.",
@@ -1569,7 +1569,7 @@ private:
             "Cross \xe2\x80\x94 la sortie gauche repart \xc3\xa0 droite et inversement : les r\xc3\xa9p\xc3\xa9titions alternent avec deux temps.",
             "Mono \xe2\x80\x94 un seul \xc3\xa9" "cho, au centre. Le plus propre pour une basse ou un lead qui reste au milieu.",
             "Haas \xe2\x80\x94 pas d'\xc3\xa9" "cho : la droite est retard\xc3\xa9" "e de quelques ms et le son para\xc3\xaet large. V\xc3\xa9rifie en mono." };
-        return juce::String::fromUTF8 (t[juce::jlimit (0, 4, (int) pv (proc, "dl_mode"))]);
+        return TR (juce::String::fromUTF8 (t[juce::jlimit (0, 4, (int) pv (proc, "dl_mode"))]));
     }
 
     // delay : notes ou ms selon SYNC, TEMPS D grise si inutile, HAAS seulement en mode Haas

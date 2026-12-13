@@ -35,7 +35,7 @@ public:
         {
             g.setColour (juce::Colour (0xff7b88a8));
             g.setFont (Soft::font (15.0f, true));
-            g.drawFittedText (U8 ("Joue une note pour voir les voix de l'unisson"), inner.toNearestInt(), juce::Justification::centred, 2);
+            g.drawFittedText (TR (U8 ("Joue une note pour voir les voix de l'unisson")), inner.toNearestInt(), juce::Justification::centred, 2);
             return;
         }
 
@@ -86,7 +86,7 @@ public:
         }
         g.setColour (juce::Colour (0xff7b88a8));
         g.setFont (Soft::font (12.0f, true));
-        g.drawText (U8 ("\xc3\x97 ") + juce::String (n) + (n > 1 ? juce::String (" voix") : U8 (" voix (unisson coup\xc3\xa9)")) + U8 (" \xc2\xb7 OSC ") + juce::String (e.uniOsc.load() + 1),
+        g.drawText (U8 ("\xc3\x97 ") + juce::String (n) + (n > 1 ? juce::String (TR (" voix")) : TR (U8 (" voix (unisson coup\xc3\xa9)"))) + U8 (" \xc2\xb7 OSC ") + juce::String (e.uniOsc.load() + 1),
                     area.reduced (14.0f, 6.0f).removeFromBottom (16.0f), juce::Justification::centredRight);
     }
 

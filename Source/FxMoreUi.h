@@ -88,7 +88,7 @@ private:
             g.setColour (Soft::bg);
             g.fillRect (x - 11.0f, y - 1.0f, 22.0f, 2.0f);
             gridText (g, juce::String (v, 1).replaceCharacter ('.', ','), { x - w * 0.5f, values.getY(), w, 16.0f }, juce::Justification::centred);
-            gridText (g, d.knobs[b].label, { x - w * 0.5f, names.getY() + 4.0f, w, 16.0f }, juce::Justification::centred);
+            gridText (g, TR (juce::String::fromUTF8 (d.knobs[b].label)), { x - w * 0.5f, names.getY() + 4.0f, w, 16.0f }, juce::Justification::centred);
             if (b == 0) curve.startNewSubPath (x, y); else curve.lineTo (x, y);
         }
         g.setColour (col.withAlpha (0.45f));
@@ -266,7 +266,7 @@ private:
             g.setColour (c == 0 ? col : col.withAlpha (0.5f));
             g.strokePath (p, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved));
         }
-        gridText (g, U8 ("les deux c\xc3\xb4t\xc3\xa9s bougent en sens contraire"), r.removeFromTop (14.0f), juce::Justification::centredLeft);
+        gridText (g, TR (U8 ("les deux c\xc3\xb4t\xc3\xa9s bougent en sens contraire")), r.removeFromTop (14.0f), juce::Justification::centredLeft);
     }
 
     // qui est dans la voie A, qui dans la voie B
@@ -300,17 +300,17 @@ private:
             g.setColour (Soft::ink); g.setFont (Soft::font (11.5f, true));
             g.drawFittedText (t, c.toNearestInt().reduced (3, 0), juce::Justification::centred, 1, 0.65f);
         };
-        chip ({ x0, yM - 13.0f, 56.0f, 26.0f }, U8 ("ENTR\xc3\x89" "E"), true);
+        chip ({ x0, yM - 13.0f, 56.0f, 26.0f }, TR (U8 ("ENTR\xc3\x89" "E")), true);
         for (int v = 0; v < 2; ++v)
         {
             const float y = v == 0 ? yA : yB;
-            chip ({ x1 + 24.0f, y - 12.0f, 66.0f, 24.0f }, ms ? (v == 0 ? "CENTRE" : U8 ("C\xc3\x94T\xc3\x89S")) : (v == 0 ? juce::String ("VOIE A") : juce::String ("VOIE B")), true);
+            chip ({ x1 + 24.0f, y - 12.0f, 66.0f, 24.0f }, ms ? (v == 0 ? "CENTRE" : TR (U8 ("C\xc3\x94T\xc3\x89S"))) : (v == 0 ? juce::String (TR ("VOIE A")) : juce::String (TR ("VOIE B"))), true);
             const float room = x2 - (x1 + 104.0f), w = juce::jmin (84.0f, room / (float) juce::jmax (1, lane[v].size()) - 6.0f);
             for (int i = 0; i < lane[v].size(); ++i)
                 chip ({ x1 + 104.0f + (float) i * (w + 6.0f), y - 12.0f, w, 24.0f }, lane[v][i], false);
-            if (lane[v].isEmpty()) chip ({ x1 + 104.0f, y - 12.0f, 90.0f, 24.0f }, "son direct", false);
+            if (lane[v].isEmpty()) chip ({ x1 + 104.0f, y - 12.0f, 90.0f, 24.0f }, TR ("son direct"), false);
         }
-        chip ({ x3, yM - 13.0f, 80.0f, 26.0f }, after.isEmpty() ? juce::String ("SORTIE") : "puis " + after[0], true);
-        gridText (g, U8 ("Apr\xc3\xa8s le Splitter : la voie A, puis la voie B."), hint, juce::Justification::centred);
+        chip ({ x3, yM - 13.0f, 80.0f, 26.0f }, after.isEmpty() ? juce::String (TR ("SORTIE")) : TR ("puis ") + after[0], true);
+        gridText (g, TR (U8 ("Apr\xc3\xa8s le Splitter : la voie A, puis la voie B.")), hint, juce::Justification::centred);
     }
 };

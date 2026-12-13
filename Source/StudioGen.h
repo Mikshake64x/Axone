@@ -3,6 +3,7 @@
 #include <vector>
 #include <map>
 #include <cmath>
+#include "Lang.h"
 
 // Studio de tables (1.1.60) : moteur de generation. Une table = des segments cote a cote ;
 // chaque segment empile jusqu'a 4 calques de formes "multiples" (COMPTE copies par cycle,
@@ -82,7 +83,7 @@ namespace Studio
         // 1.1.70 : HYPERCOMB (sur toute la table) : dosage, ecart entre les dents (en harmoniques),
         // nombre de peignes empiles, balayage des dents d'une image a l'autre
         float comb = 0, combTeeth = 6, combStack = 2, combMove = 0.5f;
-        juce::String name { "Ma table 01" };
+        juce::String name { TR ("Ma table 01") };
 
         static Layer layer (const char* id, float c0, float c1, float w0, float w1, float x0, float x1, float gain, int mode)
         {
@@ -93,9 +94,9 @@ namespace Studio
         static Model makeDefault()
         {
             Model m;
-            Segment a; a.name = "Corps"; a.share = 0.55f;
+            Segment a; a.name = TR ("Corps"); a.share = 0.55f;
             a.layers = { layer ("saw", 1, 4, 1, 1, 0, 0, 1, M_ADD), layer ("sqr", 1, 2, 1, 0.55f, 0, 0, 0.6f, M_ADD) };
-            Segment b; b.name = "Morsure"; b.share = 0.45f; b.motion = 0.5f;
+            Segment b; b.name = TR ("Morsure"); b.share = 0.45f; b.motion = 0.5f;
             b.layers = { layer ("fold", 1, 3, 1, 1, 1, 6, 1, M_ADD), layer ("pul", 2, 8, 1, 0.6f, 0.5f, 0.15f, 0.8f, M_MUL) };
             m.segs = { a, b };
             return m;

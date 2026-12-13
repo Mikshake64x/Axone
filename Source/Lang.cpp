@@ -24,7 +24,7 @@ namespace
                     continue;
                 std::array<juce::String, Count> row;
                 for (int i = 0; i < Count; ++i)
-                    row[(size_t) i] = cells[i + 1].replace ("\\n", "\n").trimEnd();
+                    row[(size_t) i] = cells[i + 1].replace ("\\n", "\n").trimCharactersAtEnd ("\r");
                 entries[cells[0].replace ("\\n", "\n")] = row;
             }
         }

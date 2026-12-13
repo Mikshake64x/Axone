@@ -135,7 +135,7 @@ namespace LinkUi
             static const char* names[Params::kTableParams] { "POSITION", "BEND", "PHASE", "OCTAVE", "DEMI-TON", "FIN", "PAN", "NIVEAU" };
             for (int i = 0; i < Params::kTableParams; ++i)
             {
-                auto* b = items.add (new Choice (names[i], {}, -1));
+                auto* b = items.add (new Choice (TR (names[i]), {}, -1));
                 // choisir un reglage allume aussi le LINK (on vient de dire quoi lier)
                 b->onClick = [this, i] { set (true, mask() ^ (1 << i)); };
                 addAndMakeVisible (b);
@@ -163,10 +163,10 @@ namespace LinkUi
             const int tw = juce::roundToInt (juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), title)) + 8;
             g.setColour (Soft::muted);
             g.setFont (Soft::font (14.0f));
-            g.drawFittedText ("OSC " + juce::String (osc + 1) + U8 (" \xc2\xb7 Table 1 \xe2\x86\x94 Table 2"), head.withTrimmedLeft (tw), juce::Justification::centredLeft, 1, 0.7f);
+            g.drawFittedText ("OSC " + juce::String (osc + 1) + TR (U8 (" \xc2\xb7 Table 1 \xe2\x86\x94 Table 2")), head.withTrimmedLeft (tw), juce::Justification::centredLeft, 1, 0.7f);
             g.setFont (Soft::font (12.0f, true));
             g.drawText ("TABLES", 16, 48, 200, 16, juce::Justification::centredLeft);
-            g.drawText (U8 ("R\xc3\x89GLAGES LI\xc3\x89S"), 16, 150, 200, 16, juce::Justification::centredLeft);
+            g.drawText (TR (U8 ("R\xc3\x89GLAGES LI\xc3\x89S")), 16, 150, 200, 16, juce::Justification::centredLeft);
             Soft::inset (g, juce::Rectangle<float> (16.0f, 66.0f, (float) getWidth() - 32.0f, 72.0f), 14.0f, 3);
             Soft::inset (g, juce::Rectangle<float> (16.0f, 168.0f, (float) getWidth() - 32.0f, 104.0f), 14.0f, 3);
         }
@@ -211,9 +211,9 @@ namespace LinkUi
         std::function<void()> onChanged;
         bool shownOn = false;
         int shownMask = -1;
-        Choice linked { U8 ("Li\xc3\xa9" "es"), U8 ("les coch\xc3\xa9s bougent ensemble"), 1 };
-        Choice indep { U8 ("Ind\xc3\xa9pendantes"), U8 ("chaque table a les siens"), 0 };
+        Choice linked { TR (U8 ("Li\xc3\xa9" "es")), TR (U8 ("les coch\xc3\xa9s bougent ensemble")), 1 };
+        Choice indep { TR (U8 ("Ind\xc3\xa9pendantes")), TR (U8 ("chaque table a les siens")), 0 };
         juce::OwnedArray<Choice> items;
-        juce::TextButton all { "Tout lier" }, none { "Aucun" };
+        juce::TextButton all { TR ("Tout lier") }, none { TR ("Aucun") };
     };
 }

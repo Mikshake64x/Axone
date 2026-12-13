@@ -94,7 +94,9 @@ public:
     int panelWidth() const { return UiSize::kW; }
     std::function<void()> onWidthChanged;
     std::function<void (float)> onScaleRequest;   // Options > Taille (<= 0 : auto)
-    std::function<void()> onWoodChanged;  // cadre bois change (l'editeur se redispose)
+    std::function<void()> onWoodChanged;
+    std::function<void()> onLanguageChanged;
+    void showLanguageOptions();   // apres un changement de langue : revient sur la page Language  // cadre bois change (l'editeur se redispose)
 
     void paint (juce::Graphics&) override;
     void paintOverChildren (juce::Graphics&) override;
@@ -263,7 +265,7 @@ private:
     KebabButton optionsBtn;   // trois points (Merlin Alpha)
     MoonToggle themeBtn;      // clair / sombre (Merlin Alpha)
     std::unique_ptr<TempoLed> tempo;
-    juce::TextButton prevBtn { "<" }, nextBtn { ">" }, catBtn, nameBtn, saveBtn { "Enregistrer" };
+    juce::TextButton prevBtn { "<" }, nextBtn { ">" }, catBtn, nameBtn, saveBtn { TR ("Enregistrer") };
     std::unique_ptr<PresetInfoButton> infoBtn;   // 1.1.48 : "i" a cote du nom : note, auteur, site
     void showPresetInfo();
     // tests (AXONE_CLICKS) : clics envoyes par le meme chemin qu'une vraie souris (fenetre native -> JUCE)
@@ -355,10 +357,10 @@ private:
 
     std::unique_ptr<UniView> uni;
     std::vector<ModKnob*> uKnobs;
-    juce::TextButton uniOn { "ON" }, uniO1 { "OSC 1" }, uniO2 { "OSC 2" }, monoBtn { "Graves mono" }, uniRetrig { "Retrig" };
+    juce::TextButton uniOn { "ON" }, uniO1 { "OSC 1" }, uniO2 { "OSC 2" }, monoBtn { TR ("Graves mono") }, uniRetrig { "Retrig" };
 
     std::unique_ptr<GpuOscilloscopeDisplay> scope;
-    juce::TextButton scopeMono { "MONO" }, scopeStereo, scopeUni { "UNISSON" };
+    juce::TextButton scopeMono { "MONO" }, scopeStereo, scopeUni { TR ("UNISSON") };
     std::unique_ptr<UniScope> uniScope;
     std::unique_ptr<juce::Component> merlinView;   // module de Merlin Alpha a la place de l'oscilloscope
     int merlinShown = -1;
@@ -437,7 +439,9 @@ private:
     // detruite apres lui, ses ecrans s'en detachent d'abord)
     std::unique_ptr<GlCompositor> glComp;
     GlCompositor* glCompositor() override { return glComp.get(); }
-    AxonePanel panel;
+    std::unique_ptr<AxonePanel> panel;
+    void buildPanel();
+    void rebuildForLanguage();
     void applySize (float scale);
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AxoneEditor)
 };

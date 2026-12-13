@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "SoftLook.h"
+#include "Lang.h"
 
 // Page About (clic sur le logo), meme presentation que celle de 7pack et de Merlin Alpha : en-tete, le duo,
 // trois colonnes, signatures. Tout est dessine UNE fois dans une image a la taille reelle de l'ecran ; paint()
@@ -134,13 +135,13 @@ private:
             layout.draw (g, area.withTrimmedLeft (indent).withHeight (h));
             area.removeFromTop (h + after);
         }
-        void head (const char* s)
+        void head (const juce::String& s)
         {
             if (area.getY() > 330.0f) area.removeFromTop (6.0f);
             text (s, Soft::font (14.0f, true), Soft::accent, 0.0f, 6.0f);
         }
-        void para (const char* s) { text (s, Soft::font (12.5f), Soft::muted, 0.0f, 7.0f); }
-        void bullet (const char* s)
+        void para (const juce::String& s) { text (s, Soft::font (12.5f), Soft::muted, 0.0f, 7.0f); }
+        void bullet (const juce::String& s)
         {
             g.setColour (Soft::accent);
             g.fillEllipse (area.getX(), area.getY() + 6.0f, 4.5f, 4.5f);
@@ -168,9 +169,9 @@ private:
                 header.removeFromLeft (m.getWidth() + 10.0f);
             }
             juce::AttributedString a;
-            a.append ("ABOUT  ", Soft::font (22.0f, true).withExtraKerningFactor (0.11f), Soft::ink);
+            a.append (TR ("ABOUT  "), Soft::font (22.0f, true).withExtraKerningFactor (0.11f), Soft::ink);
             a.append ("AXONE", Soft::font (25.0f, true).withExtraKerningFactor (0.22f), Soft::accent);
-            a.append ("    Make noise. Make it smart.", Soft::font (14.0f).italicised().withExtraKerningFactor (0.08f), Soft::ink);
+            a.append (TR ("    Make noise. Make it smart."), Soft::font (14.0f).italicised().withExtraKerningFactor (0.08f), Soft::ink);
             a.setJustification (juce::Justification::centredLeft);
             a.setWordWrap (juce::AttributedString::none);
             a.draw (g, header.withHeight (34.0f));
@@ -185,19 +186,19 @@ private:
         // ---- le duo
         auto team = r.removeFromTop (232.0f);
         portrait (g, team.removeFromLeft (186.0f), image (BinaryData::about_mikshake_about_crop_jpg, BinaryData::about_mikshake_about_crop_jpgSize),
-                  "MIKSHAKE", "DEVELOPMENT");
+                  "MIKSHAKE", TR ("DEVELOPMENT"));
         team.removeFromLeft (16.0f);
         portrait (g, team.removeFromLeft (186.0f), image (BinaryData::about_sunny_crop_jpg, BinaryData::about_sunny_crop_jpgSize),
-                  "SUNNY", "DESIGN");
+                  "SUNNY", TR ("DESIGN"));
         team.removeFromLeft (30.0f);
         {
             const auto card = team.withSizeKeepingCentre (team.getWidth(), 126.0f).withWidth (640.0f);
             Soft::raised (g, card, 14.0f, 9);
             Column c { g, card.reduced (22.0f, 18.0f) };
-            c.text ("One synthesizer. A few obsessions. Far too many ideas.", Soft::font (15.5f, true), Soft::accent, 0.0f, 8.0f);
-            c.text ("AXONE is made by two people: Mikshake writes the code, Sunny designs everything you see.",
+            c.text (TR ("One synthesizer. A few obsessions. Far too many ideas."), Soft::font (15.5f, true), Soft::accent, 0.0f, 8.0f);
+            c.text (TR ("AXONE is made by two people: Mikshake writes the code, Sunny designs everything you see."),
                     Soft::font (13.0f), Soft::muted, 0.0f, 12.0f);
-            c.text ("At first, we just wanted to import a few wavetables. And here we are.",
+            c.text (TR ("At first, we just wanted to import a few wavetables. And here we are."),
                     juce::Font (juce::FontOptions ("Georgia", 17.0f, juce::Font::italic)), Soft::ink, 0.0f, 0.0f);
         }
         r.removeFromTop (16.0f);
@@ -235,7 +236,7 @@ private:
             }
             g.setColour (Soft::muted);
             g.setFont (Soft::font (10.0f));
-            g.drawText (juce::String (juce::CharPointer_UTF8 ("\xc2\xa9 2026 Side Key System. All rights reserved.   \xe2\x80\xa2   Made in France")),
+            g.drawText (juce::String (juce::CharPointer_UTF8 ("\xc2\xa9 2026 Side Key System. ")) + TR ("All rights reserved.") + juce::String (juce::CharPointer_UTF8 ("   \xe2\x80\xa2   ")) + TR ("Made in France"),
                         juce::Rectangle<float> (footer.getX(), footer.getY() + 28.0f, footer.getWidth(), 14.0f), juce::Justification::centredLeft, false);
         }
 
@@ -246,37 +247,37 @@ private:
         Column b { g, r.withWidth (colW).translated (colW + 26.0f, 0.0f) };
         Column c { g, r.withWidth (colW).translated (2.0f * (colW + 26.0f), 0.0f) };
 
-        a.head ("It Started With One Wavetable");
-        a.para ("The plan was simple: a wavetable synth where you could import your own tables. Simple, efficient, no complications. "
-                "Well, that was the plan.");
-        a.para ("Then we added morphing between two tables, classic analog waveforms and a built in wavetable generator. "
-                "The brief got slightly exceeded. It happens.");
-        a.head ("Unison, With a Bit of Sense");
-        a.para ("You build a huge, wide unison sound and the low end decides to run its own phase experiment. So we designed a two band "
-                "unison with an adjustable crossover: the bottom stays solid, the top takes the voices, detune and width.");
-        a.para ("A huge sound is nice. A huge sound that also works in mono is better.");
+        a.head (TR ("It Started With One Wavetable"));
+        a.para (TR ("The plan was simple: a wavetable synth where you could import your own tables. Simple, efficient, no complications. "
+                "Well, that was the plan."));
+        a.para (TR ("Then we added morphing between two tables, classic analog waveforms and a built in wavetable generator. "
+                "The brief got slightly exceeded. It happens."));
+        a.head (TR ("Unison, With a Bit of Sense"));
+        a.para (TR ("You build a huge, wide unison sound and the low end decides to run its own phase experiment. So we designed a two band "
+                "unison with an adjustable crossover: the bottom stays solid, the top takes the voices, detune and width."));
+        a.para (TR ("A huge sound is nice. A huge sound that also works in mono is better."));
 
-        b.head ("A Scope Inside a Synth? Of Course.");
-        b.para ("One plugin to synthesize, another to look, a third to check: at that point you might as well open an engineering office. "
+        b.head (TR ("A Scope Inside a Synth? Of Course."));
+        b.para (TR ("One plugin to synthesize, another to look, a third to check: at that point you might as well open an engineering office. "
                 "AXONE carries its own measurement tools, born from Merlin Alpha: oscilloscope, spectrogram, vectorscope, spectrum "
-                "analyzer, multiband correlation and phase view.");
-        b.head ("4,000 Presets? No Thanks.");
-        b.para ("Our presets are made by a small team. We prefer a short selection of sounds with a personality and a reason to exist, "
-                "rather than 4,000 presets of which 3,700 are supersaws on steroids.");
-        b.head ("What Comes Next");
-        b.para ("AXONE keeps evolving, Patch mode included. The idea was never to build the synth with the most buttons, "
-                "but the instrument we had wanted for a long time.");
+                "analyzer, multiband correlation and phase view."));
+        b.head (TR ("4,000 Presets? No Thanks."));
+        b.para (TR ("Our presets are made by a small team. We prefer a short selection of sounds with a personality and a reason to exist, "
+                "rather than 4,000 presets of which 3,700 are supersaws on steroids."));
+        b.head (TR ("What Comes Next"));
+        b.para (TR ("AXONE keeps evolving, Patch mode included. The idea was never to build the synth with the most buttons, "
+                "but the instrument we had wanted for a long time."));
 
-        c.head ("Features");
+        c.head (TR ("Features"));
         for (auto* f : { "2 oscillators, 2 wavetables each, with morphing", "Link / Unlink of the two tables", "Classic analog waveforms",
                          "Built in wavetable generator", "Two band unison with adjustable crossover", "4 envelopes, 4 LFOs, 10 macros",
                          "Flexible modulation and Patch mode", "2 filters, several models inspired by classic synths",
                          "Soft clipper and output level control", "Preset browser with your own sections" })
-            c.bullet (f);
+            c.bullet (TR (f));
         c.area.removeFromTop (6.0f);
-        c.head ("The Side Key System Philosophy");
-        c.para ("Calibration is not a final adjustment. It is part of the engineering process itself. "
-                "Our tools are built to behave like precision instruments.");
+        c.head (TR ("The Side Key System Philosophy"));
+        c.para (TR ("Calibration is not a final adjustment. It is part of the engineering process itself. "
+                "Our tools are built to behave like precision instruments."));
     }
 };
 

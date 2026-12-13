@@ -1,4 +1,5 @@
 #include "Params.h"
+#include "Lang.h"
 #include "FxDsp.h"
 
 namespace
@@ -544,19 +545,19 @@ namespace Params
                                                                  { "bend2", "Bend T2" }, { "phase2", "Phase T2" }, { "level2", "Niveau T2" }, { "oct2", "Octave T2" },
                                                                  { "semi2", "Demi-ton T2" }, { "fine2", "Fin T2" }, { "pan2", "Pan T2" }, { "link", "Link" }, { "lkmask", "Link" },
                                                                  { "f1", "\xe2\x86\x92 F1" }, { "f2", "\xe2\x86\x92 F2" } };
-            if (auto* n = look (o, id.substring (3))) return "OSC " + id.substring (1, 2) + " " + U8 (n);
+            if (auto* n = look (o, id.substring (3))) return "OSC " + id.substring (1, 2) + " " + TR (U8 (n));
             return id;
         }
         if (digit1 && id[0] == 'e')
         {
             static const std::map<juce::String, const char*> e { { "a", "Attaque" }, { "d", "D\xc3\xa9" "clin" }, { "s", "Maintien" }, { "r", "Rel\xc3\xa2" "che" } };
-            if (auto* n = look (e, id.substring (3))) return "ENV " + id.substring (1, 2) + " " + U8 (n);
+            if (auto* n = look (e, id.substring (3))) return "ENV " + id.substring (1, 2) + " " + TR (U8 (n));
             return id;
         }
         if (digit1 && id[0] == 'l')
         {
             static const std::map<juce::String, const char*> f { { "rate", "Vitesse" }, { "depth", "Amplitude" }, { "phase", "Phase" }, { "smooth", "Lissage" }, { "div", "Division" }, { "drift", "D\xc3\xa9rive" } };
-            if (auto* n = look (f, id.substring (3))) return "LFO " + id.substring (1, 2) + " " + U8 (n);
+            if (auto* n = look (f, id.substring (3))) return "LFO " + id.substring (1, 2) + " " + TR (U8 (n));
             return id;
         }
         static const std::map<juce::String, const char*> names {
@@ -570,7 +571,7 @@ namespace Params
             { "f_vowel", "Filtre Voyelle" }, { "master", "Master" }, { "pitch", "Pitch" }
         };
         auto it = names.find (id);
-        if (it != names.end()) return U8 (it->second);
+        if (it != names.end()) return TR (U8 (it->second));
         // 1.1.58 : reglages du multi-effet (cibles de modulation)
         static const std::map<juce::String, std::pair<const char*, std::map<juce::String, const char*>>> fx {
             { "eq", { "EQ", { { "f1", "Grave Fr\xc3\xa9q." }, { "g1", "Grave Gain" }, { "q1", "Grave Q" }, { "f2", "M\xc3\xa9" "dium Fr\xc3\xa9q." }, { "g2", "M\xc3\xa9" "dium Gain" },
@@ -592,7 +593,7 @@ namespace Params
         if (f != fx.end())
         {
             auto k = f->second.second.find (key);
-            if (k != f->second.second.end()) return juce::String (f->second.first) + copy + " " + U8 (k->second);
+            if (k != f->second.second.end()) return juce::String (f->second.first) + copy + " " + TR (U8 (k->second));
         }
         return id;
     }

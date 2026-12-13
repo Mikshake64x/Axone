@@ -19,7 +19,7 @@ juce::StringArray AxoneProcessor::presetSections()
     for (auto& d : presetRoot().findChildFiles (juce::File::findDirectories, false))
     {
         const auto n = d.getFileName();
-        if (n != "Usine" && ! s.contains (n)) user.add (n);
+        if (n != TR ("Usine") && ! s.contains (n)) user.add (n);
     }
     user.sortNatural();
     s.addArray (user);
@@ -29,7 +29,7 @@ juce::StringArray AxoneProcessor::presetSections()
 bool AxoneProcessor::createSection (const juce::String& name)
 {
     const auto clean = juce::File::createLegalFileName (name.trim());
-    if (clean.isEmpty() || clean == "Usine" || clean == kNoSection || presetSections().contains (clean)) return false;
+    if (clean.isEmpty() || clean == TR ("Usine") || clean == kNoSection || presetSections().contains (clean)) return false;
     presetsChanged();
     return presetRoot().getChildFile (clean).createDirectory().wasOk();
 }
@@ -61,7 +61,7 @@ bool AxoneProcessor::loadInitPreset()
             auto patch = juce::ValueTree::fromXml (*xml);
             if (! patch.hasType ("AxonePatch")) return false;
             applyPatch (patch);
-            presetFile = presetRoot().getChildFile ("Usine").getChildFile ("Init").getChildFile ("Init.axpreset");
+            presetFile = presetRoot().getChildFile (TR ("Usine")).getChildFile ("Init").getChildFile ("Init.axpreset");
             if (presetAuthor.isEmpty()) { presetAuthor = kFactoryAuthor; presetSite = kFactorySite; }
             return true;
         }
@@ -223,7 +223,7 @@ bool AxoneProcessor::loadPreset (const juce::File& f)
     if (! patch.hasType ("AxonePatch")) return false;
     applyPatch (patch);
     presetFile = f;
-    if (presetAuthor.isEmpty() && f.isAChildOf (presetRoot().getChildFile ("Usine")))   // l'usine : Side Key System
+    if (presetAuthor.isEmpty() && f.isAChildOf (presetRoot().getChildFile (TR ("Usine"))))   // l'usine : Side Key System
     {
         presetAuthor = kFactoryAuthor;
         if (presetSite.isEmpty()) presetSite = kFactorySite;
@@ -286,7 +286,7 @@ std::vector<AxoneProcessor::PresetInfo> AxoneProcessor::scanPresets() const
         p.file = f;
         p.name = f.getFileNameWithoutExtension();
         p.category = f.getParentDirectory() == root ? juce::String() : f.getParentDirectory().getFileName();   // a la racine : sans section
-        p.factory = f.isAChildOf (root.getChildFile ("Usine"));
+        p.factory = f.isAChildOf (root.getChildFile (TR ("Usine")));
         p.date = f.getLastModificationTime();
         readPresetMeta (p);
         out.push_back (p);
@@ -877,7 +877,7 @@ namespace
 void AxoneProcessor::ensureFactoryPresets()
 {
     presetsChanged();
-    const auto root = presetRoot().getChildFile ("Usine");
+    const auto root = presetRoot().getChildFile (TR ("Usine"));
     // sons refaits par l'utilisateur et le son Init (1.1.35), embarques : "<Section>__<Nom>.axpreset"
     for (int i = 0; i < BinaryData::namedResourceListSize; ++i)
     {
