@@ -207,6 +207,52 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
         if (sa.isNotEmpty())
             juce::Timer::callAfterDelay (1500, [sa]
             { AxoneProcessor::stressAudio (juce::File (sa), juce::SystemStats::getEnvironmentVariable ("AXONE_STRESSSEC", "300").getDoubleValue()); });
+        // AXONE_BLOCKTEST=fichier : un bloc (filtres, ENV, LFO, assignations) pris sur un son puis pose sur Init :
+        // seuls ces reglages doivent changer (rien des oscillateurs, de l'unisson, du volume)
+        const auto bt = juce::SystemStats::getEnvironmentVariable ("AXONE_BLOCKTEST", {});
+        if (bt.isNotEmpty())
+            juce::Timer::callAfterDelay (2000, [safe = juce::Component::SafePointer<AxonePanel> (this), bt]
+            {
+                if (safe == nullptr) return;
+                auto& p = safe->proc;
+                auto snap = [&p]
+                {
+                    std::map<juce::String, float> m;
+                    for (auto* q : p.getParameters())
+                        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (q)) m[rp->getParameterID()] = rp->getValue();
+                    return m;
+                };
+                auto mods = [&p]
+                {
+                    int n = 0;
+                    for (auto& s : p.engine.slots) if (s.src.load() >= 0 && s.target.load() >= 0) ++n;
+                    return n;
+                };
+                const auto parts = AxoneProcessor::kBlkFilters | AxoneProcessor::kBlkEnvs | AxoneProcessor::kBlkLfos | AxoneProcessor::kBlkMods;
+                p.loadPreset (AxoneProcessor::presetRoot().getChildFile ("Usine/Bass/Neuro Zorg.axpreset"));
+                const auto srcState = snap(); const int srcMods = mods();
+                p.saveBlock ("zz_blocktest", parts);
+                p.loadInitPreset();
+                const auto before = snap(); const int modsBefore = mods();
+                p.loadBlock (AxoneProcessor::blockRoot().getChildFile ("zz_blocktest.axblock"), parts, false);
+                const auto after = snap(); const int modsAfter = mods();
+                int changed = 0, outside = 0, wrongValue = 0;
+                juce::String log;
+                for (auto& [id, v] : after)
+                {
+                    const int part = AxoneProcessor::blockPartOfParam (id);
+                    if (std::abs (v - before.at (id)) > 1.0e-6f)
+                    {
+                        ++changed;
+                        if (! (part & parts)) { ++outside; log << "HORS BLOC change : " << id << "\n"; }
+                    }
+                    if ((part & parts) && std::abs (v - srcState.at (id)) > 1.0e-4f) { ++wrongValue; log << "valeur differente de la source : " << id << "\n"; }
+                }
+                AxoneProcessor::blockRoot().getChildFile ("zz_blocktest.axblock").deleteFile();
+                juce::File (bt).replaceWithText ("reglages changes " + juce::String (changed) + ", hors bloc " + juce::String (outside) + ", valeurs fausses "
+                                                 + juce::String (wrongValue) + "\nassignations : source " + juce::String (srcMods) + ", init " + juce::String (modsBefore)
+                                                 + ", apres le bloc " + juce::String (modsAfter) + "\n" + log);
+            });
         // AXONE_PRESETBENCH=fichier : charge tous les sons d'usine a la suite et note le temps de chacun
         const auto pb = juce::SystemStats::getEnvironmentVariable ("AXONE_PRESETBENCH", {});
         if (pb.isNotEmpty())
@@ -214,7 +260,7 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
             {
                 if (safe == nullptr) return;
                 juce::Array<juce::File> files;
-                AxoneProcessor::presetRoot().getChildFile (TR ("Usine")).findChildFiles (files, juce::File::findFiles, true, "*.axpreset");
+                AxoneProcessor::presetRoot().getChildFile ("Usine").findChildFiles (files, juce::File::findFiles, true, "*.axpreset");
                 double total = 0.0, worst = 0.0;
                 int changes = 0;
                 juce::String slow;   // 1.1.75 : les plus lents (passe 1 = premier chargement)

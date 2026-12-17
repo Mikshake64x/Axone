@@ -85,7 +85,7 @@ void ModChip::paint (juce::Graphics& g)
     g.setColour (juce::Colours::white.withAlpha (0.95f));
     g.fillRoundedRectangle (r.getX() + 5.0f, r.getBottom() - 3.5f, (r.getWidth() - 10.0f) * std::abs (a), 2.0f, 1.0f);
     g.setColour (Soft::dark ? juce::Colour (0xff15172e) : juce::Colours::white);
-    g.setFont (Soft::font (12.5f, true));
+    g.setFont (Soft::font (getWidth() < 26 ? 9.5f : 12.5f, true));   // 1.1.85 : pastille etroite (3 sur une ligne) : code plus petit
     g.drawText (Soft::sourceCode (src), getLocalBounds().withTrimmedBottom (3), juce::Justification::centred, false);
     juce::ignoreUnused (bip);
 }
@@ -476,17 +476,37 @@ void ModKnob::resized()
     if (n == 0) return;
     int cw = 30;
     int perRow = juce::jmax (1, (getWidth() - 4 + gap) / (cw + gap));
-    if (n > 2 * perRow)   // beaucoup d'assignations : pastilles plus etroites, toujours deux lignes
+    if (n <= 3)   // 1.1.85 : jusqu'a 3 pastilles, toutes sur une ligne (la 3e ne sort plus du cadre)
+    {
+        perRow = n;
+        cw = juce::jlimit (18, 30, (getWidth() - 4 - (n - 1) * gap) / n);
+    }
+    else if (n > 2 * perRow)   // beaucoup d'assignations : pastilles plus etroites, toujours deux lignes
     {
         perRow = (n + 1) / 2;
         cw = juce::jmax (18, (getWidth() - 4 - (perRow - 1) * gap) / perRow);
     }
+    chipRows = (n + perRow - 1) / perRow;
     for (int i = 0; i < n; ++i)
     {
         const int row = i / perRow, inRow = juce::jmin (perRow, n - row * perRow), col = i % perRow;
         const int rowW = inRow * cw + (inRow - 1) * gap;
         chips[i]->setBounds ((getWidth() - rowW) / 2 + col * (cw + gap), knob + kChipY + row * (kChipH + kChipGap), cw, kChipH);
     }
+}
+
+// 1.1.85 : zone vraiment utilisee par la molette (potard, nom, valeur, rangees de pastilles), bornee
+// par le parent : le cadre pointillé / surlignage ne deborde plus sur la fonction voisine.
+juce::Rectangle<int> ModKnob::frameBounds() const
+{
+    auto r = getLocalBounds();
+    if (fader) return r;
+    const int rows = chips.isEmpty() ? 0 : juce::jmax (1, chipRows);
+    const int h = knob + kChipY + (rows > 0 ? rows * kChipH + (rows - 1) * kChipGap + 3 : 3);
+    r = r.withHeight (juce::jmin (r.getHeight(), h));
+    if (auto* par = getParentComponent())
+        r = r.getIntersection (par->getLocalBounds().translated (-getX(), -getY()));
+    return r;
 }
 
 bool ModKnob::hitTest (int x, int y)
@@ -606,27 +626,29 @@ void ModKnob::paintOverChildren (juce::Graphics& g)
         return;
     }
     const auto c = slider.getBounds().toFloat().getCentre();
-    const float r0 = (float) knob * 0.5f + 1.5f;
+    // 1.1.85 : un seul arc, celui de la source touchee ou survolee, a un rayon qui tient dans le
+    // cadre du composant (avant : jusqu'a 3 anneaux empiles, coupes en haut et sur les cotes)
+    const float r0 = (float) knob * 0.5f + 0.5f;
     const float pos = (float) slider.valueToProportionOfLength (slider.getValue());
-    int k = 0;
-    for (auto* chip : chips)
+    if (shownSlot >= 0)
     {
-        const auto& s = proc.engine.slots[(size_t) chip->slot];
+        const auto& s = proc.engine.slots[(size_t) shownSlot];
         const int src = s.src.load();
-        if (src < 0) continue;
-        const float a = s.amt.load();
-        // bipolaire : l'arc part des deux cotes de la valeur du bouton
-        const float p0 = s.bip.load() ? juce::jlimit (0.0f, 1.0f, pos - std::abs (a)) : pos;
-        const float p1 = juce::jlimit (0.0f, 1.0f, s.bip.load() ? pos + std::abs (a) : pos + a);
-        const float a0 = Soft::kStart + p0 * (Soft::kEnd - Soft::kStart);
-        const float a1 = Soft::kStart + p1 * (Soft::kEnd - Soft::kStart);
-        if (std::abs (a1 - a0) > 0.01f)
+        if (src >= 0 && s.target.load() == target)
         {
-            g.setColour (Soft::source (src));
-            g.strokePath (Soft::arcPath (c, r0 + 3.5f * (float) k, a0, a1),
-                          juce::PathStrokeType (2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            const float a = s.amt.load();
+            // bipolaire : l'arc part des deux cotes de la valeur du bouton
+            const float p0 = s.bip.load() ? juce::jlimit (0.0f, 1.0f, pos - std::abs (a)) : pos;
+            const float p1 = juce::jlimit (0.0f, 1.0f, s.bip.load() ? pos + std::abs (a) : pos + a);
+            const float a0 = Soft::kStart + p0 * (Soft::kEnd - Soft::kStart);
+            const float a1 = Soft::kStart + p1 * (Soft::kEnd - Soft::kStart);
+            if (std::abs (a1 - a0) > 0.01f)
+            {
+                g.setColour (Soft::source (src));
+                g.strokePath (Soft::arcPath (c, r0, a0, a1),
+                              juce::PathStrokeType (2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            }
         }
-        ++k;
     }
 
     {   // pastille d'une macro survolee : les molettes qu'elle pilote sont surlignees (1.1.36)
@@ -637,16 +659,16 @@ void ModKnob::paintOverChildren (juce::Graphics& g)
         {
             const auto hc = Soft::source (hs);
             g.setColour (hc.withAlpha (0.10f));
-            g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), 12.0f);
+            g.fillRoundedRectangle (frameBounds().toFloat().reduced (1.0f), 12.0f);
             g.setColour (hc);
-            g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 12.0f, 2.0f);
+            g.drawRoundedRectangle (frameBounds().toFloat().reduced (1.5f), 12.0f, 2.0f);
         }
     }
     if (liveShown >= 0.0f)
     {
         // valeur jouee en ce moment (macros, LFO) : une bille sur la couronne
         const float a = Soft::kStart + liveShown * (Soft::kEnd - Soft::kStart);
-        const juce::Point<float> p (c.x + std::sin (a) * (r0 + 1.0f), c.y - std::cos (a) * (r0 + 1.0f));
+        const juce::Point<float> p (c.x + std::sin (a) * (r0 - 3.0f), c.y - std::cos (a) * (r0 - 3.0f));   // 1.1.85 : la bille reste dans le cadre
         const int src0 = chips.isEmpty() ? -1 : proc.engine.slots[(size_t) chips[0]->slot].src.load();
         g.setColour (src0 >= 0 ? Soft::source (src0) : Soft::accent);
         g.fillEllipse (p.x - 4.0f, p.y - 4.0f, 8.0f, 8.0f);
@@ -670,15 +692,16 @@ void ModKnob::paintOverChildren (juce::Graphics& g)
         const bool waiting = learn && proc.learnParam.load() == pidx;
         g.setColour (hover ? Soft::muted : waiting ? Soft::source (3) : Soft::source (3).withAlpha (0.45f));
         const float dash[] { 4.0f, 3.0f };
+        const auto fb = frameBounds().toFloat().reduced (1.0f);   // 1.1.85 : le cadre reste dans la zone du parametre
         juce::Path p;
-        p.addRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), 12.0f);
+        p.addRoundedRectangle (fb, 12.0f);
         juce::Path d;
         juce::PathStrokeType (waiting ? 2.0f : 1.3f).createDashedStroke (d, p, dash, 2);
         g.fillPath (d);
         if (waiting)
         {
             g.setColour (Soft::source (3).withAlpha (0.08f));
-            g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), 12.0f);
+            g.fillRoundedRectangle (fb, 12.0f);
         }
     }
 }

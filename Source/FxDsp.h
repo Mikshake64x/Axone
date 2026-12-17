@@ -18,11 +18,11 @@ namespace Fx
 {
 constexpr double kPi = 3.14159265358979323846;
 enum Id { EQ = 0, CHORUS, DELAY, REVERB, DISTORTION, COMP,          // 1.1.47 : + Distorsion, 1.1.54 : + Compresseur
-          SAT, FUZZ, WAH, PHASER, FLANGER, RACK, REVERSE, DIMENSION, FILTER, GEQ, SPLIT, kCount };   // 1.1.70 (FxMore.h)
+          SAT, FUZZ, WAH, PHASER, FLANGER, RACK, REVERSE, DIMENSION, FILTER, GEQ, SPLIT, CASSETTE, kCount };   // 1.1.70 (FxMore.h) ; 1.1.85 : + Cassette
 inline const char* onParamId (int id)
 {
     static const char* n[] { "eq_on", "ch_on", "dl_on", "rv_on", "ds_on", "cp_on",
-                             "sa_on", "fz_on", "wa_on", "ph_on", "fl_on", "rk_on", "rs_on", "dm_on", "ft_on", "gq_on", "sp_on" };
+                             "sa_on", "fz_on", "wa_on", "ph_on", "fl_on", "rk_on", "rs_on", "dm_on", "ft_on", "gq_on", "sp_on", "ca_on" };
     return n[id < 0 ? 0 : id >= kCount ? kCount - 1 : id];
 }
 // 1.1.62 : jusqu'a 3 exemplaires d'un meme effet. Un effet = type + kCount * exemplaire
@@ -858,6 +858,7 @@ struct Distortion
         lp.reset();
         std::fill (delL.begin(), delL.end(), 0.0f); std::fill (delR.begin(), delR.end(), 0.0f);
         dpos = 0; first = true; lastOs = -1;
+        lmL.reset(); lmR.reset();
     }
 
     void process (float* L, float* R, int n, const P& p)
@@ -880,6 +881,8 @@ private:
         const float g = juce::Decibels::decibelsToGain (p.driveDb, -200.0f);
         const float lvl = juce::Decibels::decibelsToGain (p.levelDb, -200.0f);
         const float mix = juce::jlimit (0.0f, 1.0f, p.mix);
+        lmL.setRate (sr); lmR.setRate (sr);
+        if (std::abs (gS / juce::jmax (1.0e-6f, g) - 1.0f) > 0.12f) { lmL.rewarm(); lmR.rewarm(); }   // DRIVE saute : le niveau suit tout de suite
         if (first) { gS = g; lvlS = lvl; mixS = mix; sTone.snap (tone); lp.set (Biquad::LowPass, sr, tone, 0.0, 0.70710678); first = false; }
         bool toneMoves = sTone.moving (tone);
         const float aTone = smoothCoef (sr, fast ? 0.003 : 0.012);
@@ -924,7 +927,9 @@ private:
             const float t = (float) (i + 1) / (float) n;
             const float lv = lvlS + (lvl - lvlS) * t, mx = mixS + (mix - mixS) * t;
             if (toneMoves) { lp.set (Biquad::LowPass, sr, sTone.next (tone, aTone), 0.0, 0.70710678); toneMoves = sTone.moving (tone); }
-            const float wl = lp.process (L[i], 0) * lv, wr = lp.process (R[i], 1) * lv;
+            // 1.1.85 : le son distordu est ramene au niveau du son direct (RMS), quel que soit le DRIVE
+            const float pl = lp.process (L[i], 0), pr = lp.process (R[i], 1);
+            const float wl = pl * lmL.step (dl, pl) * lv, wr = pr * lmR.step (dr, pr) * lv;
             L[i] = dl + (wl - dl) * mx;
             R[i] = dr + (wr - dr) * mx;
         }
@@ -936,6 +941,7 @@ private:
     float gS = 1.0f, lvlS = 1.0f, mixS = 1.0f;
     SmoothHz sTone;
     bool first = true;
+    LoudnessMatch lmL, lmR;
     std::unique_ptr<juce::dsp::Oversampling<float>> os[2];
     Biquad lp;
     std::vector<float> dryL, dryR, delL, delR;

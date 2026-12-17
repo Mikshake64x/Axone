@@ -19,12 +19,13 @@ public:
         s << proc.fxVersion.load();
         return s;
     }
-    bool animated() const override { return type == Fx::PHASER || type == Fx::FLANGER || type == Fx::DIMENSION || type == Fx::FILTER; }
+    bool animated() const override { return type == Fx::PHASER || type == Fx::FLANGER || type == Fx::DIMENSION || type == Fx::FILTER || type == Fx::CASSETTE; }
 
     void content (juce::Graphics& g, juce::Rectangle<float> r) override
     {
         const auto col = colour (fxId);
-        if (type == Fx::SAT || type == Fx::FUZZ) shaper (g, r, col);
+        if (type == Fx::CASSETTE) tape (g, r);
+        else if (type == Fx::SAT || type == Fx::FUZZ) shaper (g, r, col);
         else if (type == Fx::GEQ) sliders (g, r, col);
         else if (type == Fx::WAH || type == Fx::FILTER || type == Fx::PHASER || type == Fx::FLANGER) response (g, r, col);
         else if (type == Fx::RACK || type == Fx::REVERSE) echoes (g, r, col);
@@ -45,6 +46,48 @@ public:
 private:
     int fxId, type;
     juce::Rectangle<float> bandsArea;
+
+    // 1.1.85 : la cassette. Les deux bobines tournent quand l'effet est actif (une vitesse de cassette).
+    void tape (juce::Graphics& g, juce::Rectangle<float> r)
+    {
+        const bool on = pv (proc, Fx::pid ("ca_on", Fx::instOf (fxId))) > 0.5f;
+        const float s = juce::jmin (r.getWidth() / 440.0f, r.getHeight() / 250.0f);
+        juce::Graphics::ScopedSaveState ss (g);
+        g.addTransform (juce::AffineTransform::scale (s).translated (r.getCentreX() - 220.0f * s, r.getCentreY() - 125.0f * s));
+        g.setOpacity (on ? 1.0f : 0.55f);
+        auto fill = [&] (juce::uint32 c) { g.setColour (juce::Colour (c)); };
+        fill (0xff2a2f39); g.fillRoundedRectangle (10.0f, 10.0f, 420.0f, 230.0f, 16.0f);
+        fill (0xff3a414e); g.drawRoundedRectangle (10.0f, 10.0f, 420.0f, 230.0f, 16.0f, 2.0f);
+        fill (0xff181b21);
+        for (auto p : { juce::Point<float> (28, 28), { 412, 28 }, { 28, 222 }, { 412, 222 } }) g.fillEllipse (p.x - 5.0f, p.y - 5.0f, 10.0f, 10.0f);
+        fill (0xffd8cdb4); g.fillRoundedRectangle (40.0f, 26.0f, 360.0f, 92.0f, 8.0f);
+        g.setColour (colour (fxId)); g.fillRoundedRectangle (40.0f, 26.0f, 360.0f, 22.0f, 8.0f);
+        fill (0xff412402); g.setFont (Soft::font (12.0f, true));
+        g.drawText (U8 ("AXONE \xc2\xb7 CASSETTE"), 54, 28, 240, 18, juce::Justification::centredLeft);
+        fill (0xff8a7f66); for (float y : { 68.0f, 86.0f, 104.0f }) g.drawLine (54.0f, y, 386.0f, y, 1.0f);
+        fill (0xff181b21); g.fillRoundedRectangle (92.0f, 78.0f, 256.0f, 90.0f, 45.0f);
+        fill (0xff3a414e); g.drawRoundedRectangle (92.0f, 78.0f, 256.0f, 90.0f, 45.0f, 2.0f);
+        const float angle = on ? (float) (now() * juce::MathConstants<double>::twoPi / 2.6) : 0.0f;
+        const juce::Point<float> cl (150.0f, 123.0f), cr (290.0f, 123.0f);
+        fill (0xff3b2f2a); g.fillEllipse (cl.x - 38.0f, cl.y - 38.0f, 76.0f, 76.0f); g.fillEllipse (cr.x - 26.0f, cr.y - 26.0f, 52.0f, 52.0f);
+        // la bande part du bord de chaque bobine (tangente), descend vers les rouleaux puis passe devant la tete
+        g.setColour (juce::Colour (0xff3b2f2a)); const float tw = 2.5f;
+        g.drawLine (112.2f, 126.4f, 111.0f, 213.0f, tw); g.drawLine (120.0f, 205.0f, 326.0f, 205.0f, tw); g.drawLine (315.9f, 120.2f, 335.0f, 213.0f, tw);
+        for (auto c : { cl, cr })
+        {
+            juce::Graphics::ScopedSaveState rs (g);
+            g.addTransform (juce::AffineTransform::rotation (angle, c.x, c.y));
+            fill (0xffd8cdb4); g.fillEllipse (c.x - 19.0f, c.y - 19.0f, 38.0f, 38.0f);
+            fill (0xff181b21);
+            g.fillRoundedRectangle (c.x - 4.0f, c.y - 17.0f, 8.0f, 10.0f, 2.0f); g.fillRoundedRectangle (c.x - 4.0f, c.y + 7.0f, 8.0f, 10.0f, 2.0f);
+            g.fillRoundedRectangle (c.x - 17.0f, c.y - 4.0f, 10.0f, 8.0f, 2.0f); g.fillRoundedRectangle (c.x + 7.0f, c.y - 4.0f, 10.0f, 8.0f, 2.0f);
+            fill (0xff2a2f39); g.fillEllipse (c.x - 5.0f, c.y - 5.0f, 10.0f, 10.0f);
+        }
+        juce::Path head; head.addQuadrilateral (60.0f, 240.0f, 84.0f, 196.0f, 356.0f, 196.0f, 380.0f, 240.0f);
+        fill (0xff232831); g.fillPath (head); fill (0xff3a414e); g.strokePath (head, juce::PathStrokeType (2.0f));
+        fill (0xff181b21); g.fillRoundedRectangle (196.0f, 198.0f, 48.0f, 14.0f, 3.0f);
+        for (float x : { 120.0f, 326.0f }) { fill (0xff181b21); g.fillEllipse (x - 9.0f, 205.0f, 18.0f, 18.0f); fill (0xff3a414e); g.drawEllipse (x - 9.0f, 205.0f, 18.0f, 18.0f, 2.0f); }
+    }
 
     juce::String key (const char* k) const { return juce::String (Fx::moreDef (type).prefix) + "_" + k; }
     float val (const char* k) const { return pv (proc, key (k)); }

@@ -48,7 +48,7 @@ public:
 
     void visibilityChanged() override
     {
-        if (isVisible()) { dirtyBack = dirtyCur = true; startTimerHz (30); startDragSim(); }
+        if (isVisible()) { proc.studioNote = 0; updateFreq(); dirtyBack = dirtyCur = true; startTimerHz (30); startDragSim(); }   // 1.1.85 : on repart toujours de C2
         else { stopTimer(); dragSim.stopTimer(); proc.studioPlay = false; sweep = false; pick = -1; }
     }
 
@@ -612,16 +612,17 @@ private:
             Hit h; h.r = c.r; h.down = [this] (const juce::MouseEvent&) { sweep = ! sweep; needRebuild = true; };
             hits.push_back (h);
         }
-        lblNote = { 780.0f, 350.0f, 54.0f, 40.0f };
+        // 1.1.85 : Balayage, Play, puis la note (C2 au depart)
+        lblNote = { 892.0f, 350.0f, 54.0f, 40.0f };
         static const char* notes[] { "C2", "C3", "C4", "C5" };
         for (int i = 0; i < 4; ++i)
-            addChoice ({ 840.0f + (float) i * 50.0f, 352.0f, 46.0f, 36.0f }, notes[i], proc.studioNote == i, true, [this, i]
+            addChoice ({ 950.0f + (float) i * 50.0f, 352.0f, 46.0f, 36.0f }, notes[i], proc.studioNote == i, true, [this, i]
             {
                 proc.studioNote = i; updateFreq(); needRebuild = true;
             });
         {
             const bool on = proc.studioPlay.load();
-            Choice c; c.r = { W - 24.0f - 108.0f, 352.0f, 108.0f, 36.0f }; c.text = on ? "Stop" : "Play"; c.on = on; c.hasLed = true;
+            Choice c; c.r = { 780.0f, 352.0f, 104.0f, 36.0f }; c.text = on ? "Stop" : "Play"; c.on = on; c.hasLed = true;
             c.led = on ? Soft::accent : Soft::track;
             choices.push_back (c);
             Hit h; h.r = c.r; h.down = [this] (const juce::MouseEvent&)

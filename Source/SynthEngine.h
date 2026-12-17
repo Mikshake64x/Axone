@@ -17,7 +17,7 @@ public:
     static constexpr int kMaxUni = 16;
     static constexpr int kSlots = 96;
     static constexpr int kChunk = 32;
-    static constexpr int kMaxTargets = 800;   // 1.1.70 : + nouvelles pedales ; 1.1.62 : + copies des effets   // 1.1.58 : + reglages du multi-effet
+    static constexpr int kMaxTargets = 832;   // 1.1.70 : + nouvelles pedales ; 1.1.62 : + copies des effets   // 1.1.58 : + reglages du multi-effet
     // sources : 0..2 ENV, 3..5 LFO, 6..13 macros
     static constexpr int srcEnv0 = 0, srcLfo0 = Params::kNumEnvs, srcMacro0 = Params::kNumEnvs + Params::kNumLfos;
 

@@ -234,7 +234,7 @@ void AxoneProcessor::migrateLink (const juce::String& savedVersion)
 namespace
 {
     const char* const kFxKeys[] { "eq", "cho", "dly", "rev", "dist", "comp",
-                                  "sat", "fuzz", "wah", "phaser", "flanger", "rack", "reverse", "dim", "filter", "geq", "split" };
+                                  "sat", "fuzz", "wah", "phaser", "flanger", "rack", "reverse", "dim", "filter", "geq", "split", "cassette" };
     juce::String fxKey (int id) { const int k = Fx::instOf (id); return juce::String (kFxKeys[Fx::typeOf (id)]) + (k > 0 ? juce::String (k + 1) : juce::String()); }
     int fxFromKey (juce::String t)
     {
@@ -349,6 +349,7 @@ void AxoneProcessor::loadPresetSmooth (const juce::File& f, std::function<void()
     const double now = juce::Time::getMillisecondCounterHiRes();
     if (! switchPending && now - lastBlockMs.load() > 150.0) { loadPreset (f); if (done) done(); return; }   // pas d'audio
     switchFile = f;
+    switchAction = nullptr;
     switchDone = std::move (done);
     if (! switchPending) { switchPending = true; switchStartMs = now; }
     switchState.store (1);
@@ -359,6 +360,7 @@ void AxoneProcessor::loadPresetSmooth (const juce::File& f, std::function<void()
         if (switchState.load() != 2 && t - switchStartMs < 120.0 && t - lastBlockMs.load() < 150.0) return;
         switchTimer.stopTimer();
         switchPending = false;
+        if (auto act = std::move (switchAction)) { act(); switchState.store (3); if (auto d = std::move (switchDone)) d(); return; }
         loadPreset (switchFile);
         switchState.store (3);
         if (auto d = std::move (switchDone)) d();
@@ -1437,3 +1439,26 @@ void AxoneProcessor::setStateInformation (const void* data, int size)
 juce::AudioProcessorEditor* AxoneProcessor::createEditor() { return new AxoneEditor (*this); }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new AxoneProcessor(); }
+
+// 1.1.85 : charger un bloc sans clic (meme fondu que le changement de son)
+void AxoneProcessor::loadBlockSmooth (const juce::File& f, int parts, bool merge, std::function<void()> done)
+{
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    if (switchPending || now - lastBlockMs.load() > 150.0) { loadBlock (f, parts, merge); if (done) done(); return; }   // pas d'audio (ou un son deja demande)
+    switchFile = presetFile;
+    switchAction = [this, f, parts, merge] { loadBlock (f, parts, merge); };
+    switchDone = std::move (done);
+    switchPending = true; switchStartMs = now;
+    switchState.store (1);
+    switchTimer.tick = [this]
+    {
+        const double t = juce::Time::getMillisecondCounterHiRes();
+        if (switchState.load() != 2 && t - switchStartMs < 120.0 && t - lastBlockMs.load() < 150.0) return;
+        switchTimer.stopTimer();
+        switchPending = false;
+        if (auto act = std::move (switchAction)) act();
+        switchState.store (3);
+        if (auto d = std::move (switchDone)) d();
+    };
+    switchTimer.startTimer (2);
+}

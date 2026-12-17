@@ -21,6 +21,42 @@ struct Def
     KnobDef knobs[kMaxKnobs];
 };
 
+//------------------------------------------------------------------------------
+// 1.1.85 : niveau percu constant. Suit l'energie (RMS lent, ~120 ms) du signal avant l'effet et celle
+// du signal distordu, et ramene la seconde a la premiere par un gain lisse (~30 ms) : monter le DRIVE
+// ne monte plus le volume. Silence : le gain reste ou il est. Borne a -30 dB / +12 dB.
+struct LoudnessMatch
+{
+    float eIn = 0.0f, eOut = 0.0f, g = 1.0f, target = 1.0f, aE = 0.0f, aEf = 0.0f, aEw = 0.0f, aGd = 0.0f, aGu = 0.0f, aGw = 0.0f;
+    int warm = 0, cnt = 0;
+    double rate = 0.0;
+    void setRate (double fs) noexcept
+    {
+        if (fs == rate) return;
+        rate = fs;
+        auto k = [fs] (double s) { return 1.0f - std::exp (-1.0f / (float) (s * fs)); };
+        aE = k (0.10); aEf = k (0.05); aEw = k (0.004); aGd = k (0.025); aGu = k (0.025); aGw = k (0.003);
+    }
+    void reset() noexcept { eIn = eOut = 0.0f; g = target = 1.0f; warm = 0; }
+    void rewarm() noexcept { warm = (int) (0.03 * rate); }   // reglage change d'un coup : suivi rapide pendant 30 ms
+    float step (float in, float out) noexcept
+    {
+        const float i2 = in * in, o2 = out * out;
+        // debut d'un son (apres un silence) : on repart de zero, suivi rapide pendant 30 ms, pas de salve a plein niveau
+        if (eIn < 1.0e-8f && i2 > 1.0e-7f && o2 > 1.0e-12f)
+        {
+            eIn = i2; eOut = o2;
+            target = g = juce::jlimit (0.03f, 4.0f, std::sqrt (eIn / eOut));
+            warm = (int) (0.03 * rate);
+        }
+        if (warm > 0) { --warm; eIn += aEw * (i2 - eIn); eOut += aEw * (o2 - eOut); }
+        else { eIn += aE * (i2 - eIn); eOut += aEf * (o2 - eOut); }   // le son distordu est suivi un peu plus vite que l'entree
+        if ((++cnt & 7) == 0 && eIn > 1.0e-6f && eOut > 1.0e-9f) target = juce::jlimit (0.03f, 4.0f, std::sqrt (eIn / eOut));   // la racine tous les 8 echantillons
+        g += (warm > 0 ? aGw : target < g ? aGd : aGu) * (target - g);
+        return g;
+    }
+};
+
 inline const Def& moreDef (int type)
 {
     static const Def D[] {
@@ -77,6 +113,13 @@ inline const Def& moreDef (int type)
           { { "na", "Pedales A", "P\xc3\x89" "DALES A", 0, 5, 1, 0, uInt, true }, { "nb", "Pedales B", "P\xc3\x89" "DALES B", 0, 5, 1, 0, uInt, true },
             { "la", "Niveau A", "NIVEAU A", -36, 12, 0, 0, uDb, true }, { "lb", "Niveau B", "NIVEAU B", -36, 12, 0, 0, uDb, true },
             { "pa", "Pan A", "PAN A", -1, 1, 0, 0, uPan, false }, { "pb", "Pan B", "PAN B", -1, 1, 0, 0, uPan, false } } },
+        // 1.1.85 : Cassette (derniere : les identifiants des autres ne bougent pas)
+        { "ca", "cassette", "Cassette", "CASSETTE", 0xffffd9a0, 0xffe0a458, 0xff7a4a10,
+          { "Ferrite", "Chrome", "M\xc3\xa9tal" }, 0, 8,
+          { { "wow", "Wow", "WOW", 0, 1, 0.3f, 0, uPct, true }, { "flutter", "Flutter", "FLUTTER", 0, 1, 0.25f, 0, uPct, true },
+            { "buzz", "Buzz", "BUZZ", 0, 1, 0.2f, 0, uPct, true }, { "hiss", "Souffle", "SOUFFLE", 0, 1, 0.35f, 0, uPct, true },
+            { "crackle", "Crachotements", "CRACKLE", 0, 1, 0.25f, 0, uPct, true }, { "sat", "Saturation", "SATURA", 0, 1, 0.5f, 0, uPct, true },
+            { "wear", "Usure", "USURE", 0, 1, 0.4f, 0, uPct, true }, { "mix", "Mix", "MIX", 0, 1, 1, 0, uPct, true } } },
     };
     return D[juce::jlimit (0, (int) (sizeof (D) / sizeof (D[0])) - 1, type - kFirstMore)];
 }
@@ -180,8 +223,8 @@ struct More
 //------------------------------------------------------------------------------
 struct SaturationFx : More
 {
-    SoftSat sat[2]; DcBlock dc[2]; OnePole tone[2], body[2];
-    void reset() override { More::reset(); for (int c = 0; c < 2; ++c) { sat[c].reset(); dc[c].reset(); tone[c].reset(); body[c].reset(); } }
+    SoftSat sat[2]; DcBlock dc[2]; OnePole tone[2], body[2]; LoudnessMatch lm[2];
+    void reset() override { More::reset(); for (int c = 0; c < 2; ++c) { sat[c].reset(); dc[c].reset(); tone[c].reset(); body[c].reset(); lm[c].reset(); } }
     void tick (float& l, float& r, int mode, float) override
     {
         const float g = db (p[0]), comp = 0.72f / std::sqrt (g), lvl = db (p[2]), mix = p[3];
@@ -194,7 +237,9 @@ struct SaturationFx : More
             if (mode == 1)      y = sat[c].run (x * g + 0.35f) - 0.3364f;                    // Lampe : asymetrique (harmoniques paires)
             else if (mode == 2) { const float low = body[c].lp (x, aB); y = sat[c].run ((x + low * 0.8f) * g * 0.8f); }   // Transfo : les graves saturent d'abord
             else                y = sat[c].run (x * g);                                      // Bande
-            y = tone[c].lp (dc[c].run (y) * comp, aT) * lvl;
+            y = tone[c].lp (dc[c].run (y) * comp, aT);
+            lm[c].setRate (fs);
+            y *= lm[c].step (x, y) * lvl;   // 1.1.85 : niveau percu constant quand le DRIVE monte
             *io[c] = x + (y - x) * mix;
         }
     }
@@ -450,6 +495,70 @@ struct GraphicEqFx : More
 };
 
 //------------------------------------------------------------------------------
+// 1.1.85 : Cassette. Wow / flutter (la bande vacille : delai module), saturation de bande, usure
+// (le haut part), puis buzz (ronflette du secteur), souffle et crachotements. Le niveau percu du
+// son traite reste celui du son d'entree (LoudnessMatch). MIX a 0 : son direct, sans rien ajouter.
+struct CassetteFx : More
+{
+    DelayLine line[2]; SoftSat sat[2]; OnePole w1[2], w2[2], hp[2], hs[2]; LoudnessMatch lm[2];
+    double ph[4] {}; float hum = 0.0f, click = 0.0f, drift = 0.0f; juce::uint32 rng = 22222u;
+    void prepare (double sr) override { for (auto& d : line) d.prepare ((int) (sr * 0.02)); More::prepare (sr); }
+    void reset() override
+    {
+        More::reset();
+        for (auto& d : line) d.reset();
+        for (int c = 0; c < 2; ++c) { sat[c].reset(); w1[c].reset(); w2[c].reset(); hp[c].reset(); hs[c].reset(); lm[c].reset(); }
+        for (auto& x : ph) x = 0.0; hum = click = drift = 0.0f;
+    }
+    float noise() noexcept { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return (float) (int) rng * (1.0f / 2147483648.0f); }
+    // reglages recalcules tous les 4 echantillons (les pow / sin ne tournent plus a chaque echantillon)
+    int cnt = 0; float wob = 0.0f, drive = 1.0f, aW = 0.5f, aS = 0.5f, hissA = 0.0f, buzzA = 0.0f, crA = 0.0f, crP = 0.0f, sq = 1.0f;
+    void control (int mode)
+    {
+        // p : 0 wow, 1 flutter, 2 buzz, 3 souffle, 4 crachotements, 5 saturation, 6 usure, 7 mix
+        ph[0] += 4 * 0.55 / fs; ph[1] += 4 * 6.3 / fs; ph[2] += 4 * 11.7 / fs; ph[3] += 4 * 50.0 / fs;
+        for (auto& x : ph) if (x >= 1.0) x -= 1.0;
+        drift += (noise() * 0.5f - drift) * (float) (4 * 0.4 / fs);   // derive lente et irreguliere de la vitesse
+        const float msS = (float) fs * 0.001f;
+        wob = p[0] * 1.1f * msS * ((float) std::sin (2.0 * kPi * ph[0]) + 6.0f * drift)
+            + p[1] * 0.11f * msS * ((float) std::sin (2.0 * kPi * ph[1]) + 0.6f * (float) std::sin (2.0 * kPi * ph[2]));
+        const float amt = mode == 2 ? 1.55f : mode == 1 ? 0.8f : 1.0f;              // Metal dense, Chrome plus doux
+        drive = db (3.0f + 15.0f * p[5] * amt);
+        sq = 1.0f / std::sqrt (drive);
+        const float cut = (mode == 1 ? 17000.0f : mode == 2 ? 14000.0f : 12000.0f) * std::pow (0.2f, p[6]);   // usure : le haut part
+        aW = OnePole::coef (fs, cut); aS = OnePole::coef (fs, 3500.0f);
+        hissA = p[3] > 0.0f ? db (-72.0f + 40.0f * p[3]) : 0.0f;
+        buzzA = p[2] > 0.0f ? db (-76.0f + 38.0f * p[2]) : 0.0f;
+        crP = p[4] * 9.0f / (float) fs;   // evenements par seconde
+        crA = db (-36.0f + 16.0f * p[4]);
+        hum = (float) (std::sin (2.0 * kPi * ph[3]) + 0.5 * std::sin (4.0 * kPi * ph[3] + 0.6) + 0.25 * std::sin (6.0 * kPi * ph[3] + 1.1));
+    }
+    void tick (float& l, float& r, int mode, float g) override
+    {
+        if ((cnt++ & 3) == 0) control (mode);
+        const float base = (float) (fs * 0.006) + 1.0f, msS = (float) fs * 0.001f;
+        if (crP > 0.0f && (noise() * 0.5f + 0.5f) < crP) click = 0.2f + 0.8f * (noise() * 0.5f + 0.5f);
+        click *= 0.9965f;
+        const float crAmp = click * crA;
+        float* io[2] { &l, &r };
+        for (int c = 0; c < 2; ++c)
+        {
+            const float x = *io[c];
+            line[c].push (g * x);
+            const float dry = line[c].read (base);
+            const float y0 = line[c].read (juce::jmax (1.0f, base + wob + (c == 1 ? 0.35f * msS * p[0] : 0.0f)));   // la bande qui vacille
+            float y = sat[c].run (y0 * drive) * sq;
+            y = w2[c].lp (w1[c].lp (y, aW), aW);
+            lm[c].setRate (fs);
+            y *= lm[c].step (y0, y);   // meme niveau que la bande propre (saturation et usure ne changent pas le volume)
+            const float nz = noise(), hi = nz - hs[c].lp (nz, aS);   // souffle : le grave en moins (bruit de bande)
+            y += hi * hissA + (hum + 0.35f * nz) * buzzA + (noise() * click) * crAmp * 3.0f;
+            *io[c] = dry + (y - dry) * p[7];
+        }
+    }
+};
+
+//------------------------------------------------------------------------------
 inline std::unique_ptr<More> makeMore (int type)
 {
     switch (type - kFirstMore)
@@ -464,6 +573,7 @@ inline std::unique_ptr<More> makeMore (int type)
         case 7:  return std::make_unique<DimensionFx>();
         case 8:  return std::make_unique<FilterFx>();
         case 9:  return std::make_unique<GraphicEqFx>();
+        case 11: return std::make_unique<CassetteFx>();   // 10 : le Splitter (traite par la chaine)
         default: return {};   // le Splitter est traite par la chaine
     }
 }

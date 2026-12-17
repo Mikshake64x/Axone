@@ -297,7 +297,7 @@ private:
         juce::PopupMenu m;
         m.addSectionHeader (TR ("Ajouter un effet"));
         const std::vector<std::pair<juce::String, std::vector<int>>> groups {
-            { "Saturation", { Fx::DISTORTION, Fx::SAT, Fx::FUZZ } },
+            { "Saturation", { Fx::DISTORTION, Fx::SAT, Fx::FUZZ, Fx::CASSETTE } },
             { TR ("Filtres"), { Fx::WAH, Fx::FILTER } },
             { TR (U8 ("Dynamique et \xc3\xa9galisation")), { Fx::COMP, Fx::EQ, Fx::GEQ } },
             { "Modulation", { Fx::CHORUS, Fx::PHASER, Fx::FLANGER, Fx::DIMENSION } },

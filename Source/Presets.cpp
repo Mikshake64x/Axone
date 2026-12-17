@@ -926,8 +926,13 @@ void AxoneProcessor::ensureFactoryPresets()
     for (auto* dead : { "Arp/Neuron Arp Modified", "Bass/Cassette Saw Bass Modified", "Bass/Dusty Round Modified", "Bass/Hollow Neuro Modified",
                         "Bass/Pulse Runner Modified", "Bass/Pulse Runner Modified V2", "Bass/Wobble Cell Modified" })
         root.getChildFile (juce::String (dead) + ".axpreset").deleteFile();
+    // 1.1.85 : sons d'usine notes 1 etoile par l'auteur : retires (et plus jamais recrees)
+    static const juce::StringArray retired { "Arp/Chip Arp", "Bass/MOG Deep Round", "Bass/Metal Snarl", "Bass/Smoky Low", "Bass/Sub Growl",
+                                             "Bass/Talking Growl", "Bass/Velvet Dub", "Bass/Wobble Cell", "Synth/Chrome Stab", "Synth/Glitch Shards" };
+    for (auto& r : retired) root.getChildFile (r + ".axpreset").deleteFile();
     for (auto& fp : factories())
     {
+        if (retired.contains (juce::String (fp.cat) + "/" + fp.name)) continue;
         auto file = root.getChildFile (fp.cat).getChildFile (juce::String (fp.name) + ".axpreset");
         if (file.existsAsFile()) continue;
         juce::ValueTree patch ("AxonePatch");
@@ -963,3 +968,153 @@ void AxoneProcessor::ensureFactoryPresets()
         if (auto xml = patch.createXml()) xml->writeTo (file);
     }
 }
+
+//==============================================================================
+// 1.1.85 : BLOCS. Un bloc garde une partie d'un son (filtres, enveloppes, LFO, macros, effets,
+// assignations) pour la recharger sur un autre son ; le reste du son (oscillateurs, unisson,
+// volume...) ne bouge pas. Fichiers .axblock dans <dossier des sons>/../Blocs.
+juce::File AxoneProcessor::blockRoot()
+{
+    static const juce::File d = []
+    {
+        auto f = presetRoot().getParentDirectory().getChildFile ("Blocs");
+        f.createDirectory();
+        return f;
+    }();
+    return d;
+}
+
+int AxoneProcessor::blockPartOfParam (const juce::String& id)
+{
+    const int n = id.length();
+    if (n < 3) return 0;
+    if (id.startsWith ("f_") || id.startsWith ("f2_") || id == "f1_out" || id == "f2_out" || id == "f1_f2" || id == "f2_f1") return kBlkFilters;
+    const auto c0 = id[0], c1 = id[1];
+    if ((c0 == 'e' || c0 == 'l') && c1 >= '1' && c1 <= '9' && id[2] == '_') return c0 == 'e' ? kBlkEnvs : kBlkLfos;
+    if (c0 == 'm' && id.substring (1).containsOnly ("0123456789")) return kBlkMacros;
+    // effets : deux lettres, un numero d'exemplaire facultatif, puis "_" (eq_on, dl2_mix, ph3_rate...)
+    static const juce::StringArray fx { "eq", "ch", "dl", "rv", "ds", "cp", "sa", "fz", "wa", "ph", "fl", "rk", "rs", "dm", "ft", "gq", "sp" };
+    if (fx.contains (id.substring (0, 2)) && (id[2] == '_' || (id[2] >= '1' && id[2] <= '9' && n > 3 && id[3] == '_'))) return kBlkFx;
+    return 0;
+}
+
+std::vector<AxoneProcessor::BlockInfo> AxoneProcessor::blockList() const
+{
+    std::vector<BlockInfo> out;
+    for (auto& f : blockRoot().findChildFiles (juce::File::findFiles, false, "*.axblock"))
+        if (auto xml = juce::XmlDocument::parse (f); xml != nullptr && xml->hasTagName ("AxoneBlock"))
+            out.push_back ({ f, xml->getStringAttribute ("name", f.getFileNameWithoutExtension()), xml->getIntAttribute ("parts") });
+    std::sort (out.begin(), out.end(), [] (const BlockInfo& a, const BlockInfo& b) { return a.name.compareIgnoreCase (b.name) < 0; });
+    return out;
+}
+
+bool AxoneProcessor::saveBlock (const juce::String& name, int parts)
+{
+    parts &= kBlkAll;
+    const auto clean = juce::File::createLegalFileName (name.trim());
+    if (clean.isEmpty() || parts == 0) return false;
+    juce::ValueTree b ("AxoneBlock");
+    b.setProperty ("name", name.trim(), nullptr);
+    b.setProperty ("parts", parts, nullptr);
+    b.setProperty ("version", ProjectInfo::versionString, nullptr);
+    juce::ValueTree params ("PARAMS");
+    for (auto* p : getParameters())
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
+            if (blockPartOfParam (rp->getParameterID()) & parts)
+            {
+                juce::ValueTree v ("P");
+                v.setProperty ("id", rp->getParameterID(), nullptr);
+                v.setProperty ("v", rp->convertFrom0to1 (rp->getValue()), nullptr);
+                params.appendChild (v, nullptr);
+            }
+    b.appendChild (params, nullptr);
+    if (parts & kBlkMods)
+    {
+        const int sel = (parts & ~kBlkMods) != 0 ? (parts & ~kBlkMods) : (int) kBlkAll;
+        juce::ValueTree mods ("MODS");
+        mods.setProperty ("srcv", Params::kSrcVersion, nullptr);
+        mods.setProperty ("pitchv", 2, nullptr);
+        for (auto& s : engine.slots)
+            if (s.src.load() >= 0 && s.target.load() >= 0)
+            {
+                const auto tid = Params::modTargets()[s.target.load()];
+                if (! (blockPartOfParam (tid) & sel)) continue;
+                juce::ValueTree m ("M");
+                m.setProperty ("src", s.src.load(), nullptr);
+                m.setProperty ("target", tid, nullptr);
+                m.setProperty ("amt", s.amt.load(), nullptr);
+                m.setProperty ("bip", s.bip.load(), nullptr);
+                mods.appendChild (m, nullptr);
+            }
+        b.appendChild (mods, nullptr);
+    }
+    if (parts & kBlkMacros)
+    {
+        juce::ValueTree macros ("MACRONAMES");
+        for (int i = 0; i < Params::kNumMacros; ++i) macros.setProperty ("m" + juce::String (i + 1), macroNames[i], nullptr);
+        b.appendChild (macros, nullptr);
+    }
+    if (parts & kBlkFx)
+    {
+        b.setProperty ("fxOrder", fxOrderString(), nullptr);
+        b.setProperty ("fxShown", fxShown.load(), nullptr);
+        if (fxRoute.custom) b.setProperty ("fxRoute", routeString(), nullptr);
+    }
+    auto xml = b.createXml();
+    return xml != nullptr && xml->writeTo (blockRoot().getChildFile (clean + ".axblock"));
+}
+
+bool AxoneProcessor::loadBlock (const juce::File& f, int parts, bool merge)
+{
+    auto xml = juce::XmlDocument::parse (f);
+    if (xml == nullptr || ! xml->hasTagName ("AxoneBlock")) return false;
+    const auto b = juce::ValueTree::fromXml (*xml);
+    parts &= (int) b.getProperty ("parts", 0);
+    if (parts == 0) return false;
+    LinkMute linkMute (*this);
+    for (auto v : b.getChildWithName ("PARAMS"))
+    {
+        const auto id = v.getProperty ("id").toString();
+        if (! (blockPartOfParam (id) & parts)) continue;
+        if (auto* rp = apvts.getParameter (id))
+        {
+            const float nv = rp->convertTo0to1 ((float) v.getProperty ("v"));
+            if (rp->getValue() != nv) rp->setValueNotifyingHost (nv);
+        }
+    }
+    if (parts & kBlkMods)
+    {
+        const int sel = (parts & ~kBlkMods) != 0 ? (parts & ~kBlkMods) : (int) kBlkAll;
+        if (! merge)   // remplacer : les cables qui vont vers ces blocs partent
+            for (int i = 0; i < SynthEngine::kSlots; ++i)
+            {
+                const int t = engine.slots[(size_t) i].target.load();
+                if (engine.slots[(size_t) i].src.load() >= 0 && t >= 0 && (blockPartOfParam (Params::modTargets()[t]) & sel)) removeMod (i, false);
+            }
+        const auto modsTree = b.getChildWithName ("MODS");
+        const int srcv = (int) modsTree.getProperty ("srcv", 3);
+        for (auto m : modsTree)
+        {
+            const auto tid = m.getProperty ("target").toString();
+            const int t = Params::modTargetIndex (tid);
+            if (t < 0 || ! (blockPartOfParam (tid) & sel)) continue;
+            addMod (Params::migrateSource ((int) m.getProperty ("src"), srcv), t, (float) m.getProperty ("amt"),
+                    m.hasProperty ("bip") ? ((bool) m.getProperty ("bip") ? 1 : 0) : -1, false);
+        }
+    }
+    if (parts & kBlkMacros)
+    {
+        const auto mn = b.getChildWithName ("MACRONAMES");
+        for (int i = 0; i < Params::kNumMacros; ++i) macroNames[i] = mn.isValid() ? mn.getProperty ("m" + juce::String (i + 1)).toString() : juce::String();
+        macroNamesChanged();
+    }
+    if (parts & kBlkFx)
+    {
+        loadFxChain (b.getProperty ("fxOrder", "eq,cho,dly,rev").toString(), b.getProperty ("fxShown"));
+        setRouteString (b.getProperty ("fxRoute").toString());
+    }
+    ++presetVersion;
+    return true;
+}
+
+bool AxoneProcessor::deleteBlock (const juce::File& f) { return f.isAChildOf (blockRoot()) && f.deleteFile(); }

@@ -4,6 +4,7 @@
 #include "PluginProcessor.h"
 #include "SoftLook.h"
 #include "HubSync.h"
+#include "BlockBrowser.h"
 
 //==============================================================================
 // Etoiles de notation (0..5). Clic sur une etoile : note ; reclic sur la meme : 0.
@@ -259,6 +260,19 @@ public:
         delBtn.onClick = [this] { deleteSelected(); };
         folderBtn.onClick = [] { AxoneProcessor::presetRoot().startAsProcess(); };
         closeBtn.onClick = [this] { if (onClose) onClose(); };
+        // 1.1.85 : Sons / Blocs ; le bouton enfonce est le mode actif
+        for (auto* b : { &modeSons, &modeBlocs }) { b->setClickingTogglesState (false); addAndMakeVisible (b); }
+        modeSons.setToggleState (true, juce::dontSendNotification);
+        modeSons.onClick = [this] { setBlocksMode (false); };
+        modeBlocs.onClick = [this] { setBlocksMode (true); };
+        addChildComponent (blocks);
+        blocks.onLoaded = [this] { if (onLoaded) onLoaded(); };
+        if (juce::SystemStats::getEnvironmentVariable ("AXONE_BLOCKS", {}).isNotEmpty())   // capture d'ecran (tests)
+        {
+            if (proc.blockList().empty()) proc.saveBlock ("Filtres sales + LFO", AxoneProcessor::kBlkFilters | AxoneProcessor::kBlkEnvs | AxoneProcessor::kBlkLfos | AxoneProcessor::kBlkMods);
+            blocks.reload();
+            setBlocksMode (true);
+        }
         setWantsKeyboardFocus (true);
         addMouseListener (this, true);   // 1.1.82 : voir takeKeys()
         // 1.1.71 : l'ecran cache derriere continue de s'animer ; sans ca, toute la page (87 lignes de
@@ -287,7 +301,7 @@ public:
                 if (fold (it.name).contains (q) || fold (it.category).contains (q) || fold (it.author).contains (q)) kept.push_back (it);
             items.swap (kept);
         }
-        clearBtn.setVisible (search.getText().isNotEmpty());
+        clearBtn.setVisible (search.getText().isNotEmpty() && ! blocksMode);
         // champ transparent : le creux et la loupe dessines derriere restent visibles (theme clair / sombre)
         search.setColour (juce::TextEditor::backgroundColourId, juce::Colours::transparentBlack);
         search.setColour (juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
@@ -306,6 +320,7 @@ public:
         info.update();
         header.repaint();
         list.repaint();
+        if (blocksMode) hideSonsParts();
         repaint();
     }
 
@@ -320,6 +335,14 @@ public:
         g.setFont (Soft::font (25.0f, true));
         g.drawText (TR (U8 ("Pr\xc3\xa9r\xc3\xa9glages")), 40, 28, 300, 32, juce::Justification::centredLeft);
         // champ de recherche en creux, loupe, nombre de sons trouves
+        if (blocksMode)
+        {
+            g.setColour (Soft::muted);
+            g.setFont (Soft::font (15.0f, true));
+            const int n = blocks.count();
+            g.drawText (juce::String (n) + (n > 1 ? TR (" blocs") : TR (" bloc")), 232, 30, 160, 30, juce::Justification::centredLeft);
+            return;
+        }
         Soft::inset (g, search.getBounds().toFloat().expanded (2.0f), 16.0f, 3);
         {
             const auto sb = search.getBounds().toFloat();
@@ -350,6 +373,9 @@ public:
         saveBtn.setBounds (bottom.removeFromLeft (150));
         sendBtn.setBounds (bottom.withTrimmedLeft (10).withTrimmedRight (10).removeFromLeft (150));
         r.removeFromBottom (12);
+        blocks.setBounds (r);
+        modeBlocs.setBounds (getWidth() - 32 - 104, 28, 104, 34);
+        modeSons.setBounds (modeBlocs.getX() - 8 - 104, 28, 104, 34);
         auto left = r.removeFromLeft (150);
         layoutSections (left);
         r.removeFromLeft (16);
@@ -379,6 +405,11 @@ public:
     // fermer ; Echap : vider la recherche, puis fermer
     bool handleKey (const juce::KeyPress& k)
     {
+        if (blocksMode)   // 1.1.85 : onglet Blocs : seule la touche Echap agit (fermer)
+        {
+            if (k == juce::KeyPress::escapeKey && onClose) { onClose(); return true; }
+            return false;
+        }
         if (k == juce::KeyPress::upKey || k == juce::KeyPress::downKey)
         {
             if (items.empty()) return true;
@@ -918,6 +949,29 @@ private:
     InfoStrip info;
     juce::TextButton delBtn { TR ("Supprimer") }, folderBtn { TR ("Ouvrir le dossier") }, closeBtn { TR ("Fermer") }, clearBtn { "x" };
     juce::TextButton importBtn { TR ("Importer") }, saveBtn { TR ("Sauvegarder") }, sendBtn { TR ("Envoyer au Hub") };
+    juce::TextButton modeSons { TR ("Sons") }, modeBlocs { TR ("Blocs") };   // 1.1.85 : sons entiers / blocs (parties d'un son)
+    BlockPanel blocks { proc };
+    bool blocksMode = false;
+
+    void setBlocksMode (bool on)
+    {
+        blocksMode = on;
+        modeSons.setToggleState (! on, juce::dontSendNotification);
+        modeBlocs.setToggleState (on, juce::dontSendNotification);
+        blocks.setVisible (on);
+        for (auto* b : { &delBtn, &folderBtn, &importBtn, &saveBtn, &sendBtn }) b->setVisible (! on);
+        search.setVisible (! on);
+        for (auto* c : { (juce::Component*) &addSectionBtn, (juce::Component*) &header, (juce::Component*) &viewport, (juce::Component*) &info })
+            c->setVisible (! on);
+        if (on) { hideSonsParts(); blocks.reload(); blocks.toFront (false); }
+        else refresh();
+        repaint();
+    }
+    void hideSonsParts()   // onglet Blocs : les boutons de sections (recrees par refresh) ne passent pas devant
+    {
+        for (auto* b : catBtns) b->setVisible (false);
+        clearBtn.setVisible (false);
+    }
     std::unique_ptr<juce::FileChooser> chooser;
     SearchBox search;
     std::vector<AxoneProcessor::PresetInfo> items;

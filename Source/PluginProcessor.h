@@ -224,6 +224,16 @@ public:
     bool savePreset (const juce::String& name, const juce::String& category,
                      const juce::String& note = {}, const juce::String& author = {}, const juce::String& site = {});
     bool loadPreset (const juce::File& f);
+    // 1.1.85 : blocs = parties d'un son (filtres, ENV, LFO, macros, effets, assignations) a recharger sur un autre son
+    enum BlockPart { kBlkFilters = 1, kBlkEnvs = 2, kBlkLfos = 4, kBlkMacros = 8, kBlkFx = 16, kBlkMods = 32, kBlkAll = 63 };
+    struct BlockInfo { juce::File file; juce::String name; int parts = 0; };
+    static juce::File blockRoot();
+    static int blockPartOfParam (const juce::String& id);
+    std::vector<BlockInfo> blockList() const;
+    bool saveBlock (const juce::String& name, int parts);
+    bool loadBlock (const juce::File& f, int parts, bool merge);
+    void loadBlockSmooth (const juce::File& f, int parts, bool merge, std::function<void()> done = {});
+    bool deleteBlock (const juce::File& f);
     void ensureFactoryPresets();
     juce::String presetName { "Init" }, presetCategory, presetFilter;   // filtre : theme suivi par les fleches (vide = tous)
     juce::File presetFile;
@@ -305,7 +315,7 @@ public:
 private:
     struct SwitchTimer : juce::Timer { std::function<void()> tick; void timerCallback() override { if (tick) tick(); } } switchTimer;
     juce::File switchFile;
-    std::function<void()> switchDone;
+    std::function<void()> switchDone, switchAction;   // switchAction : 1.1.85, charge un bloc au lieu d'un son
     bool switchPending = false;
     double switchStartMs = 0.0;
     float switchGain = 1.0f;
@@ -329,7 +339,7 @@ public:
     // ---- Studio de tables (1.1.60) : la table en cours (gardee tant que le plugin est ouvert)
     // et l'ecoute de l'image affichee (une note tenue, a cote du synthe)
     Studio::Model studioModel = Studio::Model::makeDefault();
-    int studioFrame = 20, studioNote = 1;
+    int studioFrame = 20, studioNote = 0;   // 1.1.85 : C2 au depart
     std::atomic<bool> studioPlay { false };
     std::atomic<float> studioFreq { 130.81f };
     void setStudioPreview (std::unique_ptr<Wavetable> t);   // fil de messages : nouvelle image a ecouter

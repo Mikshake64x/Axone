@@ -90,7 +90,7 @@ namespace BinaryData
     const int            Bass__Wobble_Cell_axpresetSize = 8075;
 
     extern const char*   translations_tsv;
-    const int            translations_tsvSize = 175722;
+    const int            translations_tsvSize = 177420;
 
     extern const char*   bois_wood_4k_jpg;
     const int            bois_wood_4k_jpgSize = 1813218;

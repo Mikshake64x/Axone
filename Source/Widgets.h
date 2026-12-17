@@ -110,6 +110,8 @@ private:
     juce::RangedAudioParameter* param = nullptr;     // Lot 2 : plus de recherche par nom a chaque tic
     bool isPitch = false;
     juce::Rectangle<int> valueArea() const;
+    juce::Rectangle<int> frameBounds() const;
+    int chipRows = 0;
     std::unique_ptr<juce::TextEditor> valueEdit;
     bool editing = false;
     struct ClickAway : public juce::MouseListener
