@@ -85,8 +85,8 @@ void ModChip::paint (juce::Graphics& g)
     g.setColour (juce::Colours::white.withAlpha (0.95f));
     g.fillRoundedRectangle (r.getX() + 5.0f, r.getBottom() - 3.5f, (r.getWidth() - 10.0f) * std::abs (a), 2.0f, 1.0f);
     g.setColour (Soft::dark ? juce::Colour (0xff15172e) : juce::Colours::white);
-    g.setFont (Soft::font (getWidth() < 26 ? 9.5f : 12.5f, true));   // 1.1.85 : pastille etroite (3 sur une ligne) : code plus petit
-    g.drawText (Soft::sourceCode (src), getLocalBounds().withTrimmedBottom (3), juce::Justification::centred, false);
+    g.setFont (Soft::font (12.5f, true));
+    g.drawFittedText (Soft::sourceCode (src), getLocalBounds().withTrimmedBottom (3), juce::Justification::centred, 1, 0.8f);   // meme taille partout ; un code trop long (M10) se resserre seulement
     juce::ignoreUnused (bip);
 }
 
@@ -95,6 +95,7 @@ void ModChip::mouseDown (const juce::MouseEvent& e)
     if (e.mods.isPopupMenu()) { showMenu(); return; }
     startAmt = proc.engine.slots[(size_t) slot].amt.load();
     dragging = true;
+    if (auto* k = dynamic_cast<ModKnob*> (getParentComponent())) k->selectArc (slot);
     showOnKnob (true);
 }
 
@@ -476,10 +477,10 @@ void ModKnob::resized()
     if (n == 0) return;
     int cw = 30;
     int perRow = juce::jmax (1, (getWidth() - 4 + gap) / (cw + gap));
-    if (n <= 3)   // 1.1.85 : jusqu'a 3 pastilles, toutes sur une ligne (la 3e ne sort plus du cadre)
+    if (oneRowChips && n <= 3)   // 1.1.85 : filtres et Biband seulement : jusqu'a 3 pastilles sur une ligne (la 3e ne sort plus du cadre)
     {
         perRow = n;
-        cw = juce::jlimit (18, 30, (getWidth() - 4 - (n - 1) * gap) / n);
+        cw = juce::jlimit (22, 30, (getWidth() - 4 - (n - 1) * gap) / n);
     }
     else if (n > 2 * perRow)   // beaucoup d'assignations : pastilles plus etroites, toujours deux lignes
     {
@@ -630,9 +631,12 @@ void ModKnob::paintOverChildren (juce::Graphics& g)
     // cadre du composant (avant : jusqu'a 3 anneaux empiles, coupes en haut et sur les cotes)
     const float r0 = (float) knob * 0.5f + 0.5f;
     const float pos = (float) slider.valueToProportionOfLength (slider.getValue());
-    if (shownSlot >= 0)
+    int arc = -1;   // la source choisie d'un clic (sinon la plus recente) : son arc reste affiche
+    for (auto* ch : chips) if (ch->slot == arcSlot) arc = arcSlot;
+    if (arc < 0 && ! chips.isEmpty()) arc = chips.getLast()->slot;
+    if (arc >= 0)
     {
-        const auto& s = proc.engine.slots[(size_t) shownSlot];
+        const auto& s = proc.engine.slots[(size_t) arc];
         const int src = s.src.load();
         if (src >= 0 && s.target.load() == target)
         {
@@ -760,6 +764,7 @@ void ModKnob::itemDropped (const SourceDetails& d)
     const int src = d.description.toString().fromFirstOccurrenceOf (":", false, false).getIntValue();
     static const int tPitch = Params::modTargetIndex ("pitch");
     proc.addMod (src, target, target == tPitch ? 12.0f / 72.0f : 0.3f, 0);   // PITCH : une octave   // nouvelle assignation : unipolaire (choix de l'utilisateur)
+    arcSlot = -1;   // 1.1.85 : la nouvelle assignation (la plus recente) montre son arc
     repaint();
 }
 

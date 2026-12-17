@@ -114,7 +114,7 @@ inline const Def& moreDef (int type)
             { "la", "Niveau A", "NIVEAU A", -36, 12, 0, 0, uDb, true }, { "lb", "Niveau B", "NIVEAU B", -36, 12, 0, 0, uDb, true },
             { "pa", "Pan A", "PAN A", -1, 1, 0, 0, uPan, false }, { "pb", "Pan B", "PAN B", -1, 1, 0, 0, uPan, false } } },
         // 1.1.85 : Cassette (derniere : les identifiants des autres ne bougent pas)
-        { "ca", "cassette", "Cassette", "CASSETTE", 0xffffd9a0, 0xffe0a458, 0xff7a4a10,
+        { "ca", "cassette", "Analogique", "ANALOG", 0xffffd9a0, 0xffe0a458, 0xff7a4a10,
           { "Ferrite", "Chrome", "M\xc3\xa9tal" }, 0, 8,
           { { "wow", "Wow", "WOW", 0, 1, 0.3f, 0, uPct, true }, { "flutter", "Flutter", "FLUTTER", 0, 1, 0.25f, 0, uPct, true },
             { "buzz", "Buzz", "BUZZ", 0, 1, 0.2f, 0, uPct, true }, { "hiss", "Souffle", "SOUFFLE", 0, 1, 0.35f, 0, uPct, true },

@@ -127,7 +127,7 @@ private:
         fill (0xffd8cdb4); g.fillRoundedRectangle (40.0f, 26.0f, 360.0f, 92.0f, 8.0f);
         g.setColour (colour (fxId)); g.fillRoundedRectangle (40.0f, 26.0f, 360.0f, 22.0f, 8.0f);
         fill (0xff412402); g.setFont (Soft::font (12.0f, true));
-        g.drawText (U8 ("AXONE \xc2\xb7 CASSETTE"), 54, 28, 240, 18, juce::Justification::centredLeft);
+        g.drawText (TR (U8 ("AXONE \xc2\xb7 ANALOGIQUE")), 54, 28, 240, 18, juce::Justification::centredLeft);
         fill (0xff8a7f66); for (float y : { 68.0f, 86.0f, 104.0f }) g.drawLine (54.0f, y, 386.0f, y, 1.0f);
         fill (0xff181b21); g.fillRoundedRectangle (92.0f, 78.0f, 256.0f, 90.0f, 45.0f);
         fill (0xff3a414e); g.drawRoundedRectangle (92.0f, 78.0f, 256.0f, 90.0f, 45.0f, 2.0f);

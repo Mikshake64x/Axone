@@ -89,6 +89,10 @@ public:
     // molette devient la valeur atteinte par la modulation (-1 : valeur du bouton)
     void showModSlot (int s) { if (s != shownSlot) { shownSlot = s; repaint(); } }
     int shownSlot = -1;
+    // 1.1.85 : arc de modulation affiche autour du potard = celui de la pastille cliquee en dernier (il reste apres le relachement)
+    int arcSlot = -1;
+    void selectArc (int slot) { if (slot != arcSlot) { arcSlot = slot; repaint(); } }
+    bool oneRowChips = false;   // filtres et Biband : jusqu'a 3 pastilles sur une seule ligne
     juce::String modValueText (int slot, bool full) const;
     void tickLive (const float* mods = nullptr);   // repere de la valeur modulee (macros, LFO) : repeint s'il bouge
     // 1.1.48 : double-clic sur le nom ou la valeur -> on tape un nombre (Entree / clic ailleurs : valider, Echap : annuler)

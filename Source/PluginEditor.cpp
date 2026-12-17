@@ -411,6 +411,8 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
             juce::Timer::callAfterDelay (2500, [safe = juce::Component::SafePointer<AxonePanel> (this), m = juce::jlimit (0, 9, hlEnv.getIntValue() - 1)]
             { if (safe != nullptr) safe->showAssignments (SynthEngine::srcMacro0 + m, safe->badges[m]); });
     }
+    if (juce::SystemStats::getEnvironmentVariable ("AXONE_SHOW_ABOUT", {}).isNotEmpty())   // captures de verification
+        juce::Timer::callAfterDelay (1500, [safe = juce::Component::SafePointer<AxonePanel> (this)] { if (safe != nullptr) safe->openAbout(); });
     if (juce::SystemStats::getEnvironmentVariable ("AXONE_SHOW_BROWSER", {}).isNotEmpty())   // captures de verification
         juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<AxonePanel> (this)] { if (safe != nullptr) safe->openBrowser(); });
     browser = std::make_unique<PresetBrowser> (proc);
@@ -559,6 +561,7 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
         addAndMakeVisible (*u.view);
         u.knobs = { addKnob (pre + "cut", TR ("COUPURE"), 52), addKnob (pre + "res", TR (U8 ("R\xc3\x89SO.")), 52), addKnob (pre + "drive", "DRIVE", 52),
                     addKnob (pre + "key", TR ("SUIVI"), 52), addKnob (pre + "vowel", TR ("VOYELLE"), 52) };
+        for (auto* k : u.knobs) k->oneRowChips = true;   // 1.1.85 : filtres : 3 pastilles sur une ligne
     }
     route.addItemList ({ TR (U8 ("Parall\xc3\xa8le")), TR (U8 ("S\xc3\xa9rie F1 > F2")), TR ("Patch libre") }, 1);
     route.setItemEnabled (3, false);
@@ -643,6 +646,7 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
     monoBtn.setTooltip (TR (U8 ("Sous la coupure, le son reste mono (pas de probl\xc3\xa8me de phase dans les graves)")));
     uKnobs = { addKnob ("u_voices", TR ("VOIX"), 50), addKnob ("u_detune", TR (U8 ("D\xc3\x89" "SACCORD")), 50), addKnob ("u_width", TR ("LARGEUR"), 50),
                addKnob ("u_cut", TR ("COUPURE"), 50), addKnob ("u_mix", "MIX", 50), addKnob ("u_phase", "PHASE", 50) };
+    for (auto* k : uKnobs) k->oneRowChips = true;   // 1.1.85
 
     // ---- glide + master
     addToggle (glideOn, "g_on");

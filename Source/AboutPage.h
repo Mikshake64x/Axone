@@ -110,7 +110,7 @@ private:
             g.fillRect (cap);
             auto t = card.reduced (14.0f, 12.0f);
             g.setColour (juce::Colours::white.withAlpha (0.9f));
-            g.setFont (Soft::font (12.0f, true).withExtraKerningFactor (0.12f));
+            g.setFont (Soft::font (13.0f, true).withExtraKerningFactor (0.12f));
             g.drawText (role, t.removeFromBottom (15.0f), juce::Justification::bottomLeft, false);
             g.setColour (juce::Colours::white);
             g.setFont (Soft::font (19.0f, true).withExtraKerningFactor (0.14f));
@@ -138,14 +138,14 @@ private:
         void head (const juce::String& s)
         {
             if (area.getY() > 330.0f) area.removeFromTop (6.0f);
-            text (s, Soft::font (14.0f, true), Soft::accent, 0.0f, 6.0f);
+            text (s, Soft::font (17.5f, true), Soft::accent, 0.0f, 7.0f);
         }
-        void para (const juce::String& s) { text (s, Soft::font (12.5f), Soft::muted, 0.0f, 7.0f); }
+        void para (const juce::String& s) { text (s, Soft::font (15.5f), Soft::muted, 0.0f, 8.0f); }
         void bullet (const juce::String& s)
         {
             g.setColour (Soft::accent);
             g.fillEllipse (area.getX(), area.getY() + 6.0f, 4.5f, 4.5f);
-            text (s, Soft::font (12.5f), Soft::muted, 12.0f, 1.0f);
+            text (s, Soft::font (15.5f), Soft::muted, 12.0f, 1.0f);
         }
     };
 
@@ -176,7 +176,7 @@ private:
             a.setWordWrap (juce::AttributedString::none);
             a.draw (g, header.withHeight (34.0f));
             g.setColour (Soft::ink);
-            g.setFont (Soft::font (11.0f, true));
+            g.setFont (Soft::font (13.0f, true));
             g.drawText ("v" + juce::String (ProjectInfo::versionString), header.withHeight (34.0f), juce::Justification::centredRight, false);
         }
         g.setColour (Soft::accent);
@@ -184,27 +184,27 @@ private:
         r.removeFromTop (18.0f);
 
         // ---- le duo
-        auto team = r.removeFromTop (232.0f);
-        portrait (g, team.removeFromLeft (186.0f), image (BinaryData::about_mikshake_about_crop_jpg, BinaryData::about_mikshake_about_crop_jpgSize),
+        auto team = r.removeFromTop (196.0f);
+        portrait (g, team.removeFromLeft (158.0f), image (BinaryData::about_mikshake_about_crop_jpg, BinaryData::about_mikshake_about_crop_jpgSize),
                   "MIKSHAKE", TR ("DEVELOPMENT"));
         team.removeFromLeft (16.0f);
-        portrait (g, team.removeFromLeft (186.0f), image (BinaryData::about_sunny_crop_jpg, BinaryData::about_sunny_crop_jpgSize),
+        portrait (g, team.removeFromLeft (158.0f), image (BinaryData::about_sunny_crop_jpg, BinaryData::about_sunny_crop_jpgSize),
                   "SUNNY", TR ("DESIGN"));
         team.removeFromLeft (30.0f);
         {
-            const auto card = team.withSizeKeepingCentre (team.getWidth(), 126.0f).withWidth (640.0f);
+            const auto card = team.withSizeKeepingCentre (team.getWidth(), 150.0f).withWidth (680.0f);
             Soft::raised (g, card, 14.0f, 9);
             Column c { g, card.reduced (22.0f, 18.0f) };
-            c.text (TR ("One synthesizer. A few obsessions. Far too many ideas."), Soft::font (15.5f, true), Soft::accent, 0.0f, 8.0f);
+            c.text (TR ("One synthesizer. A few obsessions. Far too many ideas."), Soft::font (18.0f, true), Soft::accent, 0.0f, 8.0f);
             c.text (TR ("AXONE is made by two people: Mikshake writes the code, Sunny designs everything you see."),
-                    Soft::font (13.0f), Soft::muted, 0.0f, 12.0f);
+                    Soft::font (15.5f), Soft::muted, 0.0f, 12.0f);
             c.text (TR ("At first, we just wanted to import a few wavetables. And here we are."),
-                    juce::Font (juce::FontOptions ("Georgia", 17.0f, juce::Font::italic)), Soft::ink, 0.0f, 0.0f);
+                    juce::Font (juce::FontOptions ("Georgia", 19.0f, juce::Font::italic)), Soft::ink, 0.0f, 0.0f);
         }
         r.removeFromTop (16.0f);
 
         // ---- pied de page
-        auto footer = r.removeFromBottom (66.0f);
+        auto footer = r.removeFromBottom (72.0f);
         g.setColour (Soft::track);
         g.fillRect (footer.getX(), footer.getY(), footer.getWidth(), 1.0f);
         footer.removeFromTop (10.0f);
@@ -222,22 +222,22 @@ private:
                 g.drawImage (scaled (sig, s), s, juce::RectanglePlacement::stretchToFit, true);   // encre teintee au theme
                 footer.removeFromLeft (s.getWidth() + 14.0f);
             }
-            const auto font = Soft::font (12.5f, true);
+            const auto font = Soft::font (15.5f, true);
             float x = footer.getX();
             const char* names[2] = { "sidekeysystem.com", "Side Key Hub" };
             for (int i = 0; i < 2; ++i)
             {
                 const float w = juce::GlyphArrangement::getStringWidth (font, names[i]) + 2.0f;
-                links[i] = { x, footer.getY() + 8.0f, w, 18.0f };
+                links[i] = { x, footer.getY() + 6.0f, w, 20.0f };
                 g.setColour (Soft::accent);
                 g.setFont (font);
                 g.drawText (names[i], links[i], juce::Justification::centredLeft, false);
                 x += w + 18.0f;
             }
             g.setColour (Soft::muted);
-            g.setFont (Soft::font (10.0f));
+            g.setFont (Soft::font (12.0f));
             g.drawText (juce::String (juce::CharPointer_UTF8 ("\xc2\xa9 2026 Side Key System. ")) + TR ("All rights reserved.") + juce::String (juce::CharPointer_UTF8 ("   \xe2\x80\xa2   ")) + TR ("Made in France"),
-                        juce::Rectangle<float> (footer.getX(), footer.getY() + 28.0f, footer.getWidth(), 14.0f), juce::Justification::centredLeft, false);
+                        juce::Rectangle<float> (footer.getX(), footer.getY() + 30.0f, footer.getWidth(), 16.0f), juce::Justification::centredLeft, false);
         }
 
         // ---- trois colonnes
