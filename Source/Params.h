@@ -43,6 +43,11 @@ namespace Params
     }
     // sources de modulation : ENV 1..3, LFO 1..3, macros 1..8
     constexpr int kNumSources = kNumEnvs + kNumLfos + kNumMacros;
+    // 1.1.87 : Arpegiateur. Gammes (nom + intervalles en demi-tons depuis la tonique) ; les pas sont des degres de la gamme.
+    struct ArpScale { const char* name; std::vector<int> steps; };
+    const std::vector<ArpScale>& arpScales();
+    constexpr int kArpSteps = 16, kArpRows = 10;   // 16 pas, 10 lignes (degres) dans la grille
+    inline int arpSemis (const ArpScale& s, int row) { const int n = (int) s.steps.size(); return s.steps[(size_t) (row % n)] + 12 * (row / n); }
     const juce::StringArray& filterTypeNames();
     const std::vector<int>& filterTypeMenuOrder();   // 1.1.56 : ordre du menu (index des types)
     juce::AudioProcessorValueTreeState::ParameterLayout createLayout();

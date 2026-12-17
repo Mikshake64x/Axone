@@ -384,7 +384,44 @@ namespace Params
             l.add (std::make_unique<APF> (juce::ParameterID { "l" + juce::String (k) + "_drift", 1 }, "LFO " + juce::String (k) + U8 (" D\xc3\xa9rive"),
                                           juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, fmt (pct)));
         }
+        // 1.1.87 : Arpegiateur (a la toute fin : rien ne bouge avant). Eteint par defaut : les sons existants ne changent pas.
+        l.add (std::make_unique<APB> (juce::ParameterID { "arp_on", 1 }, "Arp On", false));
+        {
+            juce::StringArray sn;
+            for (auto& s : arpScales()) sn.add (juce::String::fromUTF8 (s.name));
+            l.add (std::make_unique<APC> (juce::ParameterID { "arp_scale", 1 }, "Arp Gamme", sn, 1));
+        }
+        l.add (std::make_unique<API> (juce::ParameterID { "arp_root", 1 }, "Arp Tonique", 0, 11, 0));
+        l.add (std::make_unique<APC> (juce::ParameterID { "arp_rate", 1 }, "Arp Vitesse", juce::StringArray { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32" }, 3));
+        l.add (std::make_unique<APC> (juce::ParameterID { "arp_dir", 1 }, "Arp Sens", juce::StringArray { "Montant", "Descendant", "Ping-pong", U8 ("Al\xc3\xa9""atoire") }, 0));
+        l.add (std::make_unique<API> (juce::ParameterID { "arp_len", 1 }, "Arp Pas", 1, kArpSteps, kArpSteps));
+        l.add (std::make_unique<APF> (juce::ParameterID { "arp_gate", 1 }, U8 ("Arp Dur\xc3\xa9""e"), juce::NormalisableRange<float> (0.1f, 1.0f), 0.7f, fmt (pct)));
+        l.add (std::make_unique<APF> (juce::ParameterID { "arp_swing", 1 }, "Arp Swing", juce::NormalisableRange<float> (0.0f, 0.5f), 0.0f, fmt (pct)));
+        l.add (std::make_unique<APF> (juce::ParameterID { "arp_tempo", 1 }, "Arp Tempo", juce::NormalisableRange<float> (40.0f, 240.0f, 1.0f), 120.0f,
+                                      fmt ([] (float v) { return juce::String (juce::roundToInt (v)) + " BPM"; })));
+        {
+            static const int def[kArpSteps] { 0, 2, 4, 6, 4, 2, 0, 3, 5, 7, 5, 3, 1, 4, 6, 7 };
+            for (int i = 0; i < kArpSteps; ++i)
+                l.add (std::make_unique<API> (juce::ParameterID { "arp_s" + juce::String (i + 1), 1 }, "Arp Pas " + juce::String (i + 1), -1, kArpRows - 1, def[i]));
+            for (int i = 0; i < kArpSteps; ++i)
+                l.add (std::make_unique<APF> (juce::ParameterID { "arp_v" + juce::String (i + 1), 1 }, U8 ("Arp V\xc3\xa9locit\xc3\xa9 ") + juce::String (i + 1),
+                                              juce::NormalisableRange<float> (0.0f, 1.0f), i % 4 == 0 ? 1.0f : 0.65f, fmt (pct)));
+        }
         return l;
+    }
+
+    const std::vector<ArpScale>& arpScales()
+    {
+        static const std::vector<ArpScale> s {
+            { "Majeure", { 0, 2, 4, 5, 7, 9, 11 } }, { "Mineure", { 0, 2, 3, 5, 7, 8, 10 } }, { "Mineure harm.", { 0, 2, 3, 5, 7, 8, 11 } },
+            { "Mineure m\xc3\xa9l.", { 0, 2, 3, 5, 7, 9, 11 } }, { "Dorien", { 0, 2, 3, 5, 7, 9, 10 } }, { "Phrygien", { 0, 1, 3, 5, 7, 8, 10 } },
+            { "Lydien", { 0, 2, 4, 6, 7, 9, 11 } }, { "Mixolydien", { 0, 2, 4, 5, 7, 9, 10 } }, { "Locrien", { 0, 1, 3, 5, 6, 8, 10 } },
+            { "Penta. maj.", { 0, 2, 4, 7, 9 } }, { "Penta. min.", { 0, 3, 5, 7, 10 } }, { "Blues", { 0, 3, 5, 6, 7, 10 } },
+            { "Tons entiers", { 0, 2, 4, 6, 8, 10 } }, { "Diminu\xc3\xa9""e", { 0, 2, 3, 5, 6, 8, 9, 11 } }, { "Hongroise", { 0, 2, 3, 6, 7, 8, 11 } },
+            { "Arabe", { 0, 1, 4, 5, 7, 8, 11 } }, { "Hirajoshi", { 0, 2, 3, 7, 8 } }, { "Flamenco", { 0, 1, 4, 5, 7, 8, 10 } },
+            { "Bebop", { 0, 2, 4, 5, 7, 9, 10, 11 } }, { "\xc3\x89nigmatique", { 0, 1, 4, 6, 8, 10, 11 } }, { "Chromatique", { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 } },
+            { "Quintes", { 0, 7 } }, { "Octaves", { 0 } }, { "Accord min7", { 0, 3, 7, 10 } } };
+        return s;
     }
 
     const juce::StringArray& filterTypeNames()

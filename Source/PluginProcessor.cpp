@@ -29,6 +29,7 @@ AxoneProcessor::AxoneProcessor()
       engine (apvts)
 {
     numParams = getParameters().size();
+    bindArp();
     for (int k = 0; k < Fx::kInst; ++k)
         for (auto* b : { "co_ni", "co_no" }) apvts.addParameterListener (Fx::pid (b, k), &consoleWatch);
     syncConsolePorts();
@@ -973,6 +974,11 @@ void AxoneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     }
 
     kbState.processNextMidiBuffer (midi, 0, buffer.getNumSamples(), true);   // 1.1.84 : clavier d'ordinateur
+    {   // 1.1.87 : l'arpegiateur transforme les notes tenues en notes jouees pas a pas (eteint : ne touche a rien)
+        Arp::Settings as;
+        arpSettings (as);
+        arp.process (midi, buffer.getNumSamples(), getSampleRate(), arpBpm(), as);
+    }
     engine.tuneA4.store (tuneA4);
     if (const int tc = testChord.load(); tc == 1 || tc == 8)   // verification seulement (AXONE_CHORD) : un accord tenu (4 ou 8 notes)
     {
@@ -1492,4 +1498,30 @@ AxoneProcessor::~AxoneProcessor()
 {
     for (int k = 0; k < Fx::kInst; ++k)
         for (auto* b : { "co_ni", "co_no" }) apvts.removeParameterListener (Fx::pid (b, k), &consoleWatch);
+}
+
+// 1.1.87 : reglages de l'arpegiateur lus dans les parametres (valeurs brutes, sans allocation)
+void AxoneProcessor::bindArp()
+{
+    auto g = [this] (const juce::String& id) { return apvts.getRawParameterValue (id); };
+    arpRaw.on = g ("arp_on"); arpRaw.scale = g ("arp_scale"); arpRaw.root = g ("arp_root"); arpRaw.rate = g ("arp_rate"); arpRaw.dir = g ("arp_dir");
+    arpRaw.len = g ("arp_len"); arpRaw.gate = g ("arp_gate"); arpRaw.swing = g ("arp_swing"); arpRaw.tempo = g ("arp_tempo");
+    for (int i = 0; i < Params::kArpSteps; ++i) { arpRaw.st[i] = g ("arp_s" + juce::String (i + 1)); arpRaw.v[i] = g ("arp_v" + juce::String (i + 1)); }
+}
+
+void AxoneProcessor::arpSettings (Arp::Settings& s) const
+{
+    const auto& r = arpRaw;
+    s.on = r.on->load() > 0.5f;
+    s.scale = juce::roundToInt (r.scale->load()); s.root = juce::roundToInt (r.root->load()); s.rate = juce::roundToInt (r.rate->load());
+    s.dir = juce::roundToInt (r.dir->load()); s.length = juce::roundToInt (r.len->load());
+    s.gate = r.gate->load(); s.swing = r.swing->load();
+    for (int i = 0; i < Params::kArpSteps; ++i) { s.step[i] = juce::roundToInt (r.st[i]->load()); s.vel[i] = r.v[i]->load(); }
+}
+
+double AxoneProcessor::arpBpm() const
+{
+    if (wrapperType == juce::AudioProcessor::wrapperType_Standalone)
+        return (double) arpRaw.tempo->load();
+    return hostBpm.load();
 }

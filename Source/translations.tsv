@@ -1010,3 +1010,34 @@ Charger sur le son actuel		Load onto the current sound
 Supprimer le bloc		Delete the block
 Analogique		Analogue
 AXONE · ANALOGIQUE		AXONE · ANALOGUE
+ARPÉGIATEUR		ARPEGGIATOR
+PAS		STEPS
+DURÉE		GATE
+GAMME		SCALE
+TONIQUE		ROOT
+VÉLOCITÉ		VELOCITY
+PAS · une case par pas, chaque ligne est une note de la gamme (la tonique en couleur)		STEPS · one cell per step, each row is a note of the scale (root in colour)
+tempo de l'hôte		host tempo
+Tape le tempo en rythme (version autonome)		Tap the tempo (standalone version)
+Arpégiateur : rejoue les notes tenues pas à pas, dans la gamme de ton choix		Arpeggiator: replays the held notes step by step, in the scale you choose
+Majeure		Major
+Mineure		Minor
+Mineure harm.		Harmonic minor
+Mineure mél.		Melodic minor
+Dorien		Dorian
+Phrygien		Phrygian
+Lydien		Lydian
+Mixolydien		Mixolydian
+Locrien		Locrian
+Penta. maj.		Major pent.
+Penta. min.		Minor pent.
+Tons entiers		Whole tone
+Diminuée		Diminished
+Hongroise		Hungarian
+Énigmatique		Enigmatic
+Chromatique		Chromatic
+Quintes		Fifths
+Accord min7		Min7 chord
+Aléatoire		Random
+Montant		Up
+Descendant		Down

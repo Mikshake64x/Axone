@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "Params.h"
+#include "Arp.h"
 #include "Wavetable.h"
 #include "SynthEngine.h"
 #include "ScopeHost.h"
@@ -183,6 +184,16 @@ public:
     std::atomic<float> clipLevel { 0.0f };   // activite du soft clip (touche du master)
     // tempo de l'hote (diode qui clignote)
     std::atomic<double> hostBpm { 120.0 }, hostPpq { 0.0 };
+    // 1.1.87 : arpegiateur (voir Arp.h) ; reglages relus a chaque bloc depuis les parametres
+    Arp arp;
+    struct ArpRaw
+    {
+        std::atomic<float> *on = nullptr, *scale = nullptr, *root = nullptr, *rate = nullptr, *dir = nullptr, *len = nullptr, *gate = nullptr, *swing = nullptr, *tempo = nullptr;
+        std::atomic<float>* st[Params::kArpSteps] {}; std::atomic<float>* v[Params::kArpSteps] {};
+    } arpRaw;
+    void bindArp();
+    void arpSettings (Arp::Settings& s) const;
+    double arpBpm() const;   // autonome : le tempo de la page Arpegiateur ; en hote : celui de l'hote
     std::atomic<bool> hostPlaying { false };
 
     // ---- preregalges par theme (Presets.cpp)

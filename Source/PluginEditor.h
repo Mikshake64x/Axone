@@ -11,6 +11,7 @@
 #include "PresetBrowser.h"
 #include "ComputerKeys.h"
 #include "HubSendUi.h"
+#include "ArpPage.h"
 #include "PatchView.h"
 #include "HeaderButtons.h"
 #include "UniScope.h"
@@ -156,6 +157,9 @@ private:
     void fadeStudio (bool on);            // 1.1.60 : Studio de tables, meme fondu que le PATCH
     void setStudioMode (bool on);
     bool studioOpen() const { return studio != nullptr && studio->isVisible(); }
+    void fadeArp (bool on);               // 1.1.87 : page Arpegiateur, meme fondu
+    void setArpMode (bool on);
+    bool arpOpen() const { return arpPage != nullptr && arpPage->isVisible(); }
     bool coverOpen() const;               // une vue couvre la zone de gauche (patch, effet, presets, studio)
     std::unique_ptr<ThemeFade> themeFade;
     Soft::InsetFrame scopeFrame, uniFrame, merlinFrame;   // creux du LFO sur l'oscilloscope, l'unisson et les modules
@@ -406,6 +410,8 @@ private:
     std::unique_ptr<PatchView> patch;
     juce::TextButton studioBtn { "STUDIO" };   // 1.1.60 : Studio de tables
     std::unique_ptr<TableStudio> studio;
+    juce::TextButton arpBtn { "ARP" };   // 1.1.87 : arpegiateur
+    std::unique_ptr<ArpPage> arpPage;
     AxoneOptions options;   // tiroir Options, par-dessus tout
     AboutPage about;   // clic sur le logo : par-dessus tout
     LogoHit logoHit;

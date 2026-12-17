@@ -48,7 +48,7 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
     catBtn.setTooltip (TR (U8 ("Th\xc3\xa8me parcouru par les fl\xc3\xa8" "ches")));
     nameBtn.setTooltip (TR (U8 ("Ouvrir le navigateur de pr\xc3\xa9r\xc3\xa9glages")));
     for (auto* b : { &prevBtn, &nextBtn, &catBtn, &nameBtn, &saveBtn }) addAndMakeVisible (b);
-    for (auto* b : std::initializer_list<juce::Button*> { &prevBtn, &nextBtn, &catBtn, &nameBtn, &undoBtn, &redoBtn, &patchBtn, &studioBtn, &audioBtn })
+    for (auto* b : std::initializer_list<juce::Button*> { &prevBtn, &nextBtn, &catBtn, &nameBtn, &undoBtn, &redoBtn, &patchBtn, &studioBtn, &arpBtn, &audioBtn })
         b->getProperties().set ("hdr", 1);   // 1.1.75 : en-tete en couleur
     saveBtn.getProperties().set ("hdr", 2);  // Enregistrer en rouge
     // 1.1.55 : plus de bouton "i" dans l'en-tete (la fiche du son est dans le gestionnaire de presets)
@@ -69,6 +69,16 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
     studio->onClose = [this] { fadeStudio (false); };
     studio->onTablesChanged = [this] { fillTableBox (0); fillTableBox (1); };
     addChildComponent (*studio);
+    // 1.1.87 : arpegiateur (bouton a gauche de STUDIO, meme fondu)
+    arpBtn.setClickingTogglesState (false);
+    arpBtn.setTooltip (TR (U8 ("Arp\xc3\xa9giateur : rejoue les notes tenues pas \xc3\xa0 pas, dans la gamme de ton choix")));
+    arpBtn.onClick = [this] { fadeArp (! arpOpen()); };
+    addAndMakeVisible (arpBtn);
+    arpPage = std::make_unique<ArpPage> (proc);
+    arpPage->onClose = [this] { fadeArp (false); };
+    addChildComponent (*arpPage);
+    if (juce::SystemStats::getEnvironmentVariable ("AXONE_SHOW_ARP", {}).isNotEmpty())   // verification
+        juce::Timer::callAfterDelay (1500, [safe = juce::Component::SafePointer<AxonePanel> (this)] { if (safe != nullptr) safe->setArpMode (true); });
     if (juce::SystemStats::getEnvironmentVariable ("AXONE_STUDIO", {}).isNotEmpty())   // verification : le studio s'ouvre 3 s apres
         juce::Timer::callAfterDelay (3000, [safe = juce::Component::SafePointer<AxonePanel> (this)] { if (safe != nullptr) safe->fadeStudio (true); });
     if (juce::SystemStats::getEnvironmentVariable ("AXONE_SHOW_PATCH", {}).isNotEmpty())
@@ -1315,14 +1325,16 @@ void AxonePanel::resized()
     // en-tete
     optionsBtn.setBounds (kInner - pad - 44, 20, 44, 40);
     int hx = optionsBtn.getX() - 8;
-    if (standalone) { audioBtn.setBounds (hx - 136, 20, 136, 40); hx = audioBtn.getX() - 8; }
-    patchBtn.setBounds (hx - 104, 20, 104, 40);
-    studioBtn.setBounds (patchBtn.getX() - 8 - 112, 20, 112, 40);
-    sizeBox.setBounds (studioBtn.getX() - 8 - 96, 25, 96, 30);
+    if (standalone) { audioBtn.setBounds (hx - 112, 20, 112, 40); hx = audioBtn.getX() - 8; }
+    patchBtn.setBounds (hx - 92, 20, 92, 40);
+    studioBtn.setBounds (patchBtn.getX() - 8 - 104, 20, 104, 40);
+    arpBtn.setBounds (studioBtn.getX() - 8 - 64, 20, 64, 40);   // 1.1.87
+    sizeBox.setBounds (arpBtn.getX() - 8 - 76, 25, 76, 30);
     themeBtn.setBounds (206, 24, 60, 34);
-    tempo->setBounds (1114, 26, 104, 28);
+    tempo->setBounds (1108, 26, 94, 28);
     if (patch != nullptr) patch->setBounds (pad, 82, 1180, kH - 82 - pad);   // toute la zone de gauche
     if (studio != nullptr) studio->setBounds (pad, 82, 1180, kH - 82 - pad);
+    if (arpPage != nullptr) arpPage->setBounds (pad, 82, 1180, kH - 82 - pad);
     options.setBounds (kW - AxoneOptions::kDrawerWidth, 0, AxoneOptions::kDrawerWidth, kH);
     catBtn.setBounds (448, 20, 116, 40);   // Tous, puis < nom >
     prevBtn.setBounds (568, 20, 42, 40);
@@ -2366,6 +2378,7 @@ void AxonePanel::closeBrowser()
     parkTables (coverOpen());
     if (patchOpen()) patch->toFront (false);
     if (studioOpen()) studio->toFront (false);
+    if (arpOpen()) arpPage->toFront (false);
     nameBtn.setToggleState (false, juce::dontSendNotification);
 }
 
@@ -2474,6 +2487,7 @@ void AxonePanel::openPad()
     if (fxOpen()) closeFx();
     if (patchOpen()) setPatchMode (false);
     if (studioOpen()) setStudioMode (false);
+    if (arpOpen()) setArpMode (false);
     if (options.isVisible()) closeOptions();
     if (browser != nullptr && browser->isVisible()) closeBrowser();
     parkTables (true);
@@ -2498,6 +2512,7 @@ void AxonePanel::openFx (int id)
     closePad();
     if (patchOpen()) setPatchMode (false);
     if (studioOpen()) setStudioMode (false);
+    if (arpOpen()) setArpMode (false);
     if (options.isVisible()) closeOptions();
     if (browser != nullptr && browser->isVisible()) closeBrowser();
     parkTables (true);
@@ -2575,6 +2590,7 @@ void AxonePanel::setPatchMode (bool on)
     if (on && options.isVisible()) closeOptions();
     if (on && browser->isVisible()) closeBrowser();
     if (on && studioOpen()) setStudioMode (false);
+    if (on && arpOpen()) setArpMode (false);
     patch->setVisible (on);
     parkTables (coverOpen());
     if (on) { patch->toFront (false); patch->refreshIfChanged(); patch->repaint(); }
@@ -2610,6 +2626,7 @@ void AxonePanel::fadeStudio (bool on)
 void AxonePanel::setStudioMode (bool on)
 {
     if (on && patchOpen()) setPatchMode (false);
+    if (on && arpOpen()) setArpMode (false);
     if (on && fxOpen()) closeFx();
     if (on) closePad();
     if (on && options.isVisible()) closeOptions();
@@ -2621,9 +2638,49 @@ void AxonePanel::setStudioMode (bool on)
     updateSrcGl();
 }
 
+// 1.1.87 : page Arpegiateur
+void AxonePanel::fadeArp (bool on)
+{
+    if (themeFade != nullptr) themeFade->finish();
+    if (on == arpOpen()) return;
+    float sc = juce::Component::getApproximateScaleFactorForComponent (this);
+    if (auto* peer = getPeer()) sc *= (float) peer->getPlatformScaleFactor();
+    sc = juce::jmax (0.25f, sc);
+    if (! isShowing() || getWidth() <= 0) { setArpMode (on); return; }
+    juce::Image before = fadeSnapshot (sc);
+    setArpMode (on);
+    themeFade = std::make_unique<ThemeFade>();
+    themeFade->from = before;
+    addAndMakeVisible (*themeFade);
+    themeFade->setBounds (getLocalBounds());
+    arpBtn.toFront (false);
+    juce::Component::SafePointer<AxonePanel> safe (this);
+    themeFade->onDone = [safe]
+    {
+        if (safe == nullptr) return;
+        juce::MessageManager::callAsync ([safe] { if (safe != nullptr) safe->themeFade.reset(); });
+    };
+    themeFade->start (300.0);
+}
+
+void AxonePanel::setArpMode (bool on)
+{
+    if (on && patchOpen()) setPatchMode (false);
+    if (on && studioOpen()) setStudioMode (false);
+    if (on && fxOpen()) closeFx();
+    if (on) closePad();
+    if (on && options.isVisible()) closeOptions();
+    if (on && browser != nullptr && browser->isVisible()) closeBrowser();
+    arpPage->setVisible (on);
+    if (on) arpPage->toFront (false);
+    parkTables (coverOpen());
+    arpBtn.setToggleState (on, juce::dontSendNotification);
+    updateSrcGl();
+}
+
 bool AxonePanel::coverOpen() const
 {
-    return patchOpen() || fxOpen() || padOpen() || studioOpen() || (browser != nullptr && browser->isVisible());
+    return patchOpen() || fxOpen() || padOpen() || studioOpen() || arpOpen() || (browser != nullptr && browser->isVisible());
 }
 
 // Menu ROUTAGE du panneau filtres = raccourci vers les cables F1 > F2 / F1 > sortie
