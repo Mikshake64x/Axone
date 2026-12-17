@@ -178,21 +178,58 @@ float SynthEngine::previewValue (int target) const noexcept
     return modNorm (target, mods);
 }
 
-void SynthEngine::sumMods (float* mods, const Voice* v) const noexcept
+// 1.1.82 : fil audio : un cable neuf monte en 6 ms, un cable retire (fantome) descend en 6 ms
+void SynthEngine::tickModFades (int n) noexcept
 {
-    std::fill (mods, mods + numTargets, 0.0f);
+    const float step = (float) ((double) n / (0.006 * sr));
     for (auto& s : slots)
     {
-        const int src = s.src.load (std::memory_order_relaxed);
-        const int t = s.target.load (std::memory_order_relaxed);
+        const float f = s.fade.load (std::memory_order_relaxed);
+        if (f < 1.0f && s.src.load (std::memory_order_relaxed) >= 0) s.fade.store (juce::jmin (1.0f, f + step), std::memory_order_relaxed);
+    }
+    for (int k = ghostFifo.getNumReady(); k > 0; --k)
+    {
+        int a, b, c, d;
+        ghostFifo.prepareToRead (1, a, b, c, d);
+        if (b > 0)
+        {
+            const Ghost g = ghostQ[(size_t) a];
+            ghostFifo.finishedRead (1);
+            for (auto& gh : ghosts) if (gh.src < 0) { gh = g; break; }
+        }
+    }
+    for (auto& gh : ghosts)
+        if (gh.src >= 0) { gh.fade -= step; if (gh.fade <= 0.0f) gh.src = -1; }
+}
+
+void SynthEngine::sumMods (float* mods, const Voice* v, bool withGhosts) const noexcept
+{
+    std::fill (mods, mods + numTargets, 0.0f);
+    const int nGhost = withGhosts ? (int) ghosts.size() : 0;
+    for (int si = 0; si < (int) slots.size() + nGhost; ++si)
+    {
+        int src, t; float a, fade; bool bip;
+        if (si < (int) slots.size())
+        {
+            auto& s = slots[(size_t) si];
+            src = s.src.load (std::memory_order_relaxed);
+            t = s.target.load (std::memory_order_relaxed);
+            bip = s.bip.load (std::memory_order_relaxed);
+            a = s.amt.load (std::memory_order_relaxed);
+            fade = s.fade.load (std::memory_order_relaxed);
+        }
+        else
+        {
+            const auto& gh = ghosts[(size_t) (si - (int) slots.size())];
+            src = gh.src; t = gh.target; bip = gh.bip; a = gh.amt; fade = gh.fade;
+        }
         if (src < 0 || src >= Params::kNumSources || t < 0 || t >= numTargets) continue;
         float x = sourceValue (src, v);
         const bool lfo = src >= srcLfo0 && src < srcMacro0;
-        const bool bip = s.bip.load (std::memory_order_relaxed);
         if (lfo && ! bip) x = (x + 1.0f) * 0.5f;        // LFO unipolaire : 0..1
         else if (! lfo && bip) x = x * 2.0f - 1.0f;     // ENV / macro bipolaire : -1..1 autour du bouton
-        const float a = s.amt.load (std::memory_order_relaxed);
         float c = a * x;
+        if (fade < 1.0f) c *= fade;
         // 1.1.62 : une assignation ne depasse jamais la course de la molette : si la molette est
         // haute, l'envoi retrecit pour finir pile au maximum (plus de quart de tour mort sur la
         // macro) ; pareil vers le minimum. Dans la course : exactement comme avant.
@@ -614,14 +651,15 @@ void SynthEngine::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer&
     int act = 0;
     for (auto& v : voices) if (v.active()) ++act;
     activeVoices.store (act);
-    sumMods (blockMods, nullptr);   // 1.1.58 : pour le multi-effet
+    sumMods (blockMods, nullptr, true);   // 1.1.58 : pour le multi-effet
 }
 
 void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playing, double bpm, float* tL, float* tR)
 {
     // ---- modulations globales (LFO, macros, enveloppes de la derniere voix)
     float gm[kMaxTargets];
-    sumMods (gm, nullptr);
+    tickModFades (n);
+    sumMods (gm, nullptr, true);
 
     // ---- LFO
     const double dt = (double) n / sr;
@@ -826,7 +864,7 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
     {
         if (! v.active()) continue;
         float vm[kMaxTargets];
-        sumMods (vm, &v);
+        sumMods (vm, &v, true);
         for (int e = 0; e < Params::kNumEnvs; ++e)
             v.env[e].set (modNorm (tg.env[e][0], vm), modNorm (tg.env[e][1], vm), modNorm (tg.env[e][2], vm), modNorm (tg.env[e][3], vm), sr);
 
@@ -854,6 +892,8 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
             float s1, s2, so, pl, pr, pl2, pr2;
             double inc[kMaxUni + 1], inc2[kMaxUni + 1];
             float gl[kMaxUni], gr[kMaxUni];
+            bool trans = false;   // 1.1.82 : fondu des gains d'unisson (debut S -> fin E du bloc)
+            float glS[kMaxUni], grS[kMaxUni], glE[kMaxUni], grE[kMaxUni], mxS = 0.0f, mxE = 0.0f;
         } run[2];
         int nRun = 0;
 
@@ -892,7 +932,16 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
             r.tbl = tbl;
             r.oi = o;
             r.nf = tbl->numFrames;
-            r.nUni = (uniOn && uOsc[o]->load() > 0.5f) ? nUniSet : 1;
+            const int nT = (uniOn && uOsc[o]->load() > 0.5f) ? nUniSet : 1;
+            // 1.1.82 : le nombre de voix change (automation 1 -> 2...) : les gains fondent d'un bloc a
+            // l'autre (4 ms) au lieu de sauter ; les voix qui partent finissent leur fondu avant de s'arreter
+            const bool uTrans = ! fresh && (os.uN != nT || os.uFade);
+            int nProc = nT;
+            if (uTrans)
+                for (int j = kMaxUni - 1; j >= nProc; --j)
+                    if (os.ugl[j] != 0.0f || os.ugr[j] != 0.0f) { nProc = j + 1; break; }
+            r.nUni = nProc;
+            r.trans = uTrans;
             r.s1 = modNorm (tg.send1[o], vm);
             r.s2 = modNorm (tg.send2[o], vm);
             r.so = modNorm (tg.sendOut[o], vm);
@@ -901,13 +950,39 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
             double maxInc = r.inc[kMaxUni];
             for (int j = 0; j < r.nUni; ++j)
             {
-                const float sp = r.nUni == 1 ? 0.0f : (float) j / (float) (r.nUni - 1) * 2.0f - 1.0f;
+                float sp = nT == 1 ? (j == 0 ? 0.0f : (j & 1 ? 1.0f : -1.0f))
+                                   : juce::jmin (1.0f, (float) j / (float) (nT - 1) * 2.0f - 1.0f);
                 r.inc[j] = juce::jmin (0.999, f * std::pow (2.0, sp * detune / 1200.0) / sr);
                 maxInc = juce::jmax (maxInc, r.inc[j]);
+                if (j >= nT) { r.gl[j] = r.gr[j] = 0.0f; continue; }   // voix qui finit son fondu : cible 0
                 const float ang = (sp * width + 1.0f) * juce::MathConstants<float>::pi * 0.25f;
-                const float g = juce::MathConstants<float>::sqrt2 / std::sqrt ((float) r.nUni);
+                const float g = juce::MathConstants<float>::sqrt2 / std::sqrt ((float) nT);
                 r.gl[j] = std::cos (ang) * g;
                 r.gr[j] = std::sin (ang) * g;
+            }
+            if (uTrans)
+            {
+                const float tmx = nT > 1 ? mix : 0.0f;
+                bool settled = true;
+                for (int j = 0; j < r.nUni; ++j)
+                {
+                    r.glS[j] = os.ugl[j]; r.grS[j] = os.ugr[j];
+                    float el = r.glS[j] + (r.gl[j] - r.glS[j]) * smoothA, er = r.grS[j] + (r.gr[j] - r.grS[j]) * smoothA;
+                    if (std::abs (r.gl[j] - el) < 0.0005f && std::abs (r.gr[j] - er) < 0.0005f) { el = r.gl[j]; er = r.gr[j]; }
+                    else settled = false;
+                    r.glE[j] = os.ugl[j] = el; r.grE[j] = os.ugr[j] = er;
+                }
+                r.mxS = os.umx;
+                float em = r.mxS + (tmx - r.mxS) * smoothA;
+                if (std::abs (tmx - em) < 0.0005f) em = tmx; else settled = false;
+                r.mxE = os.umx = em;
+                os.uN = nT; os.uFade = ! settled;
+            }
+            else
+            {
+                if (fresh) { std::fill (std::begin (os.ugl), std::end (os.ugl), 0.0f); std::fill (std::begin (os.ugr), std::end (os.ugr), 0.0f); }
+                if (nT > 1) for (int j = 0; j < nT; ++j) { os.ugl[j] = r.gl[j]; os.ugr[j] = r.gr[j]; }
+                os.umx = nT > 1 ? mix : 0.0f; os.uN = nT; os.uFade = false;
             }
             const float k = std::exp (-bend * 3.0f);
             const float squeeze = juce::jmax (k, 1.0f / k);
@@ -1093,6 +1168,14 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
                                                  r.kA + (r.kB - r.kA) * t, r.phA + (r.phB - r.phA) * t, r.inc[kMaxUni]);
                 const float g = r.lvA + (r.lvB - r.lvA) * t;
                 const bool capThis = ri == capRun;
+                // 1.1.82 : fondu des gains d'unisson quand le nombre de voix change (sinon : gains du bloc)
+                const float* gLp = r.gl; const float* gRp = r.gr; float mixU = mix;
+                float gtl[kMaxUni], gtr[kMaxUni];
+                if (r.trans)
+                {
+                    for (int j = 0; j < r.nUni; ++j) { gtl[j] = r.glS[j] + (r.glE[j] - r.glS[j]) * t; gtr[j] = r.grS[j] + (r.grE[j] - r.grS[j]) * t; }
+                    gLp = gtl; gRp = gtr; mixU = r.mxS + (r.mxE - r.mxS) * t;
+                }
                 const size_t ui = (size_t) ((uw + (juce::uint32) i) & (juce::uint32) (kUniRing - 1));
                 float m, wl, wr;
                 if (r.tbl2 == nullptr)
@@ -1109,13 +1192,13 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
                         tabAtUni (A, ph, r.nUni, sv);
                         for (int j = 0; j < r.nUni; ++j)   // sommes dans l'ordre des voix (son identique)
                         {
-                            uL += sv[j] * r.gl[j];
-                            uR += sv[j] * r.gr[j];
+                            uL += sv[j] * gLp[j];
+                            uR += sv[j] * gRp[j];
                         }
                         advanceUni (ph, r.inc, r.nUni);
                         if (capThis) for (int j = 0; j < r.nUni; ++j) ring[(size_t) j * kUniRing + ui] = sv[j];
-                        wl = mix * uL + (1.0f - mix) * c;
-                        wr = mix * uR + (1.0f - mix) * c;
+                        wl = mixU * uL + (1.0f - mixU) * c;
+                        wr = mixU * uR + (1.0f - mixU) * c;
                     }
                     m = c * g;
                     wl *= g * r.pl;
@@ -1144,14 +1227,14 @@ void SynthEngine::renderChunk (float* L, float* R, int n, double ppq, bool playi
                         for (int j = 0; j < r.nUni; ++j)   // sommes dans l'ordre des voix (son identique)
                         {
                             const float sA = svA[j], sB = svB[j];
-                            uLA += sA * r.gl[j]; uRA += sA * r.gr[j];
-                            uLB += sB * r.gl[j]; uRB += sB * r.gr[j];
+                            uLA += sA * gLp[j]; uRA += sA * gRp[j];
+                            uLB += sB * gLp[j]; uRB += sB * gRp[j];
                         }
                         advanceUni (ph, r.inc, r.nUni);
                         if (! r.same) advanceUni (q, r.inc2, r.nUni);
                         if (capThis) for (int j = 0; j < r.nUni; ++j) ring[(size_t) j * kUniRing + ui] = svA[j] + mo * (svB[j] - svA[j]);
-                        aL = mix * uLA + (1.0f - mix) * cA; aR = mix * uRA + (1.0f - mix) * cA;
-                        bL = mix * uLB + (1.0f - mix) * cB; bR = mix * uRB + (1.0f - mix) * cB;
+                        aL = mixU * uLA + (1.0f - mixU) * cA; aR = mixU * uRA + (1.0f - mixU) * cA;
+                        bL = mixU * uLB + (1.0f - mixU) * cB; bR = mixU * uRB + (1.0f - mixU) * cB;
                     }
                     m  = cA * gA + cB * gB;
                     wl = aL * gA * r.pl + bL * gB * r.pl2;

@@ -102,13 +102,13 @@ juce::ValueTree AxoneProcessor::makePatch (const juce::String& name, const juce:
         }
     patch.appendChild (params, nullptr);
     juce::ValueTree mods ("MODS");
-    mods.setProperty ("srcv", 2, nullptr);   // 1.1.46 : numeros de source a 4 ENV + 4 LFO
+    mods.setProperty ("srcv", Params::kSrcVersion, nullptr);   // 1.1.82 : numeros de source a 4 ENV + 6 LFO
     mods.setProperty ("pitchv", 2, nullptr); // 1.1.58 : modulations de PITCH a l'echelle +-36
     for (auto& s : engine.slots)
         if (s.src.load() >= 0 && s.target.load() >= 0)
         {
             juce::ValueTree m ("M");
-            m.setProperty ("src", s.src.load(), nullptr);   // srcv 2 : 4 ENV + 4 LFO
+            m.setProperty ("src", s.src.load(), nullptr);   // srcv 3 : 4 ENV + 6 LFO
             m.setProperty ("target", Params::modTargets()[s.target.load()], nullptr);
             m.setProperty ("amt", s.amt.load(), nullptr);
             m.setProperty ("bip", s.bip.load(), nullptr);
@@ -150,9 +150,9 @@ void AxoneProcessor::applyPatch (const juce::ValueTree& patch)
             if (all[i]->getValue() != want[(size_t) i]) all[i]->setValueNotifyingHost (want[(size_t) i]);
     }
     migrateLink (patch.getProperty ("version").toString());
-    for (int i = 0; i < SynthEngine::kSlots; ++i) removeMod (i);
+    for (int i = 0; i < SynthEngine::kSlots; ++i) removeMod (i, false);
     const auto modsTree = patch.getChildWithName ("MODS");
-    const bool oldSources = (int) modsTree.getProperty ("srcv", 1) < 2;   // avant 1.1.46 : 3 ENV + 3 LFO
+    const int srcv = (int) modsTree.getProperty ("srcv", 1);   // 1 : 3 ENV + 3 LFO, 2 : 4 + 4, 3 : 4 ENV + 6 LFO
     const bool oldPitch = (int) modsTree.getProperty ("pitchv", 1) < 2;   // avant 1.1.58 : PITCH +-24
     static const int tPitch = Params::modTargetIndex ("pitch");
     for (auto m : modsTree)
@@ -160,13 +160,13 @@ void AxoneProcessor::applyPatch (const juce::ValueTree& patch)
         const int t = Params::modTargetIndex (m.getProperty ("target").toString());
         const int src = (int) m.getProperty ("src");
         const float amt = (float) m.getProperty ("amt") * (oldPitch && t == tPitch ? 48.0f / 72.0f : 1.0f);   // meme hauteur qu'avant
-        if (t >= 0) addMod (oldSources ? Params::migrateSource (src) : src, t, amt,
-                            m.hasProperty ("bip") ? ((bool) m.getProperty ("bip") ? 1 : 0) : -1);
+        if (t >= 0) addMod (Params::migrateSource (src, srcv), t, amt,
+                            m.hasProperty ("bip") ? ((bool) m.getProperty ("bip") ? 1 : 0) : -1, false);
     }
     {
         const auto mn = patch.getChildWithName ("MACRONAMES");
         for (int i = 0; i < Params::kNumMacros; ++i) macroNames[i] = mn.isValid() ? mn.getProperty ("m" + juce::String (i + 1)).toString() : juce::String();
-        ++macroNameVersion;
+        macroNamesChanged();
     }
     for (int o = 0; o < 2; ++o)
     {

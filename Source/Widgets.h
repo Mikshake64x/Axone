@@ -189,7 +189,7 @@ class FilterView : public InsetView
 public:
     FilterView (AxoneProcessor& p, juce::String prefix) : proc (p), pre (std::move (prefix)) { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
     void paint (juce::Graphics&) override;
-    bool needsRepaint();
+    bool needsRepaint (const float* mods);   // 1.1.82 : mods = modulations du tic (macros, LFO, ENV) : la courbe les suit
     // point de coupure : gauche/droite = coupure, haut/bas = resonance
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
@@ -202,7 +202,9 @@ private:
     AxoneProcessor& proc;
     juce::String pre;   // "f_" (filtre 1) ou "f2_" (filtre 2)
     std::array<std::atomic<float>*, 6> raw {};
-    std::array<juce::int64, 6> key { std::numeric_limits<juce::int64>::min() };
+    std::array<juce::int64, 9> key { std::numeric_limits<juce::int64>::min() };
+    int tCut = -1, tRes = -1, tVow = -1;   // cibles de modulation
+    float cutM = 0.0f, resM = 0.0f, vowM = 0.0f;   // valeurs modulees (= reglage si rien n'est assigne)
 };
 
 // Oscilloscope de sortie.

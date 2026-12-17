@@ -61,11 +61,18 @@ public:
     int oscTab[2] { 0, 0 };   // onglet Table 1 / Table 2 affiche (interface)
 
     // ---- matrice de modulation (thread UI)
-    int addMod (int src, int target, float amt = 0.3f, int bipolar = -1);   // bipolar -1 : LFO oui, le reste non
+    int addMod (int src, int target, float amt = 0.3f, int bipolar = -1, bool smooth = true);   // bipolar -1 : LFO oui, le reste non
     void setModBipolar (int slot, bool bip);
     juce::String macroNames[Params::kNumMacros];   // noms des macros (vide : MACRO n)
+    void macroNamesChanged()   // 1.1.82 : l'interface suit, l'hote relit les noms des parametres
+    {
+        ++macroNameVersion;
+        auto tell = [this] { updateHostDisplay (juce::AudioProcessor::ChangeDetails().withParameterInfoChanged (true)); };
+        if (juce::MessageManager::getInstance()->isThisTheMessageThread()) tell();
+        else juce::MessageManager::callAsync (tell);
+    }
     std::atomic<int> macroNameVersion { 0 };   // renvoie le slot, -1 si plein / deja la
-    void removeMod (int slot);
+    void removeMod (int slot, bool smooth = true);
     void setModAmount (int slot, float amt, bool fine = false);
     void clearModsFor (int target);
     // LINK table 1 <-> table 2 d'un oscillateur : un reglage qui se delie part de la valeur

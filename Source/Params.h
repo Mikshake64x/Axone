@@ -8,14 +8,38 @@ namespace Params
     // (20 Hz -> x0,08, 1 kHz -> x1, 20 kHz -> x7). Avant : bloque entre 250 Hz et 4 kHz.
     inline float formantShift (float cutHz) { return juce::jlimit (0.05f, 8.0f, std::pow (cutHz / 1000.0f, 0.65f)); }
 
-    constexpr int kNumEnvs = 4, kNumLfos = 4, kNumMacros = 10;   // 1.1.46 : 4 ENV + 4 LFO (avant 3 + 3)
-    constexpr int kLegacyEnvs = 3, kLegacyLfos = 3;
-    // numero de source d'un fichier d'avant la 1.1.46 (3 ENV, 3 LFO) -> numero actuel
-    inline int migrateSource (int s)
+    // 1.1.82 : une macro dont le nom suit celui choisi dans Axone (l'hote - Ableton... - l'affiche au lieu de "Macro n")
+    class MacroParam : public juce::AudioParameterFloat
     {
-        if (s < kLegacyEnvs) return s;
-        if (s < kLegacyEnvs + kLegacyLfos) return s - kLegacyEnvs + kNumEnvs;
-        return s - kLegacyEnvs - kLegacyLfos + kNumEnvs + kNumLfos;
+    public:
+        using juce::AudioParameterFloat::AudioParameterFloat;
+        std::function<juce::String()> nameFn;
+        juce::String getName (int maximumStringLength) const override
+        {
+            if (nameFn)
+            {
+                const auto n = nameFn();
+                if (n.isNotEmpty()) return n.substring (0, juce::jmax (1, maximumStringLength));
+            }
+            return juce::AudioParameterFloat::getName (maximumStringLength);
+        }
+    };
+
+    constexpr int kNumEnvs = 4, kNumLfos = 6, kNumMacros = 10;   // 1.1.46 : 4 ENV + 4 LFO (avant 3 + 3) ; 1.1.82 : 6 LFO
+    constexpr int kLegacyEnvs = 3, kLegacyLfos = 3;
+    constexpr int kLfos46 = 4;   // nombre de LFO de la 1.1.46 a la 1.1.81 : leurs parametres et cibles gardent leur place
+    constexpr int kSrcVersion = 3;   // numerotation des sources enregistrees (srcv) : 1 = 3+3, 2 = 4+4, 3 = 4 ENV + 6 LFO
+    // numero de source d'un fichier de version srcv (1 : 3 ENV + 3 LFO, 2 : 4 + 4) -> numero actuel
+    inline int migrateSource (int s, int srcv)
+    {
+        if (srcv < 2)   // avant 1.1.46 : 3 ENV + 3 LFO -> 4 ENV + 4 LFO
+        {
+            if (s < kLegacyEnvs) return s;
+            if (s < kLegacyEnvs + kLegacyLfos) return s - kLegacyEnvs + kNumEnvs;
+            return s - kLegacyEnvs - kLegacyLfos + kNumEnvs + kNumLfos;
+        }
+        if (srcv < 3 && s >= kNumEnvs + kLfos46) return s + (kNumLfos - kLfos46);   // avant 1.1.82 : les macros suivaient 4 LFO
+        return s;
     }
     // sources de modulation : ENV 1..3, LFO 1..3, macros 1..8
     constexpr int kNumSources = kNumEnvs + kNumLfos + kNumMacros;

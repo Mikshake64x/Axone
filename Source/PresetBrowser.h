@@ -75,6 +75,58 @@ private:
 };
 
 //==============================================================================
+// 1.1.82 : confirmation au dessin des panneaux Axone (bulle, creux), a la place de l'AlertWindow de JUCE.
+class ConfirmPanel : public juce::Component
+{
+public:
+    ConfirmPanel (const juce::String& titleText, const juce::String& messageText, const juce::String& okText, const juce::String& cancelText)
+        : title (titleText), message (messageText)
+    {
+        ok.setButtonText (okText);
+        cancel.setButtonText (cancelText);
+        ok.setColour (juce::TextButton::textColourOffId, Soft::saveRed());
+        ok.onClick = [this] { auto cb = onOk; close(); if (cb) cb(); };
+        cancel.onClick = [this] { close(); };
+        for (auto* b : { &cancel, &ok }) addAndMakeVisible (b);
+        setWantsKeyboardFocus (true);
+        setSize (380, 176);
+    }
+    ~ConfirmPanel() override { setLookAndFeel (nullptr); }
+    std::function<void()> onOk;
+    void parentHierarchyChanged() override
+    {
+        if (isShowing()) juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<ConfirmPanel> (this)] { if (safe != nullptr) safe->grabKeyboardFocus(); });
+    }
+    bool keyPressed (const juce::KeyPress& k) override
+    {
+        if (k == juce::KeyPress::returnKey) { ok.triggerClick(); return true; }
+        if (k == juce::KeyPress::escapeKey) { close(); return true; }
+        return false;
+    }
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (Soft::bg);
+        g.setColour (Soft::ink);
+        g.setFont (Soft::font (16.0f, true));
+        g.drawText (title, 16, 12, getWidth() - 32, 26, juce::Justification::centredLeft);
+        Soft::inset (g, juce::Rectangle<float> (16.0f, 46.0f, (float) getWidth() - 32.0f, 60.0f), 14.0f, 3);
+        g.setColour (Soft::muted);
+        g.setFont (Soft::font (14.0f));
+        g.drawFittedText (message, 28, 50, getWidth() - 56, 52, juce::Justification::centredLeft, 3);
+    }
+    void resized() override
+    {
+        const int w = (getWidth() - 32 - 8) / 2;
+        cancel.setBounds (16, 126, w, 36);
+        ok.setBounds (24 + w, 126, w, 36);
+    }
+private:
+    void close() { if (auto* box = findParentComponentOfClass<juce::CallOutBox>()) box->dismiss(); }
+    juce::String title, message;
+    juce::TextButton cancel, ok;
+};
+
+//==============================================================================
 // Navigateur de preregalges par theme : themes a gauche, tableau a droite.
 // En-tetes cliquables (Nom, Theme, Auteur, Etoiles, Date) : clic = classer,
 // reclic = inverser. Clic sur une ligne = ecouter, double-clic = charger et
@@ -208,6 +260,7 @@ public:
         folderBtn.onClick = [] { AxoneProcessor::presetRoot().startAsProcess(); };
         closeBtn.onClick = [this] { if (onClose) onClose(); };
         setWantsKeyboardFocus (true);
+        addMouseListener (this, true);   // 1.1.82 : voir takeKeys()
         // 1.1.71 : l'ecran cache derriere continue de s'animer ; sans ca, toute la page (87 lignes de
         // texte) etait repeinte 30 fois par seconde. Gardee en image : repeinte seulement au besoin.
         setBufferedToImage (true);
@@ -311,6 +364,16 @@ public:
     }
 
     bool keyPressed (const juce::KeyPress& k) override { return handleKey (k); }
+
+    // 1.1.82 : la page ne prend pas le clavier a l'ouverture (Ableton garde le clavier MIDI, 1.1.64),
+    // mais des que la souris est dessus ou qu'on clique, les fleches haut / bas parcourent les sons
+    void mouseEnter (const juce::MouseEvent&) override { takeKeys(); }
+    void mouseMove (const juce::MouseEvent&) override { takeKeys(); }
+    void mouseDown (const juce::MouseEvent&) override { takeKeys(); }
+    void takeKeys()
+    {
+        if (isShowing() && ! hasKeyboardFocus (true)) grabKeyboardFocus();
+    }
 
     // fleches : son precedent / suivant (charge tout de suite) ; Entree : charger et
     // fermer ; Echap : vider la recherche, puis fermer
@@ -834,13 +897,15 @@ private:
         if (selected < 0 || items[(size_t) selected].factory) return;
         const auto f = items[(size_t) selected].file;
         juce::Component::SafePointer<PresetBrowser> safe (this);
-        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, TR (U8 ("Supprimer le pr\xc3\xa9r\xc3\xa9glage")),
-                                            U8 ("\xc2\xab ") + f.getFileNameWithoutExtension() + TR (U8 (" \xc2\xbb ira dans la corbeille.")),
-                                            TR ("Supprimer"), TR ("Annuler"), nullptr,
-                                            juce::ModalCallbackFunction::create ([safe, f] (int r)
-                                            {
-                                                if (r == 1 && safe != nullptr) { f.moveToTrash(); AxoneProcessor::presetsChanged(); safe->refresh(); }
-                                            }));
+        auto panel = std::make_unique<ConfirmPanel> (TR (U8 ("Supprimer le pr\xc3\xa9r\xc3\xa9glage")),
+                                                     U8 ("\xc2\xab ") + f.getFileNameWithoutExtension() + TR (U8 (" \xc2\xbb ira dans la corbeille.")),
+                                                     TR ("Supprimer"), TR ("Annuler"));
+        panel->onOk = [safe, f]
+        {
+            if (safe != nullptr) { f.moveToTrash(); AxoneProcessor::presetsChanged(); safe->refresh(); }
+        };
+        panel->setLookAndFeel (&getLookAndFeel());
+        juce::CallOutBox::launchAsynchronously (std::move (panel), delBtn.getScreenBounds(), nullptr);
     }
 
     AxoneProcessor& proc;

@@ -29,6 +29,9 @@ AxoneProcessor::AxoneProcessor()
       engine (apvts)
 {
     numParams = getParameters().size();
+    for (int m = 0; m < Params::kNumMacros; ++m)   // 1.1.82 : l'hote voit le nom de la macro
+        if (auto* mp = dynamic_cast<Params::MacroParam*> (apvts.getParameter ("m" + juce::String (m + 1))))
+            mp->nameFn = [this, m] { return macroNames[m].trim(); };
     ccMap.reset (new std::atomic<int>[(size_t) numParams]);
     for (int i = 0; i < numParams; ++i) ccMap[(size_t) i].store (-1);
 
@@ -1172,7 +1175,7 @@ void AxoneProcessor::setTableLink (int o, bool on, int mask)
     maskP->setValueNotifyingHost (maskP->convertTo0to1 ((float) mask));
 }
 
-int AxoneProcessor::addMod (int src, int target, float amt, int bipolar)
+int AxoneProcessor::addMod (int src, int target, float amt, int bipolar, bool smooth)
 {
     if (src < 0 || target < 0) return -1;
     int count = 0;
@@ -1189,6 +1192,7 @@ int AxoneProcessor::addMod (int src, int target, float amt, int bipolar)
         if (s.src.load() < 0)
         {
             s.amt.store (amt);
+            s.fade.store (smooth ? 0.0f : 1.0f);   // 1.1.82 : le cable monte en 6 ms (chargement d'un son : tout de suite)
             s.bip.store (bipolar < 0 ? (src >= SynthEngine::srcLfo0 && src < SynthEngine::srcMacro0) : bipolar > 0);
             s.target.store (target);
             s.src.store (src);
@@ -1199,10 +1203,12 @@ int AxoneProcessor::addMod (int src, int target, float amt, int bipolar)
     return -1;
 }
 
-void AxoneProcessor::removeMod (int slot)
+void AxoneProcessor::removeMod (int slot, bool smooth)
 {
     if (slot < 0 || slot >= SynthEngine::kSlots) return;
     auto& s = engine.slots[(size_t) slot];
+    if (smooth && s.src.load() >= 0 && s.target.load() >= 0)   // 1.1.82 : le cable finit en fondu (fantome)
+        engine.pushGhost (s.src.load(), s.target.load(), s.amt.load(), s.bip.load(), s.fade.load());
     s.src.store (-1);
     s.target.store (-1);
     s.amt.store (0.0f);
@@ -1302,7 +1308,7 @@ void AxoneProcessor::getStateInformation (juce::MemoryBlock& dest)
     extra.setProperty ("presetFilter", presetFilter, nullptr);
     extra.setProperty ("presetFile", presetFile.getFullPathName(), nullptr);
     juce::ValueTree mods ("MODS");
-    mods.setProperty ("srcv", 2, nullptr);   // 1.1.46 : numeros de source a 4 ENV + 4 LFO
+    mods.setProperty ("srcv", Params::kSrcVersion, nullptr);   // 1.1.82 : numeros de source a 4 ENV + 6 LFO
     mods.setProperty ("pitchv", 2, nullptr); // 1.1.58 : modulations de PITCH a l'echelle +-36
     for (auto& s : engine.slots)
         if (s.src.load() >= 0)
@@ -1395,9 +1401,9 @@ void AxoneProcessor::setStateInformation (const void* data, int size)
         presetFile = juce::File (extra.getProperty ("presetFile").toString());
         migrateLink (extra.getProperty ("version").toString());
         ++presetVersion;
-        for (int i = 0; i < SynthEngine::kSlots; ++i) removeMod (i);
+        for (int i = 0; i < SynthEngine::kSlots; ++i) removeMod (i, false);
         const auto modsTree = extra.getChildWithName ("MODS");
-        const bool oldSources = (int) modsTree.getProperty ("srcv", 1) < 2;   // avant 1.1.46 : 3 ENV + 3 LFO
+        const int srcv = (int) modsTree.getProperty ("srcv", 1);   // 1 : 3 ENV + 3 LFO, 2 : 4 + 4, 3 : 4 ENV + 6 LFO
         const bool oldPitch = (int) modsTree.getProperty ("pitchv", 1) < 2;   // avant 1.1.58 : PITCH +-24
         static const int tPitch = Params::modTargetIndex ("pitch");
         for (auto m : modsTree)
@@ -1405,14 +1411,14 @@ void AxoneProcessor::setStateInformation (const void* data, int size)
             const int t = Params::modTargetIndex (m.getProperty ("target").toString());
             const int src = (int) m.getProperty ("src");
             const float amt = (float) m.getProperty ("amt") * (oldPitch && t == tPitch ? 48.0f / 72.0f : 1.0f);   // meme hauteur qu'avant
-            const int slot = addMod (oldSources ? Params::migrateSource (src) : src, t, amt,
-                                     m.hasProperty ("bip") ? ((bool) m.getProperty ("bip") ? 1 : 0) : -1);
+            const int slot = addMod (Params::migrateSource (src, srcv), t, amt,
+                                     m.hasProperty ("bip") ? ((bool) m.getProperty ("bip") ? 1 : 0) : -1, false);
             juce::ignoreUnused (slot);
         }
         {
             const auto mn = extra.getChildWithName ("MACRONAMES");
             for (int i = 0; i < Params::kNumMacros; ++i) macroNames[i] = mn.isValid() ? mn.getProperty ("m" + juce::String (i + 1)).toString() : juce::String();
-            ++macroNameVersion;
+            macroNamesChanged();
         }
         for (int i = 0; i < numParams; ++i) ccMap[(size_t) i].store (-1);
         for (auto c : extra.getChildWithName ("MIDI"))

@@ -17,7 +17,7 @@ public:
     static constexpr int kMaxUni = 16;
     static constexpr int kSlots = 96;
     static constexpr int kChunk = 32;
-    static constexpr int kMaxTargets = 768;   // 1.1.70 : + nouvelles pedales ; 1.1.62 : + copies des effets   // 1.1.58 : + reglages du multi-effet
+    static constexpr int kMaxTargets = 800;   // 1.1.70 : + nouvelles pedales ; 1.1.62 : + copies des effets   // 1.1.58 : + reglages du multi-effet
     // sources : 0..2 ENV, 3..5 LFO, 6..13 macros
     static constexpr int srcEnv0 = 0, srcLfo0 = Params::kNumEnvs, srcMacro0 = Params::kNumEnvs + Params::kNumLfos;
 
@@ -27,8 +27,18 @@ public:
         std::atomic<int> target { -1 };
         std::atomic<float> amt { 0.0f };
         std::atomic<bool> bip { false };   // bipolaire : autour de la valeur du bouton (LFO par defaut)
+        std::atomic<float> fade { 1.0f };  // 1.1.82 : montee de l'assignation a la creation du cable (plus de clic)
     };
     std::array<ModSlot, kSlots> slots;
+    // 1.1.82 : un cable retire finit sa course en fondu (fantome) au lieu de couper net ; file ecrite par
+    // l'interface, videe par le fil audio
+    struct Ghost { int src = -1, target = -1; float amt = 0.0f, fade = 0.0f; bool bip = false; };
+    void pushGhost (int src, int target, float amt, bool bip, float fade) noexcept
+    {
+        int a, b, c, d;
+        ghostFifo.prepareToWrite (1, a, b, c, d);
+        if (b > 0) { ghostQ[(size_t) a] = { src, target, amt, fade, bip }; ghostFifo.finishedWrite (1); }
+    }
 
     explicit SynthEngine (juce::AudioProcessorValueTreeState& s);
 
@@ -115,7 +125,8 @@ private:
         int fadeOut = 0, fadeIn = 0;   // 1.1.79 : Retrig d'une voix qui sonne encore : fondu, phases remises, fondu
         float noiseLp[2] {};              // couleur du bruit
         juce::uint32 noiseSeed = 1;
-        struct OscState { float fp = 0, k = 1, ph = 0, lvl = 0, lev = 0, fp2 = 0, mo = 0, k2 = 1, phB = 0, lvl2 = 0, lev2 = 0; double offSm = 0; float dr = 0, dT = 0; double dLeft = 0; bool fresh = true; const Wavetable* tbl = nullptr; const Wavetable* tbl2 = nullptr; };
+        struct OscState { float fp = 0, k = 1, ph = 0, lvl = 0, lev = 0, fp2 = 0, mo = 0, k2 = 1, phB = 0, lvl2 = 0, lev2 = 0; double offSm = 0; float dr = 0, dT = 0; double dLeft = 0; bool fresh = true; const Wavetable* tbl = nullptr; const Wavetable* tbl2 = nullptr;
+                          float ugl[kMaxUni] {}, ugr[kMaxUni] {}, umx = 0.0f; int uN = 1; bool uFade = false; };   // 1.1.82 : gains d'unisson du dernier bloc (fondu quand le nombre de voix change)
         OscState os[2];
         bool active() const noexcept { return env[0].st != Env::Idle; }
     };
@@ -157,7 +168,12 @@ public:
     float previewFrom (int target, const float* mods) const noexcept { return modNorm (target, mods); }
 private:
     float sourceValue (int src, const Voice* v) const noexcept;
-    void sumMods (float* mods, const Voice* v) const noexcept;
+    void sumMods (float* mods, const Voice* v, bool withGhosts = false) const noexcept;
+    void tickModFades (int n) noexcept;   // fil audio : montee des cables neufs, fondu des fantomes
+    juce::AbstractFifo ghostFifo { 32 };
+    std::array<Ghost, 32> ghostQ;
+    std::array<Ghost, 16> ghosts;
+    double modFadeStep = 0.01;
 
     juce::AudioProcessorValueTreeState& apvts;
     double sr = 48000.0;

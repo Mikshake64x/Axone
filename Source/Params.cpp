@@ -185,12 +185,14 @@ namespace Params
         for (int e = 1; e <= kLegacyEnvs; ++e) addEnv (l, e);
         for (int k = 1; k <= kLegacyLfos; ++k) addLfo (l, k);
         for (int m = 1; m <= kNumMacros; ++m)
-            l.add (std::make_unique<APF> (juce::ParameterID { "m" + juce::String (m), 1 }, "Macro " + juce::String (m), juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, fmt (pct)));
+            l.add (std::make_unique<MacroParam> (juce::ParameterID { "m" + juce::String (m), 1 }, "Macro " + juce::String (m), juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, fmt (pct)));
 
-        {   // 1.1.31 : jusqu'a +6 dB (gain 2), aimante a 0 dB ; 0 dB au milieu de la course
-            juce::NormalisableRange<float> mr (0.0f, 2.0f,
-                [] (float lo, float hi, float v) { return lo + v * (hi - lo); },
-                [] (float lo, float hi, float v) { return (v - lo) / (hi - lo); },
+        {   // 1.1.31 : aimante a 0 dB ; 0 dB au milieu de la course
+            // 1.1.82 : jusqu'a +12 dB (gain 3,98). Moitie basse (0 -> 0 dB) inchangee ; moitie haute 0 -> +12 dB.
+            // Les valeurs enregistrees (gain) gardent leur son.
+            juce::NormalisableRange<float> mr (0.0f, 3.98107f,
+                [] (float, float hi, float v) { return v < 0.5f ? v * 2.0f : 1.0f + (v - 0.5f) * 2.0f * (hi - 1.0f); },
+                [] (float, float hi, float v) { return v <= 1.0f ? v * 0.5f : 0.5f + (v - 1.0f) / (2.0f * (hi - 1.0f)); },
                 [] (float lo, float hi, float v) { v = juce::jlimit (lo, hi, v); return std::abs (juce::Decibels::gainToDecibels (v, -100.0f)) < 0.45f ? 1.0f : v; });
             l.add (std::make_unique<APF> (juce::ParameterID { "master", 1 }, "Master", mr, 0.5f, fmt (db)));
         }
@@ -298,7 +300,7 @@ namespace Params
         }
         // 1.1.46 : ENV 4 et LFO 4 (a la fin : les autres parametres ne bougent pas)
         for (int e = kLegacyEnvs + 1; e <= kNumEnvs; ++e) addEnv (l, e);
-        for (int k = kLegacyLfos + 1; k <= kNumLfos; ++k) addLfo (l, k);
+        for (int k = kLegacyLfos + 1; k <= kLfos46; ++k) addLfo (l, k);
 
         auto fxB = [&] (int inst)
         {
@@ -341,7 +343,7 @@ namespace Params
         };
         fxB (0);
         // 1.1.62 : DERIVE des LFO (a la fin : les anciens sons ne bougent pas, 0 = vitesse fixe)
-        for (int k = 1; k <= kNumLfos; ++k)
+        for (int k = 1; k <= kLfos46; ++k)
             l.add (std::make_unique<APF> (juce::ParameterID { "l" + juce::String (k) + "_drift", 1 }, "LFO " + juce::String (k) + U8 (" D\xc3\xa9rive"),
                                           juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, fmt (pct)));
         // 1.1.62 : exemplaires 2 et 3 de chaque effet du multi-effet (a la fin : rien ne bouge avant)
@@ -375,6 +377,13 @@ namespace Params
             }
         // 1.1.79 : Retrig de l'unisson (a la fin : rien ne bouge avant). Eteint par defaut : anciens sons inchanges
         l.add (std::make_unique<APB> (juce::ParameterID { "u_retrig", 1 }, "Unisson Retrig", false));
+        // 1.1.82 : LFO 5 et 6 (a la fin : rien ne bouge avant)
+        for (int k = kLfos46 + 1; k <= kNumLfos; ++k)
+        {
+            addLfo (l, k);
+            l.add (std::make_unique<APF> (juce::ParameterID { "l" + juce::String (k) + "_drift", 1 }, "LFO " + juce::String (k) + U8 (" D\xc3\xa9rive"),
+                                          juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, fmt (pct)));
+        }
         return l;
     }
 
@@ -433,7 +442,7 @@ namespace Params
             // 1.1.46 : ENV 4 et LFO 4, a la fin
             for (int e = kLegacyEnvs + 1; e <= kNumEnvs; ++e)
                 for (auto* k : { "a", "d", "s", "r" }) a.add ("e" + juce::String (e) + "_" + k);
-            for (int l = kLegacyLfos + 1; l <= kNumLfos; ++l)
+            for (int l = kLegacyLfos + 1; l <= kLfos46; ++l)
             {
                 for (auto* k : { "rate", "depth", "phase", "smooth" }) a.add ("l" + juce::String (l) + "_" + k);
                 a.add ("l" + juce::String (l) + "_div");
@@ -446,7 +455,7 @@ namespace Params
                              "ds_drive", "ds_tone", "ds_level", "ds_mix",
                              "cp_input", "cp_attack", "cp_release", "cp_knee", "cp_expand", "cp_output", "cp_mix", "cp_hpf", "cp_bellf", "cp_bellg" };
             for (auto* k : fxMods) a.add (k);
-            for (int l = 1; l <= kNumLfos; ++l) a.add ("l" + juce::String (l) + "_drift");   // 1.1.62
+            for (int l = 1; l <= kLfos46; ++l) a.add ("l" + juce::String (l) + "_drift");   // 1.1.62
             for (int inst = 1; inst < Fx::kInst; ++inst)                                    // 1.1.62 : copies des effets
                 for (auto* k : fxMods) a.add (Fx::pid (k, inst));
             for (int inst = 0; inst < Fx::kInst; ++inst)                                    // 1.1.70 : nouvelles pedales
@@ -456,6 +465,10 @@ namespace Params
                     for (int i = 0; i < d.nKnobs; ++i)
                         if (d.knobs[i].unit != Fx::uInt) a.add (Fx::pid (juce::String (d.prefix) + "_" + d.knobs[i].key, inst));
                 }
+            for (int l = kLfos46 + 1; l <= kNumLfos; ++l)   // 1.1.82 : LFO 5 et 6, a la toute fin
+            {
+                for (auto* k : { "rate", "depth", "phase", "smooth", "div", "drift" }) a.add ("l" + juce::String (l) + "_" + k);
+            }
             return a;
         }();
         return t;

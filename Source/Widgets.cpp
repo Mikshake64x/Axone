@@ -1091,14 +1091,24 @@ void UniView::endEdit (bool commit)
 }
 
 //==============================================================================
-bool FilterView::needsRepaint()
+bool FilterView::needsRepaint (const float* mods)
 {
     static const char* ids[] { "on", "type", "cut", "res", "drive", "vowel" };
     if (raw[0] == nullptr)
+    {
         for (size_t i = 0; i < raw.size(); ++i) raw[i] = proc.apvts.getRawParameterValue (pre + ids[i]);
+        tCut = Params::modTargetIndex (pre + "cut"); tRes = Params::modTargetIndex (pre + "res"); tVow = Params::modTargetIndex (pre + "vowel");
+    }
     setMouseCursor (raw[0]->load() > 0.5f ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);   // == isOn()
-    std::array<juce::int64, 6> k;
+    // 1.1.82 : valeurs modulees (LFO, macros, ENV de la derniere note) : la courbe bouge avec elles
+    cutM = tCut >= 0 ? proc.engine.previewFrom (tCut, mods) : raw[2]->load();
+    resM = tRes >= 0 ? proc.engine.previewFrom (tRes, mods) : raw[3]->load();
+    vowM = tVow >= 0 ? proc.engine.previewFrom (tVow, mods) : raw[5]->load();
+    std::array<juce::int64, 9> k;
     for (size_t i = 0; i < raw.size(); ++i) k[i] = std::llround ((double) raw[i]->load() * 1000.0);
+    k[6] = std::llround ((double) std::log2 (juce::jmax (1.0f, cutM)) * 400.0);   // 1/400 d'octave : le deplacement se voit
+    k[7] = std::llround ((double) resM * 1000.0);
+    k[8] = std::llround ((double) vowM * 1000.0);
     if (k == key) return false;
     key = k;
     return true;
@@ -1110,7 +1120,9 @@ void FilterView::paint (juce::Graphics& g)
     auto rv = [this] (const char* id) { return proc.apvts.getRawParameterValue (pre + id)->load(); };
     const bool on = rv ("on") > 0.5f;
     const int type = (int) rv ("type");
-    const float cut = rv ("cut"), res = rv ("res");
+    const float cutSet = rv ("cut"), resSet = rv ("res");
+    const float cut = cutM > 0.0f ? cutM : cutSet, res = tRes >= 0 ? resM : resSet;   // 1.1.82 : valeurs modulees
+    const bool moved = on && (std::abs (std::log2 (cut / cutSet)) > 0.01f || std::abs (res - resSet) > 0.004f);
     auto area = getLocalBounds().toFloat().reduced (12.0f, 10.0f);
 
     g.setColour (juce::Colour (0xffcfd5dd));
@@ -1152,7 +1164,7 @@ void FilterView::paint (juce::Graphics& g)
         else if (type == 6)   // formants
         {
             static const float V[5][3] { { 730, 1090, 2440 }, { 530, 1840, 2480 }, { 270, 2290, 3010 }, { 570, 840, 2410 }, { 300, 870, 2240 } };
-            const float vx = juce::jlimit (0.0f, 3.999f, rv ("vowel") * 4.0f);
+            const float vx = juce::jlimit (0.0f, 3.999f, (tVow >= 0 ? vowM : rv ("vowel")) * 4.0f);
             const int vi = (int) vx;
             const float vf = vx - (float) vi, shift = Params::formantShift (cut);
             const float kq = 1.0f / (4.0f + res * 20.0f), gains[] { 1.0f, 0.55f, 0.3f };
@@ -1185,6 +1197,12 @@ void FilterView::paint (juce::Graphics& g)
     if (on)
     {
         const float xc = area.getX() + area.getWidth() * std::log (cut / 20.0f) / std::log (1000.0f);
+        if (moved)   // 1.1.82 : le reglage de la molette reste en repere pale, le trait vif suit la modulation
+        {
+            const float xs = area.getX() + area.getWidth() * std::log (cutSet / 20.0f) / std::log (1000.0f);
+            g.setColour (Soft::muted.withAlpha (0.55f));
+            g.drawVerticalLine ((int) xs, area.getY(), area.getBottom());
+        }
         g.setColour (Soft::coral);
         const float dash[] { 3.0f, 3.0f };
         g.drawDashedLine (juce::Line<float> (xc, area.getY(), xc, area.getBottom()), dash, 2, 1.2f);
@@ -1444,21 +1462,26 @@ void ModTab::paint (juce::Graphics& g)
         g.setColour (Soft::bg);
         g.fillPath (p);
     }
+    // 1.1.82 : 10 onglets (4 ENV + 6 LFO) : mise en page calculee sur la largeur, rien ne se chevauche ni ne sort
     // poignee
     g.setColour (juce::Colour (0xff8a91a0));
     for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 2; ++j)
-            g.fillEllipse (r.getX() + 8.0f + (float) j * 5.0f, r.getCentreY() - 6.0f + (float) i * 5.0f, 2.6f, 2.6f);
+            g.fillEllipse (r.getX() + 6.0f + (float) j * 5.0f, r.getCentreY() - 6.0f + (float) i * 5.0f, 2.6f, 2.6f);
     const auto col = Soft::source (src);
     g.setColour (col);
-    g.fillEllipse (r.getX() + 21.0f, r.getCentreY() - 5.0f, 10.0f, 10.0f);
+    g.fillEllipse (r.getX() + 19.0f, r.getCentreY() - 4.0f, 8.0f, 8.0f);
     g.setColour (Soft::ink);
-    g.setFont (Soft::font (15.0f, true));
-    g.drawText (Soft::sourceName (src), (int) r.getX() + 35, (int) r.getY(), 50, (int) r.getHeight(), juce::Justification::centredLeft);
+    const auto font = Soft::font (14.0f, true);
+    g.setFont (font);
+    const juce::String nm = Soft::sourceName (src);
+    const float nx = r.getX() + 31.0f, nw = juce::GlyphArrangement::getStringWidth (font, nm) + 2.0f;
+    g.drawText (nm, juce::Rectangle<float> (nx, r.getY(), nw, r.getHeight()), juce::Justification::centredLeft);
 
-    // mini courbe (1.1.46 : onglets plus etroits, 8 au lieu de 6)
+    // mini courbe : entre le nom et le bord droit de l'onglet
     juce::Path p;
-    const float mx = r.getX() + 86.0f, mw = 26.0f, my = r.getCentreY();
+    const float mx = nx + nw + 5.0f, my = r.getCentreY();
+    const float mw = juce::jlimit (12.0f, 26.0f, r.getRight() - 6.0f - mx);
     if (src < Params::kNumEnvs)
     {
         p.startNewSubPath (mx, my + 7); p.lineTo (mx + mw * 0.15f, my - 7); p.lineTo (mx + mw * 0.4f, my); p.lineTo (mx + mw * 0.7f, my); p.lineTo (mx + mw, my + 7);
@@ -1483,11 +1506,13 @@ void ModTab::paint (juce::Graphics& g)
 
     if (count > 0)
     {
-        auto b = juce::Rectangle<float> (r.getRight() - 25.0f, r.getCentreY() - 9.0f, 19.0f, 18.0f);
+        auto b = juce::Rectangle<float> (r.getRight() - 13.0f, r.getY() - 4.0f, 17.0f, 17.0f);   // pastille posee sur le coin
+        g.setColour (Soft::bg);
+        g.fillEllipse (b.expanded (1.5f));
         g.setColour (col);
-        g.fillRoundedRectangle (b, 9.0f);
+        g.fillRoundedRectangle (b, 8.5f);
         g.setColour (juce::Colours::white);
-        g.setFont (Soft::font (12.0f, true));
+        g.setFont (Soft::font (11.5f, true));
         g.drawText (juce::String (count), b, juce::Justification::centred);
     }
 }
@@ -1791,6 +1816,16 @@ void MasterMeter::tick()
     if (k != drawnKey) { drawnKey = k; repaint(); }
 }
 
+// 1.1.82 : paliers francs, tardifs : vert jusqu'a -6 dB, jaune -6, orange -3, orange fonce -2, rouge des -1 dB
+static juce::Colour vuColour (float db)
+{
+    if (db >= -1.0f) return juce::Colour (0xffe5484d);
+    if (db >= -2.0f) return juce::Colour (0xfff0602a);
+    if (db >= -3.0f) return juce::Colour (0xfff08a24);
+    if (db >= -6.0f) return juce::Colour (0xffe8c547);
+    return juce::Colour (0xff2fbf71);
+}
+
 void MasterMeter::paint (juce::Graphics& g)
 {
     const double now = juce::Time::getMillisecondCounterHiRes();
@@ -1808,13 +1843,12 @@ void MasterMeter::paint (juce::Graphics& g)
         Soft::inset (g, bar, 7.0f, 2);
         auto in = bar.reduced (3.0f);
         const float hgt = in.getHeight() * level[ch];
-        juce::ColourGradient gr (juce::Colour (0xff2fbf71), 0.0f, in.getBottom(), juce::Colour (0xffe5484d), 0.0f, in.getY(), false);
-        gr.addColour (0.72, juce::Colour (0xffe8c547));
-        g.setGradientFill (gr);
+        // 1.1.82 : une seule couleur par barre, qui vire du vert au rouge a l'approche de 0 dB
+        g.setColour (vuColour (level[ch] * 63.0f - 60.0f));
         g.fillRoundedRectangle (in.withTop (in.getBottom() - hgt), 4.0f);
-        g.setColour (Soft::ink.withAlpha (0.6f));
+        g.setColour (vuColour (hold[ch] * 63.0f - 60.0f));
         const float hy = in.getBottom() - in.getHeight() * hold[ch];
-        g.fillRect (in.getX(), hy, in.getWidth(), 1.5f);
+        g.fillRect (in.getX(), hy, in.getWidth(), 2.5f);
         g.setColour (Soft::muted);
         g.setFont (Soft::mono (12.0f));
         g.drawText (ch == 0 ? "L" : "R", juce::Rectangle<float> (x, (float) getHeight() - 16.0f, bw, 14.0f), juce::Justification::centred);

@@ -1094,7 +1094,7 @@ void AxonePanel::endMacroEdit (bool commit)
         auto t = macroEdit.getText().trim();
         if (t.equalsIgnoreCase ("MACRO " + juce::String (m + 1))) t = {};
         proc.macroNames[m] = t.substring (0, 14);
-        ++proc.macroNameVersion;
+        proc.macroNamesChanged();
     }
     juce::Component::SafePointer<AxonePanel> safe (this);
     juce::MessageManager::callAsync ([safe] { if (safe != nullptr) safe->macroEdit.setVisible (false); });
@@ -1892,7 +1892,7 @@ void AxonePanel::timerCallback()
     if (prof) { profT[1] += pnow() - pt; pt = pnow(); }
     if (! tst.contains ("nouni") && uni->needsRepaint()) uni->repaint();
     if (prof) { profT[2] += pnow() - pt; pt = pnow(); }
-    for (auto& f : filt) if (f.view->needsRepaint()) f.view->repaint();
+    for (auto& f : filt) if (f.view->needsRepaint (liveMods)) f.view->repaint();
     if (prof) { profT[3] += pnow() - pt; pt = pnow(); }
     if (! tst.contains ("nosrc") && srcView->needsRepaint (liveMods)) srcView->repaint();
     if (prof)
