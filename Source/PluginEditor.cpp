@@ -104,12 +104,19 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
         const auto sm = juce::SystemStats::getEnvironmentVariable ("AXONE_SCOPEMOD", {});
         if (sm.isNotEmpty())
             juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<AxonePanel> (this), n = sm.getIntValue()] { if (safe != nullptr) safe->setScopeModule (n); });
+        if (juce::SystemStats::getEnvironmentVariable ("AXONE_ARPPROF", {}).isNotEmpty())   // 1.1.90 : place restante dans la liste des cibles
+            juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("axone_arp.txt").appendText ("cibles de modulation : " + juce::String (Params::modTargets().size()) + " / " + juce::String (SynthEngine::kMaxTargets) + "\n");
         // 1.1.88 : AXONE_ARPOPEN=1 (2 : page fermee) : page Arpegiateur ouverte et accord tenu au clavier (passe par l'arp) ; mesure de fluidite
         if (juce::SystemStats::getEnvironmentVariable ("AXONE_ARPOPEN", {}).isNotEmpty())
             juce::Timer::callAfterDelay (1500, [safe = juce::Component::SafePointer<AxonePanel> (this)]
             {
                 if (safe == nullptr) return;
                 if (juce::SystemStats::getEnvironmentVariable ("AXONE_ARPOPEN", {}) != "2") safe->setArpMode (true);   // 2 : page fermee (comparaison)
+                if (juce::SystemStats::getEnvironmentVariable ("AXONE_ARPMOD", {}).isNotEmpty())   // 1.1.90 : macros 1 et 2 sur DUREE et SWING
+                {
+                    safe->proc.addMod (Params::kNumEnvs + Params::kNumLfos, Params::modTargetIndex ("arp_gate"), 0.4f);
+                    safe->proc.addMod (Params::kNumEnvs + Params::kNumLfos + 1, Params::modTargetIndex ("arp_swing"), 0.3f);
+                }
                 if (const auto sty = juce::SystemStats::getEnvironmentVariable ("AXONE_ARPSTYLE", {}); sty.isNotEmpty()) safe->arpPage->selectStyle (sty.getIntValue());
                 for (int n : { 48, 55, 60, 64 }) safe->proc.kbState.noteOn (1, n, 0.8f);
             });

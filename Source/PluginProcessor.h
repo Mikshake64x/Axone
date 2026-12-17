@@ -190,6 +190,7 @@ public:
     {
         std::atomic<float> *on = nullptr, *scale = nullptr, *root = nullptr, *rate = nullptr, *dir = nullptr, *len = nullptr, *gate = nullptr, *swing = nullptr, *tempo = nullptr;
         std::atomic<float>* st[Params::kArpSteps] {}; std::atomic<float>* v[Params::kArpSteps] {};
+        int tGate = -1, tSwing = -1;   // 1.1.90 : cibles de modulation DUREE et SWING
     } arpRaw;
     void bindArp();
     void arpSettings (Arp::Settings& s) const;

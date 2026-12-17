@@ -236,6 +236,7 @@ private:
     {
         for (auto* k : allKnobs) f (k);
         if (fxWin != nullptr) for (auto* k : fxWin->modKnobs()) f (k);
+        if (arpPage != nullptr) for (auto* k : arpPage->modKnobs()) f (k);   // 1.1.90 : DUREE et SWING de l'arpegiateur
     }
     void openFx (int id);
     void closeFx();

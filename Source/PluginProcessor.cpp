@@ -760,6 +760,13 @@ juce::String AxoneProcessor::renderOffline (AxoneProcessor& src, const juce::Fil
     for (auto& kv : juce::StringArray::fromTokens (sets, ";", ""))
         if (auto* prm = p->apvts.getParameter (kv.upToFirstOccurrenceOf ("=", false, false).trim()))
             prm->setValueNotifyingHost (prm->convertTo0to1 (kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue()));
+    for (auto& kv : juce::StringArray::fromTokens (sets, ";", ""))   // 1.1.90 : "mod=m1:arp_gate:0.5" : macro 1 sur ce reglage, quantite 0,5
+        if (kv.trim().startsWith ("mod="))
+        {
+            const auto f = juce::StringArray::fromTokens (kv.fromFirstOccurrenceOf ("=", false, false), ":", "");
+            if (f.size() == 3 && f[0].startsWithIgnoreCase ("m") && Params::modTargetIndex (f[1]) >= 0)
+                p->addMod (Params::kNumEnvs + Params::kNumLfos + f[0].substring (1).getIntValue() - 1, Params::modTargetIndex (f[1]), f[2].getFloatValue());
+        }
     for (auto& kv : juce::StringArray::fromTokens (sets, ";", ""))   // 1.1.75 : "fxroute=derive" (la chaine en patch) ou un routage
         if (kv.trim().startsWith ("fxshown=")) { p->fxShown.store (kv.fromFirstOccurrenceOf ("=", false, false).getIntValue()); p->publishRoute(); }
         else if (kv.trim().startsWith ("fxroute="))
@@ -1507,6 +1514,7 @@ void AxoneProcessor::bindArp()
     arpRaw.on = g ("arp_on"); arpRaw.scale = g ("arp_scale"); arpRaw.root = g ("arp_root"); arpRaw.rate = g ("arp_rate"); arpRaw.dir = g ("arp_dir");
     arpRaw.len = g ("arp_len"); arpRaw.gate = g ("arp_gate"); arpRaw.swing = g ("arp_swing"); arpRaw.tempo = g ("arp_tempo");
     for (int i = 0; i < Params::kArpSteps; ++i) { arpRaw.st[i] = g ("arp_s" + juce::String (i + 1)); arpRaw.v[i] = g ("arp_v" + juce::String (i + 1)); }
+    arpRaw.tGate = Params::modTargetIndex ("arp_gate"); arpRaw.tSwing = Params::modTargetIndex ("arp_swing");
 }
 
 void AxoneProcessor::arpSettings (Arp::Settings& s) const
@@ -1516,6 +1524,14 @@ void AxoneProcessor::arpSettings (Arp::Settings& s) const
     s.scale = juce::roundToInt (r.scale->load()); s.root = juce::roundToInt (r.root->load()); s.rate = juce::roundToInt (r.rate->load());
     s.dir = juce::roundToInt (r.dir->load()); s.length = juce::roundToInt (r.len->load());
     s.gate = r.gate->load(); s.swing = r.swing->load();
+    // 1.1.90 : une macro / un LFO branche sur DUREE ou SWING les fait bouger ; sans branchement, la valeur du reglage telle quelle
+    if (r.tGate >= 0 && r.tSwing >= 0)
+    {
+        float mods[SynthEngine::kMaxTargets];
+        engine.previewMods (mods);
+        if (mods[r.tGate] != 0.0f) s.gate = engine.previewFrom (r.tGate, mods);
+        if (mods[r.tSwing] != 0.0f) s.swing = engine.previewFrom (r.tSwing, mods);
+    }
     for (int i = 0; i < Params::kArpSteps; ++i) { s.step[i] = juce::roundToInt (r.st[i]->load()); s.vel[i] = r.v[i]->load(); }
 }
 

@@ -532,6 +532,7 @@ namespace Params
             {
                 for (auto* k : { "rate", "depth", "phase", "smooth", "div", "drift" }) a.add ("l" + juce::String (l) + "_" + k);
             }
+            a.add ("arp_gate"); a.add ("arp_swing");   // 1.1.90 : DUREE et SWING de l'arpegiateur (macros, LFO), a la toute fin
             return a;
         }();
         return t;

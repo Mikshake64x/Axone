@@ -4,6 +4,7 @@
 #include "PluginProcessor.h"
 #include "SoftLook.h"
 #include "FxUi.h"
+#include "Widgets.h"
 
 //==============================================================================
 // 1.1.87 : page ARPEGIATEUR (meme principe que PATCH et STUDIO : elle prend la place de la zone de gauche).
@@ -14,9 +15,7 @@ class ArpPage : public juce::Component, private juce::Timer
 public:
     std::function<void()> onClose;
 
-    explicit ArpPage (AxoneProcessor& p) : proc (p), stepper { Stepper (p, "arp_rate", TR ("VITESSE")), Stepper (p, "arp_dir", TR ("SENS")),
-                                                              Stepper (p, "arp_len", TR ("PAS")), Stepper (p, "arp_gate", TR (U8 ("DUR\xc3\x89" "E"))),
-                                                              Stepper (p, "arp_swing", "SWING") }
+    explicit ArpPage (AxoneProcessor& p) : proc (p), stepper { Stepper (p, "arp_rate", TR ("VITESSE")), Stepper (p, "arp_dir", TR ("SENS")), Stepper (p, "arp_len", TR ("PAS")) }
     {
         setOpaque (true);
         bindRaw();
@@ -27,6 +26,10 @@ public:
         onAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "arp_on", onBtn);
         addAndMakeVisible (onBtn);
         for (auto& s : stepper) addAndMakeVisible (s);
+        // 1.1.90 : DUREE et SWING en molettes comme celles du synthe : une macro (ou un LFO) peut s'y brancher
+        gateKnob = std::make_unique<ModKnob> (p, "arp_gate", TR (U8 ("DUR\xc3\x89" "E")), 56);
+        swingKnob = std::make_unique<ModKnob> (p, "arp_swing", "SWING", 56);
+        addAndMakeVisible (*gateKnob); addAndMakeVisible (*swingKnob);
         for (auto* b : { &scalePrev, &scaleNext, &rootPrev, &rootNext, &tempoMinus, &tempoPlus, &tapBtn, &stylePrev, &styleNext }) addAndMakeVisible (b);
         stylePrev.onClick = [this] { stepStyle (-1); };
         styleNext.onClick = [this] { stepStyle (1); };
@@ -41,6 +44,7 @@ public:
         startTimerHz (30);
     }
     ~ArpPage() override { stopTimer(); warm.stopThread (4000); }
+    std::vector<ModKnob*> modKnobs() { return { gateKnob.get(), swingKnob.get() }; }   // l'editeur les met a jour avec les autres molettes
 
     void paint (juce::Graphics& g) override
     {
@@ -74,12 +78,12 @@ public:
         {
             const float ch = cellH();
             const int rt = root();
-            g.setFont (Soft::font (13.0f, true));
+            g.setFont (Soft::font (14.5f, true));   // noms des notes : decales du cadre, plus gros (1.1.90)
             for (int r = 0; r < Params::kArpRows; ++r)
             {
                 const int n = rowNote (r);
                 g.setColour (((n - rt) % 12 + 12) % 12 == 0 ? Soft::accent : Soft::muted);
-                g.drawText (noteName (n), juce::Rectangle<float> (gridArea.getX() - 62.0f, gridArea.getY() + (float) (Params::kArpRows - 1 - r) * ch, 56.0f, ch), juce::Justification::centredRight);
+                g.drawText (noteName (n), juce::Rectangle<float> (gridArea.getX() - 74.0f, gridArea.getY() + (float) (Params::kArpRows - 1 - r) * ch, 56.0f, ch), juce::Justification::centredRight);
             }
         }
         // tempo
@@ -120,8 +124,12 @@ public:
         styleBox = { stylePrev.getRight() + 6, 84, juce::jlimit (120, 330, getWidth() - 34 - 44 - (stylePrev.getRight() + 6)), 36 };
         styleNext.setBounds (styleBox.getRight() + 6, 84, 38, 36);
         // ligne 2 : cinq reglages
-        const int sw = (getWidth() - 2 * x0 - 4 * 10) / 5;
-        for (int i = 0; i < 5; ++i) stepper[i].setBounds (x0 + i * (sw + 10), 148, sw, 44);
+        const int sw = 190;
+        for (int i = 0; i < 3; ++i) stepper[i].setBounds (x0 + i * (sw + 10), 148, sw, 44);
+        // molettes DUREE et SWING : en haut a droite, a cote de la gamme
+        const int kx = x0 + 3 * (sw + 10) + 30, kw = 96;
+        gateKnob->setBounds (kx, 130, kw, gateKnob->preferredHeight());
+        swingKnob->setBounds (kx + kw + 20, 130, kw, swingKnob->preferredHeight());
         // gamme : flèches, nom, tonique
         scalePrev.setBounds (x0, 226, 38, 44);
         scaleBox = { x0 + 44, 226, 330, 44 };
@@ -133,7 +141,7 @@ public:
         // grille
         gridArea = { 34.0f + 64.0f, 292.0f + 4.0f * 34.0f + 56.0f, (float) getWidth() - 2.0f * 34.0f - 64.0f - 8.0f, 0.0f };
         gridArea.setHeight (juce::jmax (120.0f, (float) getHeight() - gridArea.getY() - 180.0f));
-        velArea = { gridArea.getX(), gridArea.getBottom() + 44.0f, gridArea.getWidth(), juce::jmax (50.0f, (float) getHeight() - gridArea.getBottom() - 44.0f - 40.0f) };
+        velArea = { gridArea.getX(), gridArea.getBottom() + 44.0f, gridArea.getWidth(), juce::jmax (50.0f, (float) getHeight() - gridArea.getBottom() - 44.0f - 46.0f) };
     }
 
     void selectStyle (int i) { applyStyle (i); }   // tests (AXONE_ARPSTYLE)
@@ -239,7 +247,8 @@ private:
 
     //----------------------------------------------------------------------------
     AxoneProcessor& proc;
-    Stepper stepper[5];
+    Stepper stepper[3];
+    std::unique_ptr<ModKnob> gateKnob, swingKnob;
     juce::TextButton stylePrev { "<" }, styleNext { ">" };   // 1.1.89 : styles d'arpeges tout prets
     juce::Rectangle<int> styleBox;
     int styleIdx = -1, shownBase = -2, tonicMask = 0;
@@ -250,7 +259,7 @@ private:
     juce::Rectangle<float> gridArea, velArea;
     int idleTicks = 0;
     int lastSig = 0, dragging = 0, shownStep = -1, shownNote = -1, shownOff = 0;
-    float stepperVal[5] { -1.0f, -1.0f, -1.0f, -1.0f, -1.0f };
+    float stepperVal[3] { -1.0f, -1.0f, -1.0f };
     juce::Array<juce::int64> taps;
     juce::Image frameCache;       // 1.1.88 : cadre (ombres), en pixels de l'ecran
     float frameScale = 0.0f;
@@ -273,15 +282,15 @@ private:
         std::atomic<float> *on = nullptr, *scale = nullptr, *root = nullptr, *len = nullptr, *tempo = nullptr;
         std::atomic<float>* st[Params::kArpSteps] {};
         std::atomic<float>* v[Params::kArpSteps] {};
-        std::atomic<float>* stepper[5] {};
+        std::atomic<float>* stepper[3] {};
     } rw;
     void bindRaw()
     {
         auto g = [this] (const juce::String& id) { return proc.apvts.getRawParameterValue (id); };
         rw.on = g ("arp_on"); rw.scale = g ("arp_scale"); rw.root = g ("arp_root"); rw.len = g ("arp_len"); rw.tempo = g ("arp_tempo");
         for (int c = 0; c < Params::kArpSteps; ++c) { rw.st[c] = g ("arp_s" + juce::String (c + 1)); rw.v[c] = g ("arp_v" + juce::String (c + 1)); }
-        const char* ids[] { "arp_rate", "arp_dir", "arp_len", "arp_gate", "arp_swing" };
-        for (int i = 0; i < 5; ++i) rw.stepper[i] = g (ids[i]);
+        const char* ids[] { "arp_rate", "arp_dir", "arp_len" };
+        for (int i = 0; i < 3; ++i) rw.stepper[i] = g (ids[i]);
     }
     // images en memoire (pas Direct2D) : copiees a chaque pas, elles coutent 4 fois moins (mesure 1.1.88)
     static const juce::ImageType& imgType() { static juce::SoftwareImageType sw; return sw; }
@@ -358,6 +367,7 @@ private:
         juce::PopupMenu m;
         const auto& all = Params::arpStyles();
         for (int i = 0; i < (int) all.size(); ++i) m.addItem (i + 1, TR (juce::String::fromUTF8 (all[(size_t) i].name)), true, i == styleIdx);
+        m.setLookAndFeel (&getLookAndFeel());   // meme habillage que le menu des themes (a cote du preset)
         m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (styleBox)).withMinimumWidth (styleBox.getWidth()),
                          [safe = juce::Component::SafePointer<ArpPage> (this)] (int r) { if (safe != nullptr && r > 0) safe->applyStyle (r - 1); });
     }
@@ -401,7 +411,7 @@ private:
     int frameKey() const { return ((Soft::dark ? 1 : 0) * 2 + (standalone() ? 1 : 0)) + 4 * (int) (Soft::bg.getARGB() & 0xffffff); }
     int bgKey() const { return (frameKey() * 31 + scaleIndex() * 12 + root()) * 31 + styleIdx + 1; }
 
-    juce::Rectangle<int> rowLabels() const { return juce::Rectangle<float> (gridArea.getX() - 64.0f, gridArea.getY(), 62.0f, gridArea.getHeight()).getSmallestIntegerContainer(); }
+    juce::Rectangle<int> rowLabels() const { return juce::Rectangle<float> (gridArea.getX() - 76.0f, gridArea.getY(), 64.0f, gridArea.getHeight()).getSmallestIntegerContainer(); }
     // note jouee par la ligne r : la note tenue la plus grave placee dans la gamme, puis r degres plus haut
     int rowNote (int r) const
     {
@@ -545,19 +555,19 @@ private:
         // grille : cadre et numeros de pas ; vitesses : cadre
         g.setColour (Soft::muted);
         g.setFont (Soft::font (12.0f, true));
-        g.drawText (f.pas, (int) f.gridArea.getX(), (int) f.gridArea.getY() - 20, (int) f.gridArea.getWidth(), 16, juce::Justification::centredLeft);
         Soft::inset (g, f.gridArea.expanded (8.0f, 8.0f).toFloat(), 14.0f, 4);
         const float cw = f.gridArea.getWidth() / (float) Params::kArpSteps;
-        g.setFont (Soft::font (11.0f));
+        g.setFont (Soft::font (14.0f, true));   // numeros des pas : sous le cadre, plus gros (1.1.90)
         for (int c = 0; c < Params::kArpSteps; ++c)
         {
             g.setColour (c % 4 == 0 ? Soft::ink : Soft::muted);
-            g.drawText (juce::String (c + 1), juce::Rectangle<float> (f.gridArea.getX() + (float) c * cw, f.gridArea.getBottom() + 2.0f, cw, 14.0f), juce::Justification::centred);
+            g.drawText (juce::String (c + 1), juce::Rectangle<float> (f.gridArea.getX() + (float) c * cw, f.gridArea.getBottom() + 12.0f, cw, 20.0f), juce::Justification::centred);
         }
         g.setColour (Soft::muted);
-        g.setFont (Soft::font (12.0f, true));
-        g.drawText (f.velocite, (int) f.velArea.getX(), (int) f.velArea.getY() - 18, 200, 16, juce::Justification::centredLeft);
         Soft::inset (g, f.velArea.expanded (8.0f, 6.0f).toFloat(), 12.0f, 3);
+        g.setColour (Soft::muted);
+        g.setFont (Soft::font (15.0f, true));   // VELOCITE sous le cadre, plus gros (1.1.90)
+        g.drawText (f.velocite, (int) f.velArea.getX(), (int) f.velArea.getBottom() + 10, 240, 22, juce::Justification::centredLeft);
         return img;
     }
 
@@ -684,7 +694,7 @@ private:
         for (int c = 0; c < Params::kArpSteps; ++c) sig = sig * 31 + stepRow (c) + juce::roundToInt (ld (rw.v[c]) * 100.0f);
         sig += juce::roundToInt (ld (rw.tempo)) * 5 + (int) proc.hostBpm.load();
         if (sig != lastSig) { lastSig = sig; repaint(); }
-        for (int i = 0; i < 5; ++i)
+        for (int i = 0; i < 3; ++i)
             if (const float v = ld (rw.stepper[i]); v != stepperVal[i]) { stepperVal[i] = v; stepper[i].repaint(); }
     }
 };
