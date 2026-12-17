@@ -230,15 +230,11 @@ void SynthEngine::sumMods (float* mods, const Voice* v, bool withGhosts) const n
         else if (! lfo && bip) x = x * 2.0f - 1.0f;     // ENV / macro bipolaire : -1..1 autour du bouton
         float c = a * x;
         if (fade < 1.0f) c *= fade;
+        // 1.1.84 : la quantite reglee s'applique telle quelle (plus de raccourcissement selon la position de la molette,
+        // qui creait une zone morte) ; le resultat est seulement borne a la course de la molette (modNorm)
         // 1.1.62 : une assignation ne depasse jamais la course de la molette : si la molette est
         // haute, l'envoi retrecit pour finir pile au maximum (plus de quart de tour mort sur la
         // macro) ; pareil vers le minimum. Dans la course : exactement comme avant.
-        if (c != 0.0f)
-        {
-            const float b = targets[(size_t) t]->getValue();
-            const float room = c > 0.0f ? 1.0f - b : b;
-            if (std::abs (a) > room) c *= juce::jmax (0.0f, room) / std::abs (a);
-        }
         mods[t] += c;
     }
     // 1.1.62 : le PITCH module glisse (plus d'arrondi au demi-ton : les crans entiers sont ceux

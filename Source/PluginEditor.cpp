@@ -21,6 +21,7 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
     look.refresh();
     setLookAndFeel (&look);
     standalone = proc.wrapperType == juce::AudioProcessor::wrapperType_Standalone;
+    if (standalone) compKeys = std::make_unique<ComputerKeys> (proc);
     auto& sh = proc.scopeHost;
     juce::ignoreUnused (sh);
     Lang::set (proc.uiLanguage == 0 ? Lang::French : Lang::English);
@@ -677,7 +678,6 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
             fxSlots->repaint();
             proc.savePrefsIfChanged();
         };
-        o.onLogo = [this] (int i) { proc.logoStyle = juce::jlimit (0, 1, i); bgCache = {}; repaint(); proc.savePrefsIfChanged(); };
         o.onKnobs = [this] (int i)
         {
             proc.knobStyle = juce::jlimit (0, 3, i);
@@ -1948,7 +1948,6 @@ AxoneOptions::State AxonePanel::optionsState() const
     AxoneOptions::State s;
     s.waveStyle = proc.waveStyle;
     s.wood = proc.woodStyle;
-    s.logo = proc.logoStyle;
     s.language = proc.uiLanguage;
     s.pedals = proc.pedalStyle;
     s.knobs = proc.knobStyle;

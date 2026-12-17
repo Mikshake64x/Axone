@@ -1215,9 +1215,12 @@ void FilterView::paint (juce::Graphics& g)
         g.setColour (Soft::accent);
         g.drawEllipse (xc - rr, yh - rr, rr * 2.0f, rr * 2.0f, 2.0f);
     }
-    g.setFont (Soft::mono (12.0f));
-    Soft::plateText (g, on ? proc.apvts.getParameter (pre + "type")->getCurrentValueAsText() + U8 (" \xc2\xb7 ") + proc.apvts.getParameter (pre + "cut")->getCurrentValueAsText()
-                           : juce::String ("OFF"), getLocalBounds().reduced (6, 5), juce::Justification::topRight, Soft::muted);
+    // 1.1.84 : le type et la coupure sont deja au-dessus et sous le bouton : seul OFF reste ecrit
+    if (! on)
+    {
+        g.setFont (Soft::mono (12.0f));
+        Soft::plateText (g, juce::String ("OFF"), getLocalBounds().reduced (6, 5), juce::Justification::topRight, Soft::muted);
+    }
 }
 
 //==============================================================================

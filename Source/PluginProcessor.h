@@ -64,6 +64,7 @@ public:
     int addMod (int src, int target, float amt = 0.3f, int bipolar = -1, bool smooth = true);   // bipolar -1 : LFO oui, le reste non
     void setModBipolar (int slot, bool bip);
     juce::String macroNames[Params::kNumMacros];   // noms des macros (vide : MACRO n)
+    juce::MidiKeyboardState kbState;   // 1.1.84 : notes du clavier d'ordinateur (appli autonome), injectees dans processBlock
     void macroNamesChanged()   // 1.1.82 : l'interface suit, l'hote relit les noms des parametres
     {
         ++macroNameVersion;

@@ -9,6 +9,7 @@
 #include "AxoneOptions.h"
 #include "GpuWaveView.h"
 #include "PresetBrowser.h"
+#include "ComputerKeys.h"
 #include "HubSendUi.h"
 #include "PatchView.h"
 #include "HeaderButtons.h"
@@ -411,6 +412,7 @@ private:
     void openAbout();
     void closeAbout();
     std::unique_ptr<PresetBrowser> browser;
+    std::unique_ptr<ComputerKeys> compKeys;   // 1.1.84 : clavier d'ordinateur (appli autonome)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AxonePanel)
 };

@@ -565,7 +565,7 @@ void AxoneProcessor::loadPrefs()
     waveOnly[1] = x->getBoolAttribute ("waveOnly2", waveOnly[1]);
     tooltipsOn = x->getBoolAttribute ("tooltips", tooltipsOn);
     woodStyle = juce::jlimit (0, 2, x->getIntAttribute ("wood", woodStyle));
-    logoStyle = juce::jlimit (0, 1, x->getIntAttribute ("logo", logoStyle));
+    logoStyle = 0;   // 1.1.84 : l'option Logo n'existe plus, le nom seul
     uiLanguage = juce::jlimit (0, 1, x->getIntAttribute ("uiLang", uiLanguage));
     pedalStyle = juce::jlimit (0, 2, x->getIntAttribute ("pedals", pedalStyle));
     knobStyle = juce::jlimit (0, 3, x->getIntAttribute ("knobs", knobStyle));
@@ -945,6 +945,7 @@ void AxoneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
             handleCc (m.getControllerNumber(), m.getControllerValue());
     }
 
+    kbState.processNextMidiBuffer (midi, 0, buffer.getNumSamples(), true);   // 1.1.84 : clavier d'ordinateur
     engine.tuneA4.store (tuneA4);
     if (const int tc = testChord.load(); tc == 1 || tc == 8)   // verification seulement (AXONE_CHORD) : un accord tenu (4 ou 8 notes)
     {

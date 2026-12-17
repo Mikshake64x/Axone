@@ -60,7 +60,6 @@ public:
         pages[kDesign].setChoice (s.waveStyle == 2 ? 1 : 0);   // lignes : Standard, Neon
         pages[kLang].setChoice (juce::jlimit (0, 1, s.language));
         woodSeg.setSelected (juce::jlimit (0, 2, s.wood));
-        logoSeg.setSelected (juce::jlimit (0, 1, s.logo));
         pedalSeg.setSelected (juce::jlimit (0, 2, s.pedals));
         knobSeg.setSelected (juce::jlimit (0, 3, s.knobs));
         darkSwitch.setOn (s.dark);
@@ -168,9 +167,6 @@ private:
             for (int i = 0; i < 2; ++i)
                 p.addChoiceRow (styles[i].badge, juce::Colour (styles[i].col), TR (U8 (styles[i].title)), TR (U8 (styles[i].sub)), i == 0,
                                 [this, i] { pages[kDesign].setChoice (i); if (onWaveStyle) onWaveStyle (styleOf[i]); });
-            p.addGroup ("Logo", TR (U8 ("Le logo de Sunny en haut \xc3\xa0 gauche.")));
-            p.addRow (Icon::palette, juce::Colour (0xff5e5ce6), "Logo", TR (U8 ("Nom : le mot seul \xc2\xb7 Pastille : rond + mot")), &logoSeg, logoSeg.getIdealWidth());
-            logoSeg.onChange = [this] (int i) { if (onLogo) onLogo (i); };
             p.addGroup (TR (U8 ("P\xc3\xa9" "dales")), TR (U8 ("Le look du multi-effet. Mix : EQ et Distorsion en B, les autres en A.")));
             p.addRow (Icon::palette, juce::Colour (0xffff2d55), TR (U8 ("P\xc3\xa9" "dales")), TR (U8 ("A : n\xc3\xa9opunk \xc2\xb7 B : soft")), &pedalSeg, pedalSeg.getIdealWidth());
             pedalSeg.onChange = [this] (int i) { if (onPedals) onPedals (i); };
@@ -298,7 +294,6 @@ private:
     juce::SharedResourcePointer<OptionsUi::IconSet> icons;
 
     OptionsUi::Segmented woodSeg { { TR ("Sans"), "Classic", "New" } };
-    OptionsUi::Segmented logoSeg { { TR ("Nom"), TR ("Pastille") } };
     OptionsUi::Segmented pedalSeg { { "Mix", "A", "B" } };
     OptionsUi::Segmented knobSeg { { "Soft", "Aluminium", "Soft-touch", "Chrome" } };
     OptionsUi::Switch darkSwitch, lightSwitch, tipSwitch, learnSwitch;

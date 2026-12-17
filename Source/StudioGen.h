@@ -94,11 +94,9 @@ namespace Studio
         static Model makeDefault()
         {
             Model m;
-            Segment a; a.name = TR ("Corps"); a.share = 0.55f;
+            Segment a; a.name = TR ("Corps"); a.share = 1.0f;   // 1.1.84 : un seul segment au depart (+ Segment pour en ajouter)
             a.layers = { layer ("saw", 1, 4, 1, 1, 0, 0, 1, M_ADD), layer ("sqr", 1, 2, 1, 0.55f, 0, 0, 0.6f, M_ADD) };
-            Segment b; b.name = TR ("Morsure"); b.share = 0.45f; b.motion = 0.5f;
-            b.layers = { layer ("fold", 1, 3, 1, 1, 1, 6, 1, M_ADD), layer ("pul", 2, 8, 1, 0.6f, 0.5f, 0.15f, 0.8f, M_MUL) };
-            m.segs = { a, b };
+            m.segs = { a };
             return m;
         }
     };
