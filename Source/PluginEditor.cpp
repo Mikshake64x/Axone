@@ -104,6 +104,14 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
         const auto sm = juce::SystemStats::getEnvironmentVariable ("AXONE_SCOPEMOD", {});
         if (sm.isNotEmpty())
             juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<AxonePanel> (this), n = sm.getIntValue()] { if (safe != nullptr) safe->setScopeModule (n); });
+        // 1.1.88 : AXONE_ARPOPEN=1 (2 : page fermee) : page Arpegiateur ouverte et accord tenu au clavier (passe par l'arp) ; mesure de fluidite
+        if (juce::SystemStats::getEnvironmentVariable ("AXONE_ARPOPEN", {}).isNotEmpty())
+            juce::Timer::callAfterDelay (1500, [safe = juce::Component::SafePointer<AxonePanel> (this)]
+            {
+                if (safe == nullptr) return;
+                if (juce::SystemStats::getEnvironmentVariable ("AXONE_ARPOPEN", {}) != "2") safe->setArpMode (true);   // 2 : page fermee (comparaison)
+                for (int n : { 48, 55, 60, 64 }) safe->proc.kbState.noteOn (1, n, 0.8f);
+            });
         if (juce::SystemStats::getEnvironmentVariable ("AXONE_CHORD", {}).isNotEmpty()) proc.testChord = juce::SystemStats::getEnvironmentVariable ("AXONE_CHORD", {}) == "8" ? 8 : 1;   // 8 : accord de 8 notes
     }
     {   // mesures de processeur : AXONE_TEST="nogl" / "notimer"
@@ -1744,6 +1752,31 @@ void AxonePanel::timerCallback()
             lastFrames = f; lastMs = now;
         }
         // AXONE_MODTEST=1 : LFO 1 -> position table 1 ; 2 : + niveau -80 % ; 3 : puis retire ; 4 : niveau qui bouge (audit)
+        // 1.1.88 : AXONE_ARPSTRESS=1 : stress de la page Arpegiateur (reglages en rafale, ouverture / fermeture, theme)
+        static const bool arpStress = juce::SystemStats::getEnvironmentVariable ("AXONE_ARPSTRESS", {}).isNotEmpty();
+        if (arpStress && tick > 90)
+        {
+            static juce::Random rnd (777);
+            auto set = [this] (const juce::String& id, float v) { if (auto* q = proc.apvts.getParameter (id)) q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+            for (int j = 0; j < 4; ++j)
+                switch (rnd.nextInt (9))
+                {
+                    case 0: set ("arp_scale", (float) rnd.nextInt ((int) Params::arpScales().size())); break;
+                    case 1: set ("arp_root", (float) rnd.nextInt (12)); break;
+                    case 2: set ("arp_s" + juce::String (1 + rnd.nextInt (Params::kArpSteps)), (float) (rnd.nextInt (Params::kArpRows + 1) - 1)); break;
+                    case 3: set ("arp_v" + juce::String (1 + rnd.nextInt (Params::kArpSteps)), 0.05f + 0.95f * rnd.nextFloat()); break;
+                    case 4: set ("arp_len", (float) (1 + rnd.nextInt (Params::kArpSteps))); break;
+                    case 5: set ("arp_rate", (float) rnd.nextInt (6)); break;
+                    case 6: set ("arp_dir", (float) rnd.nextInt (4)); break;
+                    case 7: set ("arp_gate", 0.05f + 0.9f * rnd.nextFloat()); break;
+                    default: set ("arp_swing", 0.5f * rnd.nextFloat()); break;
+                }
+            if (tick % 45 == 0) fadeArp (! arpOpen());
+            if (tick % 200 == 0) applyTheme (! proc.darkMode);
+            if (tick % 20 == 0) proc.kbState.noteOn (1, 48 + rnd.nextInt (24), 0.8f);
+            if (tick % 20 == 10) proc.kbState.allNotesOff (1);
+            if (tick % 20 == 11) for (int n : { 48, 55, 60, 64 }) proc.kbState.noteOn (1, n, 0.8f);
+        }
         static const int modTest = juce::SystemStats::getEnvironmentVariable ("AXONE_MODTEST", "0").getIntValue();
         if (modTest > 0 && ++auditTick > 60)
         {

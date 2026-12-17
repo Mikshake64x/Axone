@@ -569,12 +569,22 @@ void ModKnob::tickLive (const float* mods)
     if (target >= 0 && (! chips.isEmpty() || isPitch) && isShowing())
         if (auto* prm = param)
         {
-            const float base = mods != nullptr ? proc.engine.previewFrom (target, mods) : proc.engine.previewValue (target);
+            // 1.1.88 : la bille suit l'assignation choisie (pastille cliquee, sinon la plus recente), seule, dans sa course ;
+            // avant : la somme de toutes, dans la couleur de la premiere
+            const int sl = arcSlotNow();
+            const float base = sl >= 0 ? proc.engine.previewSlot (sl)
+                                       : mods != nullptr ? proc.engine.previewFrom (target, mods) : proc.engine.previewValue (target);
             const float plain = base + (isPitch ? proc.engine.wheelDisp.load() : 0.0f);
             v = juce::jlimit (0.0f, 1.0f, prm->convertTo0to1 (plain));
             if (std::abs (v - prm->getValue()) < 0.004f) v = -1.0f;   // rien ne module (ENV seules, macro a 0)
         }
     if ((v < 0.0f) != (liveShown < 0.0f) || std::abs (v - liveShown) > 0.003f) { liveShown = v; repaint(); }
+}
+
+int ModKnob::arcSlotNow() const
+{
+    for (auto* ch : chips) if (ch->slot == arcSlot) return arcSlot;
+    return chips.isEmpty() ? -1 : chips.getLast()->slot;
 }
 
 juce::String ModKnob::modValueText (int s, bool full) const
@@ -631,9 +641,7 @@ void ModKnob::paintOverChildren (juce::Graphics& g)
     // cadre du composant (avant : jusqu'a 3 anneaux empiles, coupes en haut et sur les cotes)
     const float r0 = (float) knob * 0.5f + 0.5f;
     const float pos = (float) slider.valueToProportionOfLength (slider.getValue());
-    int arc = -1;   // la source choisie d'un clic (sinon la plus recente) : son arc reste affiche
-    for (auto* ch : chips) if (ch->slot == arcSlot) arc = arcSlot;
-    if (arc < 0 && ! chips.isEmpty()) arc = chips.getLast()->slot;
+    const int arc = arcSlotNow();   // la source choisie d'un clic (sinon la plus recente) : son arc reste affiche
     if (arc >= 0)
     {
         const auto& s = proc.engine.slots[(size_t) arc];
@@ -673,7 +681,8 @@ void ModKnob::paintOverChildren (juce::Graphics& g)
         // valeur jouee en ce moment (macros, LFO) : une bille sur la couronne
         const float a = Soft::kStart + liveShown * (Soft::kEnd - Soft::kStart);
         const juce::Point<float> p (c.x + std::sin (a) * (r0 - 3.0f), c.y - std::cos (a) * (r0 - 3.0f));   // 1.1.85 : la bille reste dans le cadre
-        const int src0 = chips.isEmpty() ? -1 : proc.engine.slots[(size_t) chips[0]->slot].src.load();
+        const int sl = arcSlotNow();
+        const int src0 = sl < 0 ? -1 : proc.engine.slots[(size_t) sl].src.load();
         g.setColour (src0 >= 0 ? Soft::source (src0) : Soft::accent);
         g.fillEllipse (p.x - 4.0f, p.y - 4.0f, 8.0f, 8.0f);
         g.setColour (Soft::bg);

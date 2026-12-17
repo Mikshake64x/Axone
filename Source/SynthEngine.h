@@ -166,6 +166,8 @@ public:
     // de l'interface (avant : une fois par molette). previewFrom (t, m) == previewValue (t).
     void previewMods (float* mods) const noexcept { sumMods (mods, nullptr); }
     float previewFrom (int target, const float* mods) const noexcept { return modNorm (target, mods); }
+    // 1.1.88 : valeur du reglage avec la seule modulation d'une assignation (bille de la pastille choisie) ; affichage seulement
+    float previewSlot (int slot) const noexcept;
 private:
     float sourceValue (int src, const Voice* v) const noexcept;
     void sumMods (float* mods, const Voice* v, bool withGhosts = false) const noexcept;

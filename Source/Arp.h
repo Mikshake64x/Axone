@@ -10,6 +10,8 @@
 class Arp
 {
 public:
+    Arp() { out.ensureSize (8192); }   // 1.1.88 : place reservee hors du fil audio
+
     struct Settings
     {
         bool on = false;
@@ -48,8 +50,9 @@ public:
         const auto& sc = scales[(size_t) juce::jlimit (0, (int) scales.size() - 1, s.scale)];
         const double stepLen = juce::jmax (1.0, sampleRate * 60.0 / juce::jlimit (30.0, 300.0, bpm) * beatsOf (s.rate));
 
-        juce::MidiBuffer out;
-        auto emit = [&out] (const juce::MidiMessage& m, int pos) { out.addEvent (m, juce::jmax (0, pos)); };
+        // 1.1.88 : tampon de sortie garde d'un bloc a l'autre (avant : cree a chaque bloc, allocation sur le fil audio)
+        out.clear();
+        auto emit = [this] (const juce::MidiMessage& m, int pos) { out.addEvent (m, juce::jmax (0, pos)); };
 
         // 1. messages d'entree : les notes mettent a jour les notes tenues ; allume, elles ne passent plus
         for (const auto meta : midi)
@@ -166,6 +169,7 @@ private:
     int index = 0, dirSign = 1, stepCount = 0;
     bool pending = false, running = false, wasOn = false;
     juce::Random rng { 1234 };
+    juce::MidiBuffer out;   // apres swapWith, il garde le tampon d'entree : vide au bloc suivant, sa place reste
 
     bool anyHeld() const { for (int v : held) if (v > 0) return true; return false; }
     // eteint et sans changement : seules les notes tenues sont suivies (le son passe tel quel)

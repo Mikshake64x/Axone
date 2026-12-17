@@ -46,7 +46,7 @@ namespace ProjectInfo
 {
     const char* const  projectName    = "Axone";
     const char* const  companyName    = "Side Key System";
-    const char* const  versionString  = "1.1.87";
-    const int          versionNumber  = 0x10157;
+    const char* const  versionString  = "1.1.88";
+    const int          versionNumber  = 0x10158;
 }
 #endif

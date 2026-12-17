@@ -178,6 +178,28 @@ float SynthEngine::previewValue (int target) const noexcept
     return modNorm (target, mods);
 }
 
+float SynthEngine::previewSlot (int slot) const noexcept
+{
+    if (slot < 0 || slot >= (int) slots.size()) return 0.0f;
+    const auto& s = slots[(size_t) slot];
+    const int src = s.src.load (std::memory_order_relaxed), t = s.target.load (std::memory_order_relaxed);
+    if (t < 0 || t >= numTargets) return 0.0f;
+    float c = 0.0f;
+    if (src >= 0 && src < Params::kNumSources)
+    {
+        // meme calcul que sumMods, pour cette seule assignation
+        const bool bip = s.bip.load (std::memory_order_relaxed);
+        float x = sourceValue (src, nullptr);
+        const bool lfo = src >= srcLfo0 && src < srcMacro0;
+        if (lfo && ! bip) x = (x + 1.0f) * 0.5f;
+        else if (! lfo && bip) x = x * 2.0f - 1.0f;
+        c = s.amt.load (std::memory_order_relaxed) * x;
+        const float fade = s.fade.load (std::memory_order_relaxed);
+        if (fade < 1.0f) c *= fade;
+    }
+    return targets[(size_t) t]->convertFrom0to1 (juce::jlimit (0.0f, 1.0f, targets[(size_t) t]->getValue() + c));
+}
+
 // 1.1.82 : fil audio : un cable neuf monte en 6 ms, un cable retire (fantome) descend en 6 ms
 void SynthEngine::tickModFades (int n) noexcept
 {

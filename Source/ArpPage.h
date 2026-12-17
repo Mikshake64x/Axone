@@ -19,6 +19,7 @@ public:
                                                               Stepper (p, "arp_swing", "SWING") }
     {
         setOpaque (true);
+        bindRaw();
         closeX.onClick = [this] { if (onClose) onClose(); };
         addAndMakeVisible (closeX);
         onBtn.getProperties().set ("power", true);
@@ -31,139 +32,64 @@ public:
         scaleNext.onClick = [this] { stepScale (1); };
         rootPrev.onClick = [this] { stepRoot (-1); };
         rootNext.onClick = [this] { stepRoot (1); };
-        tempoMinus.onClick = [this] { setTempo (raw ("arp_tempo") - 1.0f); };
-        tempoPlus.onClick = [this] { setTempo (raw ("arp_tempo") + 1.0f); };
+        tempoMinus.onClick = [this] { setTempo (ld (rw.tempo) - 1.0f); };
+        tempoPlus.onClick = [this] { setTempo (ld (rw.tempo) + 1.0f); };
         tapBtn.onClick = [this] { tap(); };
         tapBtn.setTooltip (TR (U8 ("Tape le tempo en rythme (version autonome)")));
         startTimerHz (30);
     }
-    ~ArpPage() override { stopTimer(); }
+    ~ArpPage() override { stopTimer(); warm.stopThread (4000); }
 
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (Soft::bg);
-        Soft::inset (g, getLocalBounds().toFloat().reduced (2.0f), 22.0f, 5);
-        g.setColour (Soft::ink);
-        g.setFont (Soft::font (21.0f, true).withExtraKerningFactor (0.1f));
-        g.drawText (TR (U8 ("ARP\xc3\x89GIATEUR")), 34, 18, 300, 34, juce::Justification::centredLeft);
-
+        ProfPaint prof;
+        // 1.1.88 : tout ce qui ne bouge pas (reliefs, ombres, titres, gammes, noms des lignes) est dessine une fois
+        // dans une image a la resolution de l'ecran ; la grille et les vitesses ont leur propre image, ou seules
+        // les colonnes qui changent sont refaites (au pas suivant : 2 colonnes sur 16).
+        // Avant : ~60 ombres floues et 176 cases recalculees a chaque pas (et a chaque image de l'ecran derriere).
+        // Les images sont calees sur les pixels de l'ecran (meme fraction de pixel que la page) : la copie est
+        // exacte, aussi nette que le dessin direct d'avant, a toutes les tailles (83 %, Windows 125 %...).
+        const float sc = juce::jmax (0.25f, g.getInternalContext().getPhysicalPixelScaleFactor());
+        const auto off = deviceFrac();
+        const int key = bgKey();
+        if (! bgCache.isValid() || ! samePx (bgScale, bgOff, sc, off) || bgSig != key)
+        {
+            renderBackground (sc, off, key);
+            bgNative = juce::NativeImageType().convert (bgCache);
+        }
+        updateStrips();
+        {   // copie au pixel pres : pas de reechantillonnage
+            juce::Graphics::ScopedSaveState ss (g);
+            g.addTransform (juce::AffineTransform::translation (-off.x, -off.y).scaled (1.0f / sc));
+            g.setImageResamplingQuality (juce::Graphics::lowResamplingQuality);
+            for (int c = 0; c < Params::kArpSteps; ++c)   // la grille : une bande toute prete par colonne
+                g.drawImageAt (stripNat[c][stripLit[c]], layerPhys.getX() + stripX[c], layerPhys.getY());
+            g.excludeClipRegion (layerPhys);   // les bandes couvrent deja leur zone
+            g.drawImageAt (bgNative, 0, 0);
+        }
         // tempo
         {
-            g.setColour (Soft::muted);
-            g.setFont (Soft::font (12.0f, true));
-            g.drawText ("TEMPO", tempoArea.getX(), tempoArea.getY() - 16, 120, 16, juce::Justification::centredLeft);
-            Soft::inset (g, tempoVal.toFloat(), 11.0f, 3);
             g.setColour (standalone() ? Soft::ink : Soft::muted);
             g.setFont (Soft::mono (16.0f));
-            const int bpm = standalone() ? juce::roundToInt (raw ("arp_tempo")) : juce::roundToInt ((float) proc.hostBpm.load());
+            const int bpm = standalone() ? juce::roundToInt (ld (rw.tempo)) : juce::roundToInt ((float) proc.hostBpm.load());
             g.drawText (juce::String (bpm) + " BPM", tempoVal, juce::Justification::centred);
-            if (! standalone())
-            {
-                g.setColour (Soft::muted);
-                g.setFont (Soft::font (11.0f));
-                g.drawText (TR (U8 ("tempo de l'h\xc3\xb4te")), tempoArea.getX(), tempoArea.getBottom() + 1, 230, 15, juce::Justification::centredLeft);
-            }
         }
-
         // note qui joue
         {
-            const int note = proc.arp.noteNow.load();
-            g.setColour (Soft::muted);
-            g.setFont (Soft::font (12.0f, true));
-            g.drawText ("NOTE", readout.getX(), readout.getY() - 16, 80, 16, juce::Justification::centredLeft);
-            Soft::inset (g, readout.toFloat(), 11.0f, 3);
+            const int note = shownNote, st = shownOff;
             g.setColour (note >= 0 ? Soft::accent : Soft::muted);
             g.setFont (Soft::mono (16.0f));
-            g.drawText (note >= 0 ? noteName (note) + "  " + (proc.arp.offsetNow.load() >= 0 ? "+" : "") + juce::String (proc.arp.offsetNow.load()) + " st" : juce::String (U8 ("\xe2\x80\x94")),
+            g.drawText (note >= 0 ? noteName (note) + "  " + (st >= 0 ? "+" : "") + juce::String (st) + " st" : juce::String (U8 ("\xe2\x80\x94")),
                         readout, juce::Justification::centred);
-        }
-
-        // gamme et tonique
-        {
-            const auto& sc = scaleNow();
-            g.setColour (Soft::muted);
-            g.setFont (Soft::font (12.0f, true));
-            g.drawText (TR ("GAMME"), scaleBox.getX(), scaleBox.getY() - 16, 120, 16, juce::Justification::centredLeft);
-            g.drawText (TR ("TONIQUE"), rootBox.getX(), rootBox.getY() - 16, 120, 16, juce::Justification::centredLeft);
-            Soft::inset (g, scaleBox.toFloat(), 12.0f, 3);
-            g.setColour (Soft::ink);
-            g.setFont (Soft::font (18.0f, true));
-            g.drawText (TR (juce::String::fromUTF8 (sc.name)), scaleBox.withTrimmedBottom (14), juce::Justification::centred);
-            g.setColour (Soft::muted);
-            g.setFont (Soft::font (11.5f));
-            juce::String notes;
-            for (int d : sc.steps) notes << (notes.isEmpty() ? "" : "  ") << pitchClass (root() + d);
-            g.drawFittedText (notes, scaleBox.withTrimmedTop (scaleBox.getHeight() - 20).reduced (8, 0), juce::Justification::centred, 1, 0.8f);
-            Soft::inset (g, rootBox.toFloat(), 12.0f, 3);
-            g.setColour (Soft::accent);
-            g.setFont (Soft::font (22.0f, true));
-            g.drawText (pitchClass (root()), rootBox, juce::Justification::centred);
-
-            // toutes les gammes d'un coup
-            const int cur = scaleIndex();
-            for (int i = 0; i < (int) Params::arpScales().size(); ++i)
-            {
-                const auto r = chipRect (i).toFloat();
-                if (i == cur) { g.setColour (Soft::accent); g.fillRoundedRectangle (r, 9.0f); }
-                else Soft::raised (g, r, 9.0f, 3);
-                g.setColour (i == cur ? (Soft::dark ? juce::Colour (0xff15172e) : juce::Colours::white) : Soft::ink);
-                g.setFont (Soft::font (12.5f, true));
-                g.drawFittedText (TR (juce::String::fromUTF8 (Params::arpScales()[(size_t) i].name)), r.toNearestInt().reduced (4, 0), juce::Justification::centred, 1, 0.8f);
-            }
-        }
-
-        // grille des pas
-        {
-            const int step = proc.arp.stepNow.load(), len = juce::roundToInt (raw ("arp_len"));
-            const auto& sc = scaleNow();
-            g.setColour (Soft::muted);
-            g.setFont (Soft::font (12.0f, true));
-            g.drawText (TR (U8 ("PAS \xc2\xb7 une case par pas, chaque ligne est une note de la gamme (la tonique en couleur)")), gridArea.getX(), gridArea.getY() - 20, gridArea.getWidth(), 16, juce::Justification::centredLeft);
-            Soft::inset (g, gridArea.expanded (8.0f, 8.0f).toFloat(), 14.0f, 4);
-            const float cw = cellW(), ch = cellH();
-            for (int r = 0; r < Params::kArpRows; ++r)
-            {
-                const float y = gridArea.getY() + (float) (Params::kArpRows - 1 - r) * ch;
-                const bool tonic = r % (int) sc.steps.size() == 0;
-                g.setColour (tonic ? Soft::accent : Soft::muted);
-                g.setFont (Soft::font (13.0f, true));
-                g.drawText (noteName (48 + root() + Params::arpSemis (sc, r)), juce::Rectangle<float> (gridArea.getX() - 62.0f, y, 56.0f, ch), juce::Justification::centredRight);
-                for (int c = 0; c < Params::kArpSteps; ++c)
-                {
-                    const auto cell = juce::Rectangle<float> (gridArea.getX() + (float) c * cw, y, cw, ch).reduced (2.0f);
-                    const bool on = stepRow (c) == r, active = c < len;
-                    g.setColour (on ? Soft::accent : tonic ? Soft::track.withAlpha (0.75f) : Soft::track.withAlpha (0.4f));
-                    g.setOpacity (active ? 1.0f : 0.35f);
-                    g.fillRoundedRectangle (cell, 5.0f);
-                    g.setOpacity (1.0f);
-                    if (step == c && active) { g.setColour (Soft::source (0)); g.drawRoundedRectangle (cell.expanded (1.0f), 5.0f, 2.0f); }
-                }
-            }
-            // numeros de pas, vitesse de chaque pas
-            g.setFont (Soft::font (11.0f));
-            for (int c = 0; c < Params::kArpSteps; ++c)
-            {
-                g.setColour (c % 4 == 0 ? Soft::ink : Soft::muted);
-                g.drawText (juce::String (c + 1), juce::Rectangle<float> (gridArea.getX() + (float) c * cw, gridArea.getBottom() + 2.0f, cw, 14.0f), juce::Justification::centred);
-            }
-            g.setColour (Soft::muted);
-            g.setFont (Soft::font (12.0f, true));
-            g.drawText (TR (U8 ("V\xc3\x89LOCIT\xc3\x89")), velArea.getX(), velArea.getY() - 18, 200, 16, juce::Justification::centredLeft);
-            Soft::inset (g, velArea.expanded (8.0f, 6.0f).toFloat(), 12.0f, 3);
-            for (int c = 0; c < Params::kArpSteps; ++c)
-            {
-                const auto col = juce::Rectangle<float> (velArea.getX() + (float) c * cw + 3.0f, velArea.getY(), cw - 6.0f, velArea.getHeight());
-                g.setColour (Soft::track.withAlpha (0.55f));
-                g.fillRoundedRectangle (col, 5.0f);
-                const float v = juce::jlimit (0.0f, 1.0f, raw ("arp_v" + juce::String (c + 1)));
-                g.setColour (step == c ? Soft::source (0) : Soft::coral.withAlpha (c < len ? 1.0f : 0.35f));
-                g.fillRoundedRectangle (col.withTop (col.getBottom() - col.getHeight() * v), 5.0f);
-            }
         }
     }
 
+    void lookAndFeelChanged() override { frameCache = {}; bgCache = {}; repaint(); }   // theme clair / sombre
+    void visibilityChanged() override { if (isVisible()) { lastSig = 0; shownStep = -2; } }   // (une autre langue refait toute l'interface)
+
     void resized() override
     {
+        frameCache = {}; bgCache = {};
         closeX.setBounds (getWidth() - 14 - 38, 12, 38, 38);
         const int x0 = 34;
         // ligne 1 : ON, tempo, reglages
@@ -197,6 +123,56 @@ public:
     void mouseUp (const juce::MouseEvent&) override { dragging = 0; }
 
 private:
+    //----------------------------------------------------------------------------
+    // 1.1.88 : AXONE_ARPPROF=1 : temps de paint de la page, cumule, dans %TEMP%\axone_arp.txt (toutes les 2 s)
+    struct ProfPaint
+    {
+        static bool on() { static const bool b = juce::SystemStats::getEnvironmentVariable ("AXONE_ARPPROF", {}).isNotEmpty(); return b; }
+        double t0 = on() ? juce::Time::getMillisecondCounterHiRes() : 0.0;
+        juce::int64 c0 = on() ? cpuNow() : 0;
+       #if JUCE_WINDOWS
+        static juce::int64 cpuNow()
+        {
+            using Fn = int (__stdcall*) (void*, juce::int64*, juce::int64*, juce::int64*, juce::int64*);
+            static juce::DynamicLibrary lib ("kernel32.dll");
+            static auto fn = (Fn) lib.getFunction ("GetThreadTimes");
+            juce::int64 cr = 0, ex = 0, k = 0, u = 0;
+            if (fn != nullptr) fn ((void*) (juce::pointer_sized_int) -2, &cr, &ex, &k, &u);   // -2 : le fil courant
+            return k + u;
+        }
+       #else
+        static juce::int64 cpuNow() { return 0; }
+       #endif
+        ~ProfPaint()
+        {
+            if (! on()) return;
+            static double sum = 0.0, maxMs = 0.0, since = 0.0, cpu = 0.0; static int n = 0;
+            const double now = juce::Time::getMillisecondCounterHiRes(), d = now - t0;
+            cpu += (double) (cpuNow() - c0) / 10000.0;
+            sum += d; maxMs = juce::jmax (maxMs, d); ++n;
+            if (since == 0.0) since = now;
+            if (now - since > 2000.0)
+            {
+                juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("axone_arp.txt")
+                    .appendText (juce::String (n) + " paints, total " + juce::String (sum, 1) + " ms, moyen " + juce::String (sum / n, 2)
+                                 + " ms, max " + juce::String (maxMs, 2) + " ms / 2 s, temps CPU du fil " + juce::String (cpu, 1) + " ms\n");
+                sum = maxMs = cpu = 0.0; n = 0; since = now;
+            }
+        }
+    };
+
+    struct ProfOnce
+    {
+        const char* what; double t0 = juce::Time::getMillisecondCounterHiRes();
+        explicit ProfOnce (const char* w) : what (w) {}
+        ~ProfOnce()
+        {
+            if (ProfPaint::on())
+                juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("axone_arp.txt")
+                    .appendText (juce::String (what) + " refait en " + juce::String (juce::Time::getMillisecondCounterHiRes() - t0, 1) + " ms\n");
+        }
+    };
+
     //----------------------------------------------------------------------------
     // reglage a fleches : < valeur >
     class Stepper : public juce::Component
@@ -250,11 +226,46 @@ private:
     FxUi::CloseCross closeX;
     juce::Rectangle<int> tempoArea, tempoVal, readout, scaleBox, rootBox, chipsArea;
     juce::Rectangle<float> gridArea, velArea;
-    int lastStep = -2, lastSig = 0, dragging = 0;
+    int idleTicks = 0;
+    int lastSig = 0, dragging = 0, shownStep = -1, shownNote = -1, shownOff = 0;
+    float stepperVal[5] { -1.0f, -1.0f, -1.0f, -1.0f, -1.0f };
     juce::Array<juce::int64> taps;
+    juce::Image frameCache;       // 1.1.88 : cadre (ombres), en pixels de l'ecran
+    float frameScale = 0.0f;
+    juce::Point<float> frameOff, bgOff;   // fraction de pixel de l'ecran du coin de la page
+    int frameSig = 0;
+    juce::Image bgCache;          // 1.1.88 : cadre + gamme, en pixels de l'ecran
+    // Les images a copier sur l'ecran sont "natives" (Direct2D sous Windows, CoreGraphics sur Mac) : envoyees une fois
+    // a la carte graphique, puis seulement copiees (une image en memoire serait renvoyee a chaque dessin)
+    juce::Image bgNative;
+    juce::Rectangle<int> layerPhys;   // zone de la grille et des vitesses dans bgCache (pixels de l'ecran)
+    juce::Image stripNat[Params::kArpSteps][2];   // 1.1.88 : chaque colonne toute prete : normale / pas qui joue
+    juce::int64 stripKey[Params::kArpSteps][2] {};
+    int stripX[Params::kArpSteps] {}, stripLit[Params::kArpSteps] {};
+    bool stripsValid = false;
+    float bgScale = 0.0f;
+    int bgSig = 0;
+    // 1.1.88 : parametres lus par pointeur (avant : recherche par nom et chaines creees ~50 fois par tic)
+    struct Raw
+    {
+        std::atomic<float> *on = nullptr, *scale = nullptr, *root = nullptr, *len = nullptr, *tempo = nullptr;
+        std::atomic<float>* st[Params::kArpSteps] {};
+        std::atomic<float>* v[Params::kArpSteps] {};
+        std::atomic<float>* stepper[5] {};
+    } rw;
+    void bindRaw()
+    {
+        auto g = [this] (const juce::String& id) { return proc.apvts.getRawParameterValue (id); };
+        rw.on = g ("arp_on"); rw.scale = g ("arp_scale"); rw.root = g ("arp_root"); rw.len = g ("arp_len"); rw.tempo = g ("arp_tempo");
+        for (int c = 0; c < Params::kArpSteps; ++c) { rw.st[c] = g ("arp_s" + juce::String (c + 1)); rw.v[c] = g ("arp_v" + juce::String (c + 1)); }
+        const char* ids[] { "arp_rate", "arp_dir", "arp_len", "arp_gate", "arp_swing" };
+        for (int i = 0; i < 5; ++i) rw.stepper[i] = g (ids[i]);
+    }
+    // images en memoire (pas Direct2D) : copiees a chaque pas, elles coutent 4 fois moins (mesure 1.1.88)
+    static const juce::ImageType& imgType() { static juce::SoftwareImageType sw; return sw; }
+    static float ld (const std::atomic<float>* a) { return a != nullptr ? a->load (std::memory_order_relaxed) : 0.0f; }
 
     bool standalone() const { return proc.wrapperType == juce::AudioProcessor::wrapperType_Standalone; }
-    float raw (const juce::String& id) const { auto* a = proc.apvts.getRawParameterValue (id); return a != nullptr ? a->load() : 0.0f; }
     void setParam (const juce::String& id, float v)
     {
         if (auto* q = proc.apvts.getParameter (id))
@@ -264,13 +275,13 @@ private:
             q->beginChangeGesture(); q->setValueNotifyingHost (nv); q->endChangeGesture();
         }
     }
-    int scaleIndex() const { return juce::jlimit (0, (int) Params::arpScales().size() - 1, juce::roundToInt (raw ("arp_scale"))); }
+    int scaleIndex() const { return juce::jlimit (0, (int) Params::arpScales().size() - 1, juce::roundToInt (ld (rw.scale))); }
     const Params::ArpScale& scaleNow() const { return Params::arpScales()[(size_t) scaleIndex()]; }
-    int root() const { return juce::jlimit (0, 11, juce::roundToInt (raw ("arp_root"))); }
-    int stepRow (int c) const { return juce::roundToInt (raw ("arp_s" + juce::String (c + 1))); }
+    int root() const { return juce::jlimit (0, 11, juce::roundToInt (ld (rw.root))); }
+    int stepRow (int c) const { return juce::roundToInt (ld (rw.st[c])); }
     void stepScale (int d) { const int n = (int) Params::arpScales().size(); setParam ("arp_scale", (float) ((scaleIndex() + d + n) % n)); repaint(); }
     void stepRoot (int d) { setParam ("arp_root", (float) ((root() + d + 12) % 12)); repaint(); }
-    void setTempo (float v) { if (standalone()) { setParam ("arp_tempo", juce::jlimit (40.0f, 240.0f, v)); repaint(); } }
+    void setTempo (float v) { if (standalone()) { setParam ("arp_tempo", juce::jlimit (40.0f, 240.0f, v)); repaint (tempoVal); } }
     void tap()
     {
         if (! standalone()) return;
@@ -303,7 +314,7 @@ private:
         const auto p = e.position;
         if (down)
             for (int i = 0; i < (int) Params::arpScales().size(); ++i)
-                if (chipRect (i).toFloat().contains (p)) { setParam ("arp_scale", (float) i); repaint(); return; }
+                if (chipRect (i).toFloat().contains (p)) { setParam ("arp_scale", (float) i); repaint(); return; }   // fond refait (gamme)
         const float cw = cellW(), ch = cellH();
         if (gridArea.expanded (0.0f, 2.0f).contains (p) && (down || dragging == 1))
         {
@@ -312,30 +323,293 @@ private:
             const int r = juce::jlimit (0, Params::kArpRows - 1, Params::kArpRows - 1 - (int) ((p.y - gridArea.getY()) / ch));
             const bool same = stepRow (c) == r;
             setParam ("arp_s" + juce::String (c + 1), same && down ? -1.0f : (float) r);   // clic sur la case allumee : silence
-            repaint();
+            repaintColumn (c);
         }
         else if (velArea.expanded (0.0f, 6.0f).contains (p) && (down || dragging == 2))
         {
             dragging = 2;
             const int c = juce::jlimit (0, Params::kArpSteps - 1, (int) ((p.x - velArea.getX()) / cw));
             setParam ("arp_v" + juce::String (c + 1), juce::jlimit (0.05f, 1.0f, 1.0f - (p.y - velArea.getY()) / velArea.getHeight()));
-            repaint();
+            repaintColumn (c);
+        }
+    }
+
+    // une colonne de la grille et sa barre de vitesse
+    void repaintColumn (int c)
+    {
+        if (c < 0 || c >= Params::kArpSteps) return;
+        const float cw = cellW(), x = gridArea.getX() + (float) c * cw;
+        repaint (juce::Rectangle<float> (x - 3.0f, gridArea.getY() - 3.0f, cw + 6.0f, gridArea.getHeight() + 6.0f).getSmallestIntegerContainer());
+        repaint (juce::Rectangle<float> (x, velArea.getY() - 1.0f, cw, velArea.getHeight() + 2.0f).getSmallestIntegerContainer());
+    }
+
+    // ce qui change le cadre : theme, mode autonome / hote ; le fond : en plus, gamme et tonique
+    int frameKey() const { return ((Soft::dark ? 1 : 0) * 2 + (standalone() ? 1 : 0)) + 4 * (int) (Soft::bg.getARGB() & 0xffffff); }
+    int bgKey() const { return frameKey() * 31 + scaleIndex() * 12 + root(); }
+
+    // contenu d'une colonne : ligne allumee, vitesse, pas actif (le pas qui joue est l'autre variante de la bande)
+    juce::int64 columnContent (int c, int len) const
+    {
+        const juce::int64 row = stepRow (c) + 2, vel = juce::roundToInt (juce::jlimit (0.0f, 1.0f, ld (rw.v[c])) * 100000.0f);
+        return (row * 200003 + vel) * 2 + (c < len ? 1 : 0) + 1;
+    }
+
+    // bord gauche de la colonne c dans la zone de la grille : les colonnes se partagent la largeur sans recouvrement
+    int columnEdge (int c) const { return (int) std::floor ((gridArea.getX() + (float) c * cellW()) * bgScale + bgOff.x) - layerPhys.getX(); }
+
+    void updateStrips()
+    {
+        const auto layer = gridArea.expanded (4.0f).getUnion (velArea.expanded (2.0f));
+        const auto lp = (layer * bgScale + bgOff).getSmallestIntegerContainer().getIntersection (bgCache.getBounds());
+        if (! stripsValid || lp != layerPhys)
+        {
+            layerPhys = lp; stripsValid = true;
+            for (int c = 0; c < Params::kArpSteps; ++c) for (int v = 0; v < 2; ++v) { stripNat[c][v] = {}; stripKey[c][v] = 0; }
+        }
+        const int len = juce::roundToInt (ld (rw.len));
+        for (int c = 0; c < Params::kArpSteps; ++c)
+        {
+            const auto content = columnContent (c, len);
+            const int lit = shownStep == c && c < len ? 1 : 0;
+            // tranche de la colonne (la premiere et la derniere vont jusqu'aux bords de la zone)
+            const int x0 = c == 0 ? 0 : columnEdge (c), x1 = c == Params::kArpSteps - 1 ? layerPhys.getWidth() : columnEdge (c + 1);
+            stripX[c] = x0; stripLit[c] = lit;
+            auto& img = stripNat[c][lit];
+            if (x1 > x0 && (! img.isValid() || stripKey[c][lit] != content || img.getWidth() != x1 - x0))
+            {
+                // la bande est dessinee une fois ; ensuite, au passage du pas, ce n'est qu'une copie
+                stripKey[c][lit] = content;
+                juce::Image sw (juce::Image::RGB, x1 - x0, juce::jmax (1, layerPhys.getHeight()), false, imgType());
+                {
+                    juce::Graphics sg (sw);
+                    sg.drawImageAt (bgCache, -(layerPhys.getX() + x0), -layerPhys.getY());   // le fond sous la bande
+                    sg.addTransform (juce::AffineTransform::scale (bgScale).translated (bgOff.x - (float) (layerPhys.getX() + x0), bgOff.y - (float) layerPhys.getY()));
+                    drawColumn (sg, c, len, lit == 1);
+                }
+                img = juce::NativeImageType().convert (sw);
+            }
+        }
+    }
+
+    void drawColumn (juce::Graphics& g, int c, int len, bool lit) const
+    {
+        const float cw = cellW(), ch = cellH(), x = gridArea.getX() + (float) c * cw;
+        const bool active = c < len;
+        const int row = stepRow (c), nDeg = (int) scaleNow().steps.size();
+        const auto stepCol = Soft::source (0);
+        for (int r = 0; r < Params::kArpRows; ++r)
+        {
+            const float y = gridArea.getY() + (float) (Params::kArpRows - 1 - r) * ch;
+            const auto cell = juce::Rectangle<float> (x, y, cw, ch).reduced (2.0f);
+            // comme avant (setOpacity remplacait l'alpha de la couleur) : meme rendu
+            g.setColour ((row == r ? Soft::accent : r % nDeg == 0 ? Soft::track.withAlpha (0.75f) : Soft::track.withAlpha (0.4f)).withAlpha (active ? 1.0f : 0.35f));
+            g.fillRoundedRectangle (cell, 5.0f);
+            if (lit) { g.setColour (stepCol); g.drawRoundedRectangle (cell.expanded (1.0f), 5.0f, 2.0f); }
+        }
+        const auto col = juce::Rectangle<float> (velArea.getX() + (float) c * cw + 3.0f, velArea.getY(), cw - 6.0f, velArea.getHeight());
+        g.setColour (Soft::track.withAlpha (0.55f));
+        g.fillRoundedRectangle (col, 5.0f);
+        const float v = juce::jlimit (0.0f, 1.0f, ld (rw.v[c]));
+        g.setColour (lit ? stepCol : Soft::coral.withAlpha (active ? 1.0f : 0.35f));
+        g.fillRoundedRectangle (col.withTop (col.getBottom() - col.getHeight() * v), 5.0f);
+    }
+
+    // cadre fixe : tous les reliefs et ombres floues (le plus cher, ~90 ms) ; refait seulement pour une autre taille
+    // ou un autre theme. Il est prepare d'avance sur un fil a part, page fermee : l'ouverture ne l'attend pas.
+    struct FrameGeo
+    {
+        int w = 0, h = 0;
+        juce::Rectangle<int> tempoArea, tempoVal, readout, scaleBox, rootBox;
+        juce::Rectangle<float> gridArea, velArea;
+        bool standalone = false;
+        juce::String title, hostTempo, gamme, tonique, pas, velocite;   // textes deja traduits (pas de Lang sur l'autre fil)
+    };
+    FrameGeo frameGeo() const
+    {
+        FrameGeo f;
+        f.w = getWidth(); f.h = getHeight();
+        f.tempoArea = tempoArea; f.tempoVal = tempoVal; f.readout = readout; f.scaleBox = scaleBox; f.rootBox = rootBox;
+        f.gridArea = gridArea; f.velArea = velArea; f.standalone = standalone();
+        f.title = TR (U8 ("ARP\xc3\x89GIATEUR")); f.hostTempo = TR (U8 ("tempo de l'h\xc3\xb4te"));
+        f.gamme = TR ("GAMME"); f.tonique = TR ("TONIQUE");
+        f.pas = TR (U8 ("PAS \xc2\xb7 une case par pas, chaque ligne est une note de la gamme (la tonique en couleur)"));
+        f.velocite = TR (U8 ("V\xc3\x89LOCIT\xc3\x89"));
+        return f;
+    }
+
+    static juce::Image drawFrame (const FrameGeo& f, float sc, juce::Point<float> off)
+    {
+        juce::Image img (juce::Image::RGB, juce::jmax (1, (int) std::ceil ((float) f.w * sc + off.x)), juce::jmax (1, (int) std::ceil ((float) f.h * sc + off.y)), false, imgType());
+        juce::Graphics g (img);
+        g.addTransform (juce::AffineTransform::scale (sc).translated (off));
+        g.fillAll (Soft::bg);
+        Soft::inset (g, juce::Rectangle<float> (0.0f, 0.0f, (float) f.w, (float) f.h).reduced (2.0f), 22.0f, 5);
+        g.setColour (Soft::ink);
+        g.setFont (Soft::font (21.0f, true).withExtraKerningFactor (0.1f));
+        g.drawText (f.title, 34, 18, 300, 34, juce::Justification::centredLeft);
+
+        // tempo
+        g.setColour (Soft::muted);
+        g.setFont (Soft::font (12.0f, true));
+        g.drawText ("TEMPO", f.tempoArea.getX(), f.tempoArea.getY() - 16, 120, 16, juce::Justification::centredLeft);
+        Soft::inset (g, f.tempoVal.toFloat(), 11.0f, 3);
+        if (! f.standalone)
+        {
+            g.setColour (Soft::muted);
+            g.setFont (Soft::font (11.0f));
+            g.drawText (f.hostTempo, f.tempoArea.getX(), f.tempoArea.getBottom() + 1, 230, 15, juce::Justification::centredLeft);
+        }
+        // note qui joue
+        g.setColour (Soft::muted);
+        g.setFont (Soft::font (12.0f, true));
+        g.drawText ("NOTE", f.readout.getX(), f.readout.getY() - 16, 80, 16, juce::Justification::centredLeft);
+        Soft::inset (g, f.readout.toFloat(), 11.0f, 3);
+        // gamme et tonique : les cadres
+        g.setColour (Soft::muted);
+        g.setFont (Soft::font (12.0f, true));
+        g.drawText (f.gamme, f.scaleBox.getX(), f.scaleBox.getY() - 16, 120, 16, juce::Justification::centredLeft);
+        g.drawText (f.tonique, f.rootBox.getX(), f.rootBox.getY() - 16, 120, 16, juce::Justification::centredLeft);
+        Soft::inset (g, f.scaleBox.toFloat(), 12.0f, 3);
+        Soft::inset (g, f.rootBox.toFloat(), 12.0f, 3);
+        // grille : cadre et numeros de pas ; vitesses : cadre
+        g.setColour (Soft::muted);
+        g.setFont (Soft::font (12.0f, true));
+        g.drawText (f.pas, (int) f.gridArea.getX(), (int) f.gridArea.getY() - 20, (int) f.gridArea.getWidth(), 16, juce::Justification::centredLeft);
+        Soft::inset (g, f.gridArea.expanded (8.0f, 8.0f).toFloat(), 14.0f, 4);
+        const float cw = f.gridArea.getWidth() / (float) Params::kArpSteps;
+        g.setFont (Soft::font (11.0f));
+        for (int c = 0; c < Params::kArpSteps; ++c)
+        {
+            g.setColour (c % 4 == 0 ? Soft::ink : Soft::muted);
+            g.drawText (juce::String (c + 1), juce::Rectangle<float> (f.gridArea.getX() + (float) c * cw, f.gridArea.getBottom() + 2.0f, cw, 14.0f), juce::Justification::centred);
+        }
+        g.setColour (Soft::muted);
+        g.setFont (Soft::font (12.0f, true));
+        g.drawText (f.velocite, (int) f.velArea.getX(), (int) f.velArea.getY() - 18, 200, 16, juce::Justification::centredLeft);
+        Soft::inset (g, f.velArea.expanded (8.0f, 6.0f).toFloat(), 12.0f, 3);
+        return img;
+    }
+
+    void renderFrame (float sc, juce::Point<float> off, int key)
+    {
+        ProfOnce po ("cadre");
+        frameScale = sc; frameOff = off; frameSig = key;
+        frameCache = drawFrame (frameGeo(), sc, off);
+    }
+
+    // decalage des images par rapport aux pixels de l'ecran. Mesure (1.1.88) : le coin de la page tombe sur un pixel
+    // entier a toutes les tailles essayees (80, 100, 115 %), le calage se fait donc a 0 ; garde pour un ecran ou il en irait autrement
+    juce::Point<float> deviceFrac() const { return {}; }
+    static bool samePx (float s0, juce::Point<float> o0, float s1, juce::Point<float> o1)
+    {
+        return std::abs (s0 - s1) < 0.001f && std::abs (o0.x - o1.x) < 0.004f && std::abs (o0.y - o1.y) < 0.004f;
+    }
+
+    // echelle d'affichage de la page (meme calcul que le fondu d'ouverture)
+    float displayScale() const
+    {
+        float sc = juce::Component::getApproximateScaleFactorForComponent (this);
+        if (auto* peer = getPeer()) sc *= (float) peer->getPlatformScaleFactor();
+        return juce::jmax (0.25f, sc);
+    }
+
+    // page fermee : prepare le cadre sur un fil a part (une fois, puis a chaque changement de taille / theme)
+    void warmFrame()
+    {
+        if (getWidth() <= 0 || getPeer() == nullptr || warm.isThreadRunning()) return;
+        const float sc = displayScale();
+        const auto off = deviceFrac();
+        const int key = frameKey();
+        if (frameCache.isValid() && samePx (frameScale, frameOff, sc, off) && frameSig == key) return;
+        if (warm.failedKey == key && samePx (warm.failedScale, warm.failedOff, sc, off)) return;   // deja tente pour cette taille
+        warm.geo = frameGeo(); warm.scale = sc; warm.off = off; warm.key = key;
+        warm.startThread (juce::Thread::Priority::low);
+    }
+
+    struct Warm : public juce::Thread
+    {
+        explicit Warm (ArpPage& o) : juce::Thread ("Axone arp frame"), owner (o) {}
+        FrameGeo geo; float scale = 1.0f; juce::Point<float> off; int key = 0, failedKey = 0; float failedScale = 0.0f; juce::Point<float> failedOff;
+        void run() override
+        {
+            auto img = drawFrame (geo, scale, off);
+            if (threadShouldExit()) return;
+            juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<ArpPage> (&owner), img, s = scale, o = off, k = key]
+            {
+                if (safe == nullptr) return;
+                safe->warm.failedKey = k; safe->warm.failedScale = s; safe->warm.failedOff = o;   // ne pas relancer en boucle
+                if (safe->frameKey() != k) return;   // theme change entre-temps
+                if (safe->frameCache.isValid() && samePx (safe->frameScale, safe->frameOff, s, o) && safe->frameSig == k) return;
+                safe->frameCache = img; safe->frameScale = s; safe->frameOff = o; safe->frameSig = k; safe->bgCache = {};
+            });
+        }
+        ArpPage& owner;
+    };
+    Warm warm { *this };
+
+    // fond = cadre + ce qui suit la gamme et la tonique (noms, pastilles des gammes, noms des lignes) : refait a chaque
+    // changement de gamme, sans recalculer les grandes ombres
+    void renderBackground (float sc, juce::Point<float> off, int key)
+    {
+        const int fk = frameKey();
+        if (! frameCache.isValid() || ! samePx (frameScale, frameOff, sc, off) || frameSig != fk) renderFrame (sc, off, fk);
+        ProfOnce po ("fond");
+        bgScale = sc; bgOff = off; bgSig = key;
+        stripsValid = false;   // bandes refaites sur le nouveau fond
+        bgCache = frameCache.createCopy();   // (un juce::Image est partage : la copie garde le cadre intact)
+        juce::Graphics g (bgCache);
+        g.addTransform (juce::AffineTransform::scale (sc).translated (off));
+
+        const auto& sc0 = scaleNow();
+        g.setColour (Soft::ink);
+        g.setFont (Soft::font (18.0f, true));
+        g.drawText (TR (juce::String::fromUTF8 (sc0.name)), scaleBox.withTrimmedBottom (14), juce::Justification::centred);
+        g.setColour (Soft::muted);
+        g.setFont (Soft::font (11.5f));
+        juce::String notes;
+        for (int d : sc0.steps) notes << (notes.isEmpty() ? "" : "  ") << pitchClass (root() + d);
+        g.drawFittedText (notes, scaleBox.withTrimmedTop (scaleBox.getHeight() - 20).reduced (8, 0), juce::Justification::centred, 1, 0.8f);
+        g.setColour (Soft::accent);
+        g.setFont (Soft::font (22.0f, true));
+        g.drawText (pitchClass (root()), rootBox, juce::Justification::centred);
+
+        // toutes les gammes d'un coup
+        const int cur = scaleIndex();
+        for (int i = 0; i < (int) Params::arpScales().size(); ++i)
+        {
+            const auto r = chipRect (i).toFloat();
+            if (i == cur) { g.setColour (Soft::accent); g.fillRoundedRectangle (r, 9.0f); }
+            else Soft::raised (g, r, 9.0f, 3);
+            g.setColour (i == cur ? (Soft::dark ? juce::Colour (0xff15172e) : juce::Colours::white) : Soft::ink);
+            g.setFont (Soft::font (12.5f, true));
+            g.drawFittedText (TR (juce::String::fromUTF8 (Params::arpScales()[(size_t) i].name)), r.toNearestInt().reduced (4, 0), juce::Justification::centred, 1, 0.8f);
+        }
+
+        // noms des lignes de la grille
+        const float ch = cellH();
+        g.setFont (Soft::font (13.0f, true));
+        for (int r = 0; r < Params::kArpRows; ++r)
+        {
+            const float y = gridArea.getY() + (float) (Params::kArpRows - 1 - r) * ch;
+            g.setColour (r % (int) sc0.steps.size() == 0 ? Soft::accent : Soft::muted);
+            g.drawText (noteName (48 + root() + Params::arpSemis (sc0, r)), juce::Rectangle<float> (gridArea.getX() - 62.0f, y, 56.0f, ch), juce::Justification::centredRight);
         }
     }
 
     void timerCallback() override
     {
-        if (! isShowing()) return;
-        const int step = proc.arp.stepNow.load();
-        int sig = juce::roundToInt (raw ("arp_on")) + 3 * juce::roundToInt (raw ("arp_scale")) + 97 * root() + 31 * juce::roundToInt (raw ("arp_len"));
-        for (int c = 0; c < Params::kArpSteps; ++c) sig = sig * 31 + stepRow (c) + juce::roundToInt (raw ("arp_v" + juce::String (c + 1)) * 100.0f);
-        sig += juce::roundToInt (raw ("arp_tempo")) + juce::roundToInt (raw ("arp_rate")) * 7 + juce::roundToInt (raw ("arp_dir")) * 13
-             + juce::roundToInt (raw ("arp_gate") * 100.0f) + juce::roundToInt (raw ("arp_swing") * 100.0f) + (int) proc.hostBpm.load();
-        if (step != lastStep || sig != lastSig)
-        {
-            lastStep = step; lastSig = sig;
-            for (auto& s : stepper) s.repaint();
-            repaint();
-        }
+        if (! isShowing()) { if (++idleTicks % 15 == 0) warmFrame(); return; }   // page fermee : le cadre se prepare (2 fois/s au plus)
+        // pas qui joue : seules ses deux colonnes (celle quittee, la nouvelle) et la note sont refaites
+        const int step = proc.arp.stepNow.load(), note = proc.arp.noteNow.load(), off = proc.arp.offsetNow.load();
+        if (step != shownStep) { repaintColumn (shownStep); repaintColumn (step); shownStep = step; }
+        if (note != shownNote || off != shownOff) { shownNote = note; shownOff = off; repaint (readout); }
+
+        // reglages : signature sans chaine ni recherche par nom
+        int sig = juce::roundToInt (ld (rw.on)) + 3 * scaleIndex() + 97 * root() + 31 * juce::roundToInt (ld (rw.len));
+        for (int c = 0; c < Params::kArpSteps; ++c) sig = sig * 31 + stepRow (c) + juce::roundToInt (ld (rw.v[c]) * 100.0f);
+        sig += juce::roundToInt (ld (rw.tempo)) * 5 + (int) proc.hostBpm.load();
+        if (sig != lastSig) { lastSig = sig; repaint(); }
+        for (int i = 0; i < 5; ++i)
+            if (const float v = ld (rw.stepper[i]); v != stepperVal[i]) { stepperVal[i] = v; stepper[i].repaint(); }
     }
 };
