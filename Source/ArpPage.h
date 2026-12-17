@@ -27,7 +27,9 @@ public:
         onAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "arp_on", onBtn);
         addAndMakeVisible (onBtn);
         for (auto& s : stepper) addAndMakeVisible (s);
-        for (auto* b : { &scalePrev, &scaleNext, &rootPrev, &rootNext, &tempoMinus, &tempoPlus, &tapBtn }) addAndMakeVisible (b);
+        for (auto* b : { &scalePrev, &scaleNext, &rootPrev, &rootNext, &tempoMinus, &tempoPlus, &tapBtn, &stylePrev, &styleNext }) addAndMakeVisible (b);
+        stylePrev.onClick = [this] { stepStyle (-1); };
+        styleNext.onClick = [this] { stepStyle (1); };
         scalePrev.onClick = [this] { stepScale (-1); };
         scaleNext.onClick = [this] { stepScale (1); };
         rootPrev.onClick = [this] { stepRoot (-1); };
@@ -67,6 +69,19 @@ public:
             g.excludeClipRegion (layerPhys);   // les bandes couvrent deja leur zone
             g.drawImageAt (bgNative, 0, 0);
         }
+        // noms des lignes : les notes reellement jouees a partir de la note tenue (sans note tenue : depuis la tonique)
+        if (g.clipRegionIntersects (rowLabels()))
+        {
+            const float ch = cellH();
+            const int rt = root();
+            g.setFont (Soft::font (13.0f, true));
+            for (int r = 0; r < Params::kArpRows; ++r)
+            {
+                const int n = rowNote (r);
+                g.setColour (((n - rt) % 12 + 12) % 12 == 0 ? Soft::accent : Soft::muted);
+                g.drawText (noteName (n), juce::Rectangle<float> (gridArea.getX() - 62.0f, gridArea.getY() + (float) (Params::kArpRows - 1 - r) * ch, 56.0f, ch), juce::Justification::centredRight);
+            }
+        }
         // tempo
         {
             g.setColour (standalone() ? Soft::ink : Soft::muted);
@@ -85,7 +100,7 @@ public:
     }
 
     void lookAndFeelChanged() override { frameCache = {}; bgCache = {}; repaint(); }   // theme clair / sombre
-    void visibilityChanged() override { if (isVisible()) { lastSig = 0; shownStep = -2; } }   // (une autre langue refait toute l'interface)
+    void visibilityChanged() override { if (isVisible()) { lastSig = 0; shownStep = -2; shownBase = -2; } }   // (une autre langue refait toute l'interface)
 
     void resized() override
     {
@@ -101,6 +116,9 @@ public:
         tapBtn.setBounds (tempoPlus.getRight() + 8, 84, 56, 36);
         tempoArea = { tempoArea.getX(), 84, tapBtn.getRight() - tempoArea.getX(), 36 };
         readout = { tapBtn.getRight() + 34, 84, 170, 36 };
+        stylePrev.setBounds (readout.getRight() + 34, 84, 38, 36);
+        styleBox = { stylePrev.getRight() + 6, 84, juce::jlimit (120, 330, getWidth() - 34 - 44 - (stylePrev.getRight() + 6)), 36 };
+        styleNext.setBounds (styleBox.getRight() + 6, 84, 38, 36);
         // ligne 2 : cinq reglages
         const int sw = (getWidth() - 2 * x0 - 4 * 10) / 5;
         for (int i = 0; i < 5; ++i) stepper[i].setBounds (x0 + i * (sw + 10), 148, sw, 44);
@@ -118,6 +136,7 @@ public:
         velArea = { gridArea.getX(), gridArea.getBottom() + 44.0f, gridArea.getWidth(), juce::jmax (50.0f, (float) getHeight() - gridArea.getBottom() - 44.0f - 40.0f) };
     }
 
+    void selectStyle (int i) { applyStyle (i); }   // tests (AXONE_ARPSTYLE)
     void mouseDown (const juce::MouseEvent& e) override { dragging = 0; hit (e, true); }
     void mouseDrag (const juce::MouseEvent& e) override { hit (e, false); }
     void mouseUp (const juce::MouseEvent&) override { dragging = 0; }
@@ -221,6 +240,9 @@ private:
     //----------------------------------------------------------------------------
     AxoneProcessor& proc;
     Stepper stepper[5];
+    juce::TextButton stylePrev { "<" }, styleNext { ">" };   // 1.1.89 : styles d'arpeges tout prets
+    juce::Rectangle<int> styleBox;
+    int styleIdx = -1, shownBase = -2, tonicMask = 0;
     juce::TextButton onBtn { "ON" }, scalePrev { "<" }, scaleNext { ">" }, rootPrev { "<" }, rootNext { ">" }, tempoMinus { "-" }, tempoPlus { "+" }, tapBtn { "Tap" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAtt;
     FxUi::CloseCross closeX;
@@ -309,9 +331,41 @@ private:
         return { chipsArea.getX() + (i % cols) * (w + 8), chipsArea.getY() + (i / cols) * 34, w, 28 };
     }
 
+    // 1.1.89 : styles d'arpeges
+    void applyStyle (int i)
+    {
+        const auto& all = Params::arpStyles();
+        if (i < 0 || i >= (int) all.size()) return;
+        const auto& st = all[(size_t) i];
+        styleIdx = i;
+        setParam ("arp_scale", (float) st.scale); setParam ("arp_rate", (float) st.rate); setParam ("arp_dir", (float) st.dir);
+        setParam ("arp_len", (float) st.len); setParam ("arp_gate", st.gate); setParam ("arp_swing", st.swing);
+        for (int c = 0; c < Params::kArpSteps; ++c)
+        {
+            setParam ("arp_s" + juce::String (c + 1), c < st.len ? (float) st.steps[c] : -1.0f);   // au-dela de la longueur : cases vides
+            setParam ("arp_v" + juce::String (c + 1), st.acc[c % 4]);
+        }
+        bgCache = {};
+        repaint();
+    }
+    void stepStyle (int d)
+    {
+        const int n = (int) Params::arpStyles().size();
+        applyStyle (styleIdx < 0 ? (d > 0 ? 0 : n - 1) : (styleIdx + d + n) % n);
+    }
+    void showStyleMenu()
+    {
+        juce::PopupMenu m;
+        const auto& all = Params::arpStyles();
+        for (int i = 0; i < (int) all.size(); ++i) m.addItem (i + 1, TR (juce::String::fromUTF8 (all[(size_t) i].name)), true, i == styleIdx);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (styleBox)).withMinimumWidth (styleBox.getWidth()),
+                         [safe = juce::Component::SafePointer<ArpPage> (this)] (int r) { if (safe != nullptr && r > 0) safe->applyStyle (r - 1); });
+    }
+
     void hit (const juce::MouseEvent& e, bool down)
     {
         const auto p = e.position;
+        if (down && styleBox.toFloat().contains (p)) { showStyleMenu(); return; }
         if (down)
             for (int i = 0; i < (int) Params::arpScales().size(); ++i)
                 if (chipRect (i).toFloat().contains (p)) { setParam ("arp_scale", (float) i); repaint(); return; }   // fond refait (gamme)
@@ -345,13 +399,22 @@ private:
 
     // ce qui change le cadre : theme, mode autonome / hote ; le fond : en plus, gamme et tonique
     int frameKey() const { return ((Soft::dark ? 1 : 0) * 2 + (standalone() ? 1 : 0)) + 4 * (int) (Soft::bg.getARGB() & 0xffffff); }
-    int bgKey() const { return frameKey() * 31 + scaleIndex() * 12 + root(); }
+    int bgKey() const { return (frameKey() * 31 + scaleIndex() * 12 + root()) * 31 + styleIdx + 1; }
+
+    juce::Rectangle<int> rowLabels() const { return juce::Rectangle<float> (gridArea.getX() - 64.0f, gridArea.getY(), 62.0f, gridArea.getHeight()).getSmallestIntegerContainer(); }
+    // note jouee par la ligne r : la note tenue la plus grave placee dans la gamme, puis r degres plus haut
+    int rowNote (int r) const
+    {
+        const auto& sc = scaleNow();
+        const int rt = root(), base = shownBase >= 0 ? shownBase : 48 + rt;
+        return Arp::noteAtDegree (sc, rt, Arp::degreeOf (sc, rt, base) + r);
+    }
 
     // contenu d'une colonne : ligne allumee, vitesse, pas actif (le pas qui joue est l'autre variante de la bande)
     juce::int64 columnContent (int c, int len) const
     {
         const juce::int64 row = stepRow (c) + 2, vel = juce::roundToInt (juce::jlimit (0.0f, 1.0f, ld (rw.v[c])) * 100000.0f);
-        return (row * 200003 + vel) * 2 + (c < len ? 1 : 0) + 1;
+        return ((row * 200003 + vel) * 2 + (c < len ? 1 : 0)) * 1024 + tonicMask + 1;
     }
 
     // bord gauche de la colonne c dans la zone de la grille : les colonnes se partagent la largeur sans recouvrement
@@ -367,6 +430,8 @@ private:
             for (int c = 0; c < Params::kArpSteps; ++c) for (int v = 0; v < 2; ++v) { stripNat[c][v] = {}; stripKey[c][v] = 0; }
         }
         const int len = juce::roundToInt (ld (rw.len));
+        tonicMask = 0;   // lignes qui tombent sur la tonique : en couleur
+        for (int r = 0; r < Params::kArpRows; ++r) if (((rowNote (r) - root()) % 12 + 12) % 12 == 0) tonicMask |= 1 << r;
         for (int c = 0; c < Params::kArpSteps; ++c)
         {
             const auto content = columnContent (c, len);
@@ -395,14 +460,14 @@ private:
     {
         const float cw = cellW(), ch = cellH(), x = gridArea.getX() + (float) c * cw;
         const bool active = c < len;
-        const int row = stepRow (c), nDeg = (int) scaleNow().steps.size();
+        const int row = stepRow (c);
         const auto stepCol = Soft::source (0);
         for (int r = 0; r < Params::kArpRows; ++r)
         {
             const float y = gridArea.getY() + (float) (Params::kArpRows - 1 - r) * ch;
             const auto cell = juce::Rectangle<float> (x, y, cw, ch).reduced (2.0f);
             // comme avant (setOpacity remplacait l'alpha de la couleur) : meme rendu
-            g.setColour ((row == r ? Soft::accent : r % nDeg == 0 ? Soft::track.withAlpha (0.75f) : Soft::track.withAlpha (0.4f)).withAlpha (active ? 1.0f : 0.35f));
+            g.setColour ((row == r ? Soft::accent : ((tonicMask >> r) & 1) != 0 ? Soft::track.withAlpha (0.75f) : Soft::track.withAlpha (0.4f)).withAlpha (active ? 1.0f : 0.35f));
             g.fillRoundedRectangle (cell, 5.0f);
             if (lit) { g.setColour (stepCol); g.drawRoundedRectangle (cell.expanded (1.0f), 5.0f, 2.0f); }
         }
@@ -419,16 +484,17 @@ private:
     struct FrameGeo
     {
         int w = 0, h = 0;
-        juce::Rectangle<int> tempoArea, tempoVal, readout, scaleBox, rootBox;
+        juce::Rectangle<int> tempoArea, tempoVal, readout, scaleBox, rootBox, styleBox;
         juce::Rectangle<float> gridArea, velArea;
         bool standalone = false;
-        juce::String title, hostTempo, gamme, tonique, pas, velocite;   // textes deja traduits (pas de Lang sur l'autre fil)
+        juce::String title, hostTempo, gamme, tonique, pas, velocite, style;   // textes deja traduits (pas de Lang sur l'autre fil)
     };
     FrameGeo frameGeo() const
     {
         FrameGeo f;
         f.w = getWidth(); f.h = getHeight();
-        f.tempoArea = tempoArea; f.tempoVal = tempoVal; f.readout = readout; f.scaleBox = scaleBox; f.rootBox = rootBox;
+        f.tempoArea = tempoArea; f.tempoVal = tempoVal; f.readout = readout; f.scaleBox = scaleBox; f.rootBox = rootBox; f.styleBox = styleBox;
+        f.style = TR ("STYLE");
         f.gridArea = gridArea; f.velArea = velArea; f.standalone = standalone();
         f.title = TR (U8 ("ARP\xc3\x89GIATEUR")); f.hostTempo = TR (U8 ("tempo de l'h\xc3\xb4te"));
         f.gamme = TR ("GAMME"); f.tonique = TR ("TONIQUE");
@@ -464,6 +530,11 @@ private:
         g.setFont (Soft::font (12.0f, true));
         g.drawText ("NOTE", f.readout.getX(), f.readout.getY() - 16, 80, 16, juce::Justification::centredLeft);
         Soft::inset (g, f.readout.toFloat(), 11.0f, 3);
+        // style
+        g.setColour (Soft::muted);
+        g.setFont (Soft::font (12.0f, true));
+        g.drawText (f.style, f.styleBox.getX(), f.styleBox.getY() - 16, 120, 16, juce::Justification::centredLeft);
+        Soft::inset (g, f.styleBox.toFloat(), 12.0f, 3);
         // gamme et tonique : les cadres
         g.setColour (Soft::muted);
         g.setFont (Soft::font (12.0f, true));
@@ -561,6 +632,14 @@ private:
         g.addTransform (juce::AffineTransform::scale (sc).translated (off));
 
         const auto& sc0 = scaleNow();
+        // style choisi
+        {
+            const auto& st = Params::arpStyles();
+            g.setColour (styleIdx >= 0 ? Soft::ink : Soft::muted);
+            g.setFont (Soft::font (16.0f, true));
+            g.drawFittedText (styleIdx >= 0 ? TR (juce::String::fromUTF8 (st[(size_t) styleIdx].name)) : TR ("Choisir un style"),
+                              styleBox.reduced (10, 0), juce::Justification::centred, 1, 0.8f);
+        }
         g.setColour (Soft::ink);
         g.setFont (Soft::font (18.0f, true));
         g.drawText (TR (juce::String::fromUTF8 (sc0.name)), scaleBox.withTrimmedBottom (14), juce::Justification::centred);
@@ -584,16 +663,6 @@ private:
             g.setFont (Soft::font (12.5f, true));
             g.drawFittedText (TR (juce::String::fromUTF8 (Params::arpScales()[(size_t) i].name)), r.toNearestInt().reduced (4, 0), juce::Justification::centred, 1, 0.8f);
         }
-
-        // noms des lignes de la grille
-        const float ch = cellH();
-        g.setFont (Soft::font (13.0f, true));
-        for (int r = 0; r < Params::kArpRows; ++r)
-        {
-            const float y = gridArea.getY() + (float) (Params::kArpRows - 1 - r) * ch;
-            g.setColour (r % (int) sc0.steps.size() == 0 ? Soft::accent : Soft::muted);
-            g.drawText (noteName (48 + root() + Params::arpSemis (sc0, r)), juce::Rectangle<float> (gridArea.getX() - 62.0f, y, 56.0f, ch), juce::Justification::centredRight);
-        }
     }
 
     void timerCallback() override
@@ -603,6 +672,12 @@ private:
         const int step = proc.arp.stepNow.load(), note = proc.arp.noteNow.load(), off = proc.arp.offsetNow.load();
         if (step != shownStep) { repaintColumn (shownStep); repaintColumn (step); shownStep = step; }
         if (note != shownNote || off != shownOff) { shownNote = note; shownOff = off; repaint (readout); }
+        // note tenue la plus grave : les noms des lignes et la ligne de tonique suivent
+        if (const int base = proc.arp.baseNote.load (std::memory_order_relaxed); base != shownBase)
+        {
+            shownBase = base;
+            repaint (rowLabels().getUnion (gridArea.expanded (4.0f).getSmallestIntegerContainer()));
+        }
 
         // reglages : signature sans chaine ni recherche par nom
         int sig = juce::roundToInt (ld (rw.on)) + 3 * scaleIndex() + 97 * root() + 31 * juce::roundToInt (ld (rw.len));

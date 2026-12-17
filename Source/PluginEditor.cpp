@@ -110,6 +110,7 @@ AxonePanel::AxonePanel (AxoneProcessor& p) : proc (p)
             {
                 if (safe == nullptr) return;
                 if (juce::SystemStats::getEnvironmentVariable ("AXONE_ARPOPEN", {}) != "2") safe->setArpMode (true);   // 2 : page fermee (comparaison)
+                if (const auto sty = juce::SystemStats::getEnvironmentVariable ("AXONE_ARPSTYLE", {}); sty.isNotEmpty()) safe->arpPage->selectStyle (sty.getIntValue());
                 for (int n : { 48, 55, 60, 64 }) safe->proc.kbState.noteOn (1, n, 0.8f);
             });
         if (juce::SystemStats::getEnvironmentVariable ("AXONE_CHORD", {}).isNotEmpty()) proc.testChord = juce::SystemStats::getEnvironmentVariable ("AXONE_CHORD", {}) == "8" ? 8 : 1;   // 8 : accord de 8 notes

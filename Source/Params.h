@@ -47,6 +47,11 @@ namespace Params
     struct ArpScale { const char* name; std::vector<int> steps; };
     const std::vector<ArpScale>& arpScales();
     constexpr int kArpSteps = 16, kArpRows = 10;   // 16 pas, 10 lignes (degres) dans la grille
+    // 1.1.89 : styles d'arpeges tout prets : reglent la grille, les velocites, la gamme, la vitesse, le sens, la longueur,
+    // la duree et le swing d'un coup (la tonique et le tempo restent a l'utilisateur). steps : ligne de la grille, -1 : silence ;
+    // acc : velocite des 4 temps du pas, repetee sur les 16 pas.
+    struct ArpStyle { const char* name; int scale, rate, dir, len; float gate, swing; int steps[16]; float acc[4]; };
+    const std::vector<ArpStyle>& arpStyles();
     inline int arpSemis (const ArpScale& s, int row) { const int n = (int) s.steps.size(); return s.steps[(size_t) (row % n)] + 12 * (row / n); }
     const juce::StringArray& filterTypeNames();
     const std::vector<int>& filterTypeMenuOrder();   // 1.1.56 : ordre du menu (index des types)
