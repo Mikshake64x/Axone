@@ -23,7 +23,7 @@ namespace Pedal
         if (type < Fx::kFirstMore) return s[juce::jlimit (0, 5, type)];
         static const auto more = []
         {
-            static const char* tags[] { "FX-07", "FX-08", "FX-09", "FX-10", "FX-11", "FX-12", "FX-13", "FX-14", "FX-15", "FX-16", "FX-17", "FX-18" };
+            static const char* tags[] { "FX-07", "FX-08", "FX-09", "FX-10", "FX-11", "FX-12", "FX-13", "FX-14", "FX-15", "FX-16", "FX-17", "FX-18", "FX-19" };
             std::array<Skin, Fx::kCount - Fx::kFirstMore> a {};
             for (int t = Fx::kFirstMore; t < Fx::kCount; ++t)
             {
@@ -62,8 +62,8 @@ namespace Pedal
                 }
         };
         // les nouvelles pedales reprennent un des six motifs
-        static const int shared[] { 4, 5, 2, 1, 2, 5, 3, 3, 0, 5, 4, 2 };
-        if (type >= Fx::kFirstMore) type = shared[juce::jlimit (0, 11, type - Fx::kFirstMore)];
+        static const int shared[] { 4, 5, 2, 1, 2, 5, 3, 3, 0, 5, 4, 2, 5 };
+        if (type >= Fx::kFirstMore) type = shared[juce::jlimit (0, 12, type - Fx::kFirstMore)];
         switch (type)
         {
             case 4: stripes (22.0f, 0.0f, { { -w * 0.20f, w * 0.045f, 0xfffdfdfd }, { -w * 0.125f, w * 0.13f, 0xff0b0b10 }, { w * 0.035f, w * 0.035f, 0xfffdfdfd } }); break;

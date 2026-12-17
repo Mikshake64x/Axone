@@ -29,6 +29,9 @@ AxoneProcessor::AxoneProcessor()
       engine (apvts)
 {
     numParams = getParameters().size();
+    for (int k = 0; k < Fx::kInst; ++k)
+        for (auto* b : { "co_ni", "co_no" }) apvts.addParameterListener (Fx::pid (b, k), &consoleWatch);
+    syncConsolePorts();
     for (int m = 0; m < Params::kNumMacros; ++m)   // 1.1.82 : l'hote voit le nom de la macro
         if (auto* mp = dynamic_cast<Params::MacroParam*> (apvts.getParameter ("m" + juce::String (m + 1))))
             mp->nameFn = [this, m] { return macroNames[m].trim(); };
@@ -234,7 +237,7 @@ void AxoneProcessor::migrateLink (const juce::String& savedVersion)
 namespace
 {
     const char* const kFxKeys[] { "eq", "cho", "dly", "rev", "dist", "comp",
-                                  "sat", "fuzz", "wah", "phaser", "flanger", "rack", "reverse", "dim", "filter", "geq", "split", "cassette" };
+                                  "sat", "fuzz", "wah", "phaser", "flanger", "rack", "reverse", "dim", "filter", "geq", "split", "cassette", "console" };
     juce::String fxKey (int id) { const int k = Fx::instOf (id); return juce::String (kFxKeys[Fx::typeOf (id)]) + (k > 0 ? juce::String (k + 1) : juce::String()); }
     int fxFromKey (juce::String t)
     {
@@ -310,6 +313,8 @@ void AxoneProcessor::addFx (int id, bool turnOn)
     {
         const int n = juce::jlimit (0, (int) Fx::kSlots, fxShown.load());
         if (n >= Fx::kSlots) return;
+        // 1.1.85 : la Console arrive libre (aucun cable) : la chaine devient d'abord un patch, puis elle s'ajoute a cote
+        if (Fx::typeOf (id) == Fx::CONSOLE && ! fxRoute.custom) editRoute ([] (Route::Model&) {});
         std::vector<int> o;
         for (int s = 0; s < n; ++s) o.push_back (fxAt (s));
         o.push_back (id);
@@ -318,7 +323,7 @@ void AxoneProcessor::addFx (int id, bool turnOn)
         setFxOrder (o.data());
         fxShown.store (n + 1);
         ++fxVersion;
-        if (fxRoute.custom) { Route::insertBeforeOut (fxRoute, id); publishRoute(); }   // 1.1.75 : juste avant OUT
+        if (fxRoute.custom) { if (Fx::typeOf (id) != Fx::CONSOLE) Route::insertBeforeOut (fxRoute, id); publishRoute(); }   // 1.1.75 : juste avant OUT (la Console reste libre)
     }
     if (turnOn)
         if (auto* p = apvts.getParameter (Fx::onPid (id)))
@@ -413,6 +418,7 @@ Route::Model AxoneProcessor::routeView() const
 
 bool AxoneProcessor::editRoute (const std::function<void (Route::Model&)>& fn)
 {
+    syncConsolePorts();
     auto m = routeView();
     fn (m);
     m.custom = true;
@@ -430,8 +436,19 @@ void AxoneProcessor::resetRoute()
     publishRoute();
 }
 
+void AxoneProcessor::syncConsolePorts()
+{
+    for (int k = 0; k < Fx::kInst; ++k)
+    {
+        const int id = Fx::CONSOLE + Fx::kCount * k;
+        auto get = [this, k] (const char* base) { auto* r = apvts.getRawParameterValue (Fx::pid (base, k)); return r != nullptr ? juce::jlimit (1, 8, juce::roundToInt (r->load())) : 4; };
+        Route::gConIn[id].store (get ("co_ni")); Route::gConOut[id].store (get ("co_no"));
+    }
+}
+
 void AxoneProcessor::publishRoute()
 {
+    syncConsolePorts();
     const auto shown = shownFx();
     if (fxRoute.custom) Route::sanitize (fxRoute, shown);
     Fx::Plan p;
@@ -795,6 +812,14 @@ juce::String AxoneProcessor::renderOffline (AxoneProcessor& src, const juce::Fil
                     else loadNext();
                 }
                 if (waiting && p->switchState.load() == 2) { loadNext(); p->switchState.store (3); waiting = false; }
+            }
+            else if (sw.startsWith ("route:"))   // 1.1.85 : "route:<cables>/<cables>" : un autre routage du patch toutes les 0,4 s ("|" pour ";")
+            {
+                if (pos > 0 && pos / every != (pos - block) / every && pos < offAt)
+                {
+                    const auto routes = juce::StringArray::fromTokens (sw.fromFirstOccurrenceOf (":", false, false), "/", "");
+                    p->setRouteString (routes[(pos / every - 1) % juce::jmax (1, routes.size())].replace ("|", ";"));
+                }
             }
             else if (sw.startsWith ("chain:"))   // "chain:cho+dly/dly+cho" : les pedales changent de place toutes les 0,4 s
             {
@@ -1461,4 +1486,10 @@ void AxoneProcessor::loadBlockSmooth (const juce::File& f, int parts, bool merge
         if (auto d = std::move (switchDone)) d();
     };
     switchTimer.startTimer (2);
+}
+
+AxoneProcessor::~AxoneProcessor()
+{
+    for (int k = 0; k < Fx::kInst; ++k)
+        for (auto* b : { "co_ni", "co_no" }) apvts.removeParameterListener (Fx::pid (b, k), &consoleWatch);
 }

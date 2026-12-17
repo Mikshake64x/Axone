@@ -993,7 +993,7 @@ int AxoneProcessor::blockPartOfParam (const juce::String& id)
     if ((c0 == 'e' || c0 == 'l') && c1 >= '1' && c1 <= '9' && id[2] == '_') return c0 == 'e' ? kBlkEnvs : kBlkLfos;
     if (c0 == 'm' && id.substring (1).containsOnly ("0123456789")) return kBlkMacros;
     // effets : deux lettres, un numero d'exemplaire facultatif, puis "_" (eq_on, dl2_mix, ph3_rate...)
-    static const juce::StringArray fx { "eq", "ch", "dl", "rv", "ds", "cp", "sa", "fz", "wa", "ph", "fl", "rk", "rs", "dm", "ft", "gq", "sp" };
+    static const juce::StringArray fx { "eq", "ch", "dl", "rv", "ds", "cp", "sa", "fz", "wa", "ph", "fl", "rk", "rs", "dm", "ft", "gq", "sp", "ca", "co" };
     if (fx.contains (id.substring (0, 2)) && (id[2] == '_' || (id[2] >= '1' && id[2] <= '9' && n > 3 && id[3] == '_'))) return kBlkFx;
     return 0;
 }

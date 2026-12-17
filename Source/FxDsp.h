@@ -18,11 +18,11 @@ namespace Fx
 {
 constexpr double kPi = 3.14159265358979323846;
 enum Id { EQ = 0, CHORUS, DELAY, REVERB, DISTORTION, COMP,          // 1.1.47 : + Distorsion, 1.1.54 : + Compresseur
-          SAT, FUZZ, WAH, PHASER, FLANGER, RACK, REVERSE, DIMENSION, FILTER, GEQ, SPLIT, CASSETTE, kCount };   // 1.1.70 (FxMore.h) ; 1.1.85 : + Cassette
+          SAT, FUZZ, WAH, PHASER, FLANGER, RACK, REVERSE, DIMENSION, FILTER, GEQ, SPLIT, CASSETTE, CONSOLE, kCount };   // 1.1.70 (FxMore.h) ; 1.1.85 : + Cassette
 inline const char* onParamId (int id)
 {
     static const char* n[] { "eq_on", "ch_on", "dl_on", "rv_on", "ds_on", "cp_on",
-                             "sa_on", "fz_on", "wa_on", "ph_on", "fl_on", "rk_on", "rs_on", "dm_on", "ft_on", "gq_on", "sp_on", "ca_on" };
+                             "sa_on", "fz_on", "wa_on", "ph_on", "fl_on", "rk_on", "rs_on", "dm_on", "ft_on", "gq_on", "sp_on", "ca_on", "co_on" };
     return n[id < 0 ? 0 : id >= kCount ? kCount - 1 : id];
 }
 // 1.1.62 : jusqu'a 3 exemplaires d'un meme effet. Un effet = type + kCount * exemplaire
@@ -1044,12 +1044,12 @@ private:
 // Codes d'entree : 0..kMaxBus-1 = bus, kOpBase + i = sortie de l'operation i.
 struct Plan
 {
-    static constexpr int kSrc = 6, kMaxBus = 6, kMaxOps = 16, kMaxIn = 22, kOpBase = 32;
-    enum Kind : juce::int8 { Pedal, Biband, SplitA, SplitB, SplitOut, Out };
+    static constexpr int kSrc = 6, kMaxBus = 6, kMaxOps = 48, kMaxIn = 22, kOpBase = 64;
+    enum Kind : juce::int8 { Pedal, Biband, SplitA, SplitB, SplitOut, Out, ConIn, ConMix, ConOut };   // 1.1.85 : Console
     struct Op
     {
         Kind kind = Out;
-        juce::int8 id = 0, link = -1, nIn = 0;   // link : SplitB -> son SplitA, SplitOut -> son SplitB
+        juce::int8 id = 0, link = -1, nIn = 0, port = 0;   // port : prise de la Console ; link : SplitB -> son SplitA, SplitOut -> son SplitB
         juce::int8 in[kMaxIn] {};                 // Pedal, Biband, Out, SplitA : entree ; SplitB : retour A ; SplitOut : retour B
         bool exact = false;                       // Biband nourri par un seul bus : les graves mono du moteur (exacts)
     };
@@ -1153,6 +1153,7 @@ public:
                 if (u != nullptr) u->prepare (sr);
             }
             splitFresh[k] = true;
+            for (auto& cg : conG[k]) cg = -1.0f;
             revCur[k] = 0; revModel[k] = -1; revFade[k] = 1.0f;
         }
         for (auto& s : sw) s = {};
@@ -1363,6 +1364,17 @@ private:
                     mergeSplit (id, spB (k, 2), spB (k, 3), oL, oR, n, spStage[k] == Stage::Full ? nullptr : spGateK.data() + (size_t) k * cap);
                     break;
                 }
+                case Plan::ConIn:    // Console : une entree (somme de ses cables) x son niveau
+                    gather (op, oL, oR, -1);
+                    conGain (id, 2 + op.port, oL, oR, n);
+                    break;
+                case Plan::ConMix:   // Console : la somme des entrees
+                    gather (op, oL, oR, -1);
+                    break;
+                case Plan::ConOut:   // Console : le melange x le niveau de la sortie
+                    gather (op, oL, oR, -1);
+                    conGain (id, 10 + op.port, oL, oR, n);
+                    break;
                 case Plan::Out:
                     gather (op, oL, oR, -1);
                     std::copy (oL, oL + n, L); std::copy (oR, oR + n, R);
@@ -1372,6 +1384,29 @@ private:
         }
         if (P.nOps == 0 || P.ops[P.nOps - 1].kind != Plan::Out) { std::fill (L, L + n, 0.0f); std::fill (R, R + n, 0.0f); }
         chainGate = nullptr;
+    }
+
+    // niveau d'une prise de la Console (knob = 2 + entree, 10 + sortie), lisse sur le bloc : aucun saut.
+    // Console eteinte : niveau 1 (un simple melangeur / repartiteur).
+    void conGain (int id, int knobIdx, float* L, float* R, int n) noexcept
+    {
+        const int k = instOf (id);
+        const auto& m = par[k].more[CONSOLE - kFirstMore];
+        const auto& x = m.knob[knobIdx];
+        float target = 1.0f;
+        if (x.raw != nullptr && on[id] != nullptr && on[id]->load() > 0.5f)
+        {
+            float d = x.raw->load();
+            if (mods != nullptr && x.t >= 0 && x.p != nullptr && mods[x.t] != 0.0f)
+                d = x.p->convertFrom0to1 (juce::jlimit (0.0f, 1.0f, x.p->getValue() + mods[x.t]));
+            target = d <= -59.5f ? 0.0f : juce::Decibels::decibelsToGain (d);
+        }
+        float& s = conG[k][knobIdx - 2];
+        if (s < 0.0f) s = target;
+        const float g0 = s, dg = (target - s) / (float) juce::jmax (1, n);
+        if (g0 != target || target != 1.0f)
+            for (int i = 0; i < n; ++i) { const float g = g0 + dg * (float) (i + 1); L[i] *= g; R[i] *= g; }
+        s = target;
     }
 
     // melange des deux voies du Splitter (memes calculs que runSplit) ; gate nullptr : ouvert
@@ -1712,6 +1747,7 @@ private:
     float orderAmt = 1.0f;
     std::unique_ptr<More> more[kInst][kCount - kFirstMore];
     Smooth spPan[kInst][4], spMs[kInst][2];
+    float conG[kInst][16];   // niveaux lisses des prises des Consoles (-1 : pas encore pose)
     bool splitFresh[kInst] {};
 
     Eq eq[kInst]; Chorus cho[kInst]; Delay dly[kInst]; Reverb rev[kInst][2]; Distortion dist[kInst];

@@ -418,7 +418,11 @@ private:
         return juce::jmax (0, ids.indexOf (id));
     }
     float modW (int code) const { return code == Route::kOUT ? 110.0f : kModW; }
-    float modH (int code) const { return code == Route::kOUT ? 56.0f : Route::isSplit (code) ? 132.0f : 70.0f; }
+    float modH (int code) const
+    {
+        if (Route::isConsole (code)) return 64.0f + 22.0f * (float) juce::jmax (Route::inPorts (code), Route::outPorts (code)) + 8.0f;   // 1.1.85
+        return code == Route::kOUT ? 56.0f : Route::isSplit (code) ? 132.0f : 70.0f;
+    }
     Mod* module (int code) { for (auto& m : mods) if (m.code == code) return &m; return nullptr; }
     const Mod* module (int code) const { for (auto& m : mods) if (m.code == code) return &m; return nullptr; }
     juce::Rectangle<float> modRect (int code) const
@@ -430,6 +434,7 @@ private:
     float portY (int code, int port) const
     {
         const auto r = modRect (code);
+        if (Route::isConsole (code)) return r.getY() + 68.0f + 22.0f * (float) port;
         if (Route::isSplit (code)) return r.getY() + 58.0f + 28.0f * (float) port;
         return r.getCentreY() + (code == Route::kOUT ? 0.0f : 6.0f);
     }
@@ -479,12 +484,14 @@ private:
         std::vector<int> codes { Route::kBB };
         for (int id : proc.shownFx()) codes.push_back (id);
         std::vector<Mod> next;
-        int slot = 0;
+        int slot = 0, consoles = 0;
         const float x0 = 640.0f, colW = 196.0f, rowH = 146.0f;
         for (int c : codes)
         {
             juce::Point<float> p;
             if (auto it = modPos.find (c); it != modPos.end()) p = it->second;
+            else if (Route::isConsole (c))   // 1.1.85 : la Console arrive libre, en bas
+                p = { 40.0f + 240.0f * (float) consoles++, juce::jmax (10.0f, (float) getHeight() - modH (c) - 24.0f) };
             else
             {
                 // une place libre de la grille (deux colonnes)
@@ -557,13 +564,13 @@ private:
             const bool hot = hover == "m" + juce::String (code) + "<" + juce::String (port)
                           || (modDrag.code >= 0 && pt.getDistanceFrom (dragPos) < 30.0f)
                           || (dragFrom.isNotEmpty() && port == 0 && r.expanded (12.0f).contains (dragPos));
-            port_ (g, pt, col, inUse (code, port, true), hot, Route::isSplit (code) ? (port == 0 ? "IN" : port == 1 ? U8 ("\xe2\x86\x90 A") : U8 ("\xe2\x86\x90 B")) : juce::String(), true);
+            port_ (g, pt, col, inUse (code, port, true), hot, Route::isConsole (code) ? "E" + juce::String (port + 1) : Route::isSplit (code) ? (port == 0 ? "IN" : port == 1 ? U8 ("\xe2\x86\x90 A") : U8 ("\xe2\x86\x90 B")) : juce::String(), true);
         }
         for (int port = 0; port < Route::outPorts (code); ++port)
         {
             const auto pt = modOut (code, port);
             port_ (g, pt, col, inUse (code, port, false), hover == "m" + juce::String (code) + ">" + juce::String (port),
-                   Route::isSplit (code) ? (port == 0 ? "OUT" : port == 1 ? U8 ("A \xe2\x86\x92") : U8 ("B \xe2\x86\x92")) : juce::String(), false);
+                   Route::isConsole (code) ? "S" + juce::String (port + 1) : Route::isSplit (code) ? (port == 0 ? "OUT" : port == 1 ? U8 ("A \xe2\x86\x92") : U8 ("B \xe2\x86\x92")) : juce::String(), false);
         }
     }
     void port_ (juce::Graphics& g, juce::Point<float> p, juce::Colour ring, bool filled, bool hot, const juce::String& label, bool input) const

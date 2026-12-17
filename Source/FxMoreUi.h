@@ -24,7 +24,8 @@ public:
     void content (juce::Graphics& g, juce::Rectangle<float> r) override
     {
         const auto col = colour (fxId);
-        if (type == Fx::CASSETTE) tape (g, r);
+        if (type == Fx::CONSOLE) consoleView (g, r, col);
+        else if (type == Fx::CASSETTE) tape (g, r);
         else if (type == Fx::SAT || type == Fx::FUZZ) shaper (g, r, col);
         else if (type == Fx::GEQ) sliders (g, r, col);
         else if (type == Fx::WAH || type == Fx::FILTER || type == Fx::PHASER || type == Fx::FLANGER) response (g, r, col);
@@ -33,10 +34,16 @@ public:
         else routing (g, r, col);
     }
 
-    void mouseDown (const juce::MouseEvent& e) override { dragBand (e); }
-    void mouseDrag (const juce::MouseEvent& e) override { dragBand (e); }
+    void mouseDown (const juce::MouseEvent& e) override { if (type == Fx::CONSOLE) { conDrag = faderAt (e.position); dragFader (e); } else dragBand (e); }
+    void mouseDrag (const juce::MouseEvent& e) override { if (type == Fx::CONSOLE) dragFader (e); else dragBand (e); }
+    void mouseUp (const juce::MouseEvent&) override { conDrag = -1; }
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
+        if (type == Fx::CONSOLE)
+        {
+            if (const int f = faderAt (e.position); f >= 0) { setParam (proc, conFaders[(size_t) f].id, 0.0f); repaint(); }
+            return;
+        }
         if (type != Fx::GEQ) return;
         const int b = bandAt ((float) e.x);
         setParam (proc, key (Fx::moreDef (type).knobs[b].key), 0.0f);
@@ -46,6 +53,63 @@ public:
 private:
     int fxId, type;
     juce::Rectangle<float> bandsArea;
+
+    // 1.1.85 : la Console : un fader par entree (a gauche) et par sortie (a droite), de -inf a +12 dB
+    struct ConFader { juce::Rectangle<float> track; juce::Rectangle<float> hit; juce::String id; };
+    std::vector<ConFader> conFaders;
+    int conDrag = -1;
+    float cval (const juce::String& base) const { return pv (proc, Fx::pid (base, Fx::instOf (fxId))); }
+    int faderAt (juce::Point<float> p) const { for (int i = 0; i < (int) conFaders.size(); ++i) if (conFaders[(size_t) i].hit.contains (p)) return i; return -1; }
+    void dragFader (const juce::MouseEvent& e)
+    {
+        if (conDrag < 0 || conDrag >= (int) conFaders.size()) return;
+        const auto& f = conFaders[(size_t) conDrag];
+        float v = -60.0f + 72.0f * (f.track.getBottom() - e.position.y) / juce::jmax (1.0f, f.track.getHeight());
+        v = juce::jlimit (-60.0f, 12.0f, v);
+        if (std::abs (v) < 1.2f) v = 0.0f;
+        if (v < -57.0f) v = -60.0f;
+        setParam (proc, f.id, v);
+        repaint();
+    }
+    void consoleView (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour col)
+    {
+        conFaders.clear();
+        const int cnt[2] { juce::jlimit (1, 8, juce::roundToInt (cval ("co_ni"))), juce::jlimit (1, 8, juce::roundToInt (cval ("co_no"))) };
+        const float half = r.getWidth() * 0.5f;
+        for (int side = 0; side < 2; ++side)
+        {
+            auto a = juce::Rectangle<float> (r.getX() + half * (float) side, r.getY(), half, r.getHeight()).reduced (14.0f, 6.0f);
+            g.setColour (Soft::muted);
+            g.setFont (Soft::font (11.5f, true));
+            g.drawText (side == 0 ? TR (U8 ("ENTR\xc3\x89" "ES")) : TR ("SORTIES"), a.removeFromTop (16.0f).toNearestInt(), juce::Justification::centred);
+            const float cw = juce::jmin (64.0f, a.getWidth() / (float) cnt[side]);
+            const float x0 = a.getCentreX() - cw * (float) cnt[side] * 0.5f;
+            const float top = a.getY() + 10.0f, bottom = a.getBottom() - 34.0f;
+            for (int i = 0; i < cnt[side]; ++i)
+            {
+                const juce::String id = Fx::pid (juce::String (side == 0 ? "co_i" : "co_o") + juce::String (i + 1), Fx::instOf (fxId));
+                const float v = pv (proc, id), cx = x0 + cw * ((float) i + 0.5f);
+                const float t = juce::jlimit (0.0f, 1.0f, (v + 60.0f) / 72.0f), y = bottom - t * (bottom - top);
+                const juce::Rectangle<float> tr (cx - 3.0f, top, 6.0f, bottom - top);
+                conFaders.push_back ({ tr, juce::Rectangle<float> (cx - cw * 0.5f, top - 8.0f, cw, bottom - top + 16.0f), id });
+                Soft::inset (g, tr, 3.0f, 2);
+                g.setColour (col.withAlpha (v <= -59.5f ? 0.0f : 0.9f));
+                g.fillRoundedRectangle (cx - 2.0f, y, 4.0f, bottom - y, 2.0f);
+                const float zeroY = bottom - (60.0f / 72.0f) * (bottom - top);   // repere du 0 dB
+                g.setColour (Soft::muted.withAlpha (0.6f));
+                g.drawLine (cx - 9.0f, zeroY, cx + 9.0f, zeroY, 1.0f);
+                juce::Path h; h.addRoundedRectangle (cx - 12.0f, y - 6.0f, 24.0f, 12.0f, 4.0f);
+                g.setColour (Soft::bg); g.fillPath (h);
+                g.setColour (conDrag >= 0 && conFaders.size() - 1 == (size_t) conDrag ? col : Soft::muted); g.strokePath (h, juce::PathStrokeType (1.6f));
+                g.setColour (Soft::ink);
+                g.setFont (Soft::font (12.0f, true));
+                g.drawText ((side == 0 ? "E" : "S") + juce::String (i + 1), (int) (cx - cw * 0.5f), (int) bottom + 6, (int) cw, 14, juce::Justification::centred);
+                g.setColour (Soft::muted);
+                g.setFont (Soft::mono (11.0f));
+                g.drawText (v <= -59.5f ? juce::String (U8 ("\xe2\x88\x92\xe2\x88\x9e")) : juce::String (v, 1), (int) (cx - cw * 0.5f), (int) bottom + 19, (int) cw, 14, juce::Justification::centred);
+            }
+        }
+    }
 
     // 1.1.85 : la cassette. Les deux bobines tournent quand l'effet est actif (une vitesse de cassette).
     void tape (juce::Graphics& g, juce::Rectangle<float> r)

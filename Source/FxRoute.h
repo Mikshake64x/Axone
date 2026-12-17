@@ -18,8 +18,12 @@ constexpr int kBB = Fx::kIds, kOUT = Fx::kIds + 1, kSrc = 6;
 
 inline bool isPedal (int node) noexcept { return node >= 0 && node < Fx::kIds; }
 inline bool isSplit (int node) noexcept { return isPedal (node) && Fx::typeOf (node) == Fx::SPLIT; }
-inline int inPorts (int node) noexcept { return isSplit (node) ? 3 : 1; }
-inline int outPorts (int node) noexcept { return node == kOUT ? 0 : isSplit (node) ? 3 : 1; }
+inline bool isConsole (int node) noexcept { return isPedal (node) && Fx::typeOf (node) == Fx::CONSOLE; }
+// 1.1.85 : nombre d'entrees / sorties de chaque Console (reglages ENTREES et SORTIES, 1 a 8), mis a jour par le processeur
+inline std::atomic<int> gConIn[Fx::kIds], gConOut[Fx::kIds];
+inline int conPorts (const std::atomic<int>* t, int node) noexcept { const int v = t[node].load (std::memory_order_relaxed); return v < 1 ? 4 : juce::jmin (8, v); }
+inline int inPorts (int node) noexcept { return isConsole (node) ? conPorts (gConIn, node) : isSplit (node) ? 3 : 1; }
+inline int outPorts (int node) noexcept { return node == kOUT ? 0 : isConsole (node) ? conPorts (gConOut, node) : isSplit (node) ? 3 : 1; }
 
 struct Edge
 {
@@ -118,10 +122,11 @@ inline bool compile (const Model& m, const std::vector<int>& shown, Fx::Plan& pl
     if (! m.custom) return true;
     plan.custom = true;
     // operations : une par module (Splitter : 3)
-    struct Op { Fx::Plan::Kind kind; int node; std::vector<int> ins; int link = -1; bool exact = false; };
+    struct Op { Fx::Plan::Kind kind; int node; std::vector<int> ins; int link = -1; bool exact = false; int port = 0; };
     std::vector<Op> ops;
     std::map<int, int> first;   // module -> premiere operation
-    auto addOp = [&ops] (Fx::Plan::Kind k, int node) { ops.push_back ({ k, node, {}, -1, false }); return (int) ops.size() - 1; };
+    std::map<int, int> conOut;  // Console -> premiere operation de sortie
+    auto addOp = [&ops] (Fx::Plan::Kind k, int node, int port = 0) { ops.push_back ({ k, node, {}, -1, false, port }); return (int) ops.size() - 1; };
     first[kBB] = addOp (Fx::Plan::Biband, kBB);
     for (int id : shown)
     {
@@ -131,11 +136,22 @@ inline bool compile (const Model& m, const std::vector<int>& shown, Fx::Plan& pl
             ops[(size_t) b].link = a; ops[(size_t) o].link = b;
             first[id] = a;
         }
+        else if (isConsole (id))
+        {
+            // n entrees (niveau), une somme, m sorties (niveau) : la somme alimente chaque sortie
+            const int ni = inPorts (id), no = outPorts (id);
+            first[id] = (int) ops.size();
+            for (int p = 0; p < ni; ++p) addOp (Fx::Plan::ConIn, id, p);
+            const int mix = addOp (Fx::Plan::ConMix, id);
+            for (int p = 0; p < ni; ++p) ops[(size_t) mix].ins.push_back (first[id] + p);
+            conOut[id] = (int) ops.size();
+            for (int p = 0; p < no; ++p) { const int o = addOp (Fx::Plan::ConOut, id, p); ops[(size_t) o].ins.push_back (mix); }
+        }
         else first[id] = addOp (Fx::Plan::Pedal, id);
     }
     first[kOUT] = addOp (Fx::Plan::Out, kOUT);
-    auto producer = [&first] (int node, int port) { return first[node] + (isSplit (node) ? (port == 0 ? 2 : port == 1 ? 0 : 1) : 0); };
-    auto consumer = [&first] (int node, int port) { return first[node] + (isSplit (node) ? port : 0); };
+    auto producer = [&first, &conOut] (int node, int port) { return isConsole (node) ? conOut[node] + port : first[node] + (isSplit (node) ? (port == 0 ? 2 : port == 1 ? 0 : 1) : 0); };
+    auto consumer = [&first] (int node, int port) { return first[node] + (isSplit (node) || isConsole (node) ? port : 0); };
     // bus : un par module qui recoit des sources ; celui du Biband d'abord (bus 0)
     std::vector<int> busNode;
     for (int s = 0; s < kSrc; ++s) if (m.srcDest[s] == kBB) { busNode.push_back (kBB); break; }
@@ -146,7 +162,11 @@ inline bool compile (const Model& m, const std::vector<int>& shown, Fx::Plan& pl
         plan.srcBus[s] = (juce::int8) (std::find (busNode.begin(), busNode.end(), m.srcDest[s]) - busNode.begin());
     // entrees : -1 - bus pour un bus, sinon l'operation qui produit
     for (int b = 0; b < (int) busNode.size(); ++b) ops[(size_t) consumer (busNode[(size_t) b], 0)].ins.push_back (-1 - b);
-    for (auto& e : m.edges) ops[(size_t) consumer (e.to, e.toPort)].ins.push_back (producer (e.from, e.fromPort));
+    for (auto& e : m.edges)
+    {
+        if (e.toPort >= inPorts (e.to) || e.fromPort >= outPorts (e.from)) continue;   // prise de Console qui n'existe plus
+        ops[(size_t) consumer (e.to, e.toPort)].ins.push_back (producer (e.from, e.fromPort));
+    }
     // dependances (entrees + liens du Splitter), puis ce qui mene a OUT
     const int nOps = (int) ops.size();
     std::vector<std::vector<int>> deps ((size_t) nOps);
@@ -209,6 +229,7 @@ inline bool compile (const Model& m, const std::vector<int>& shown, Fx::Plan& pl
         p.kind = o.kind;
         p.id = (juce::int8) (isPedal (o.node) ? o.node : 0);
         p.link = (juce::int8) (o.link >= 0 ? at[(size_t) o.link] : -1);
+        p.port = (juce::int8) o.port;
         p.exact = o.kind == Fx::Plan::Biband && exact;
         p.nIn = 0;
         for (int x : o.ins)

@@ -17,7 +17,7 @@ class AxoneProcessor : public juce::AudioProcessor
 {
 public:
     AxoneProcessor();
-    ~AxoneProcessor() override = default;
+    ~AxoneProcessor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     // verification (audit) : une autre instance, invisible, avec le meme son (+ reglages "id=v;..."),
@@ -328,6 +328,15 @@ public:
     std::atomic<int> switchState { 0 };   // 0 normal, 1 on s'efface, 2 silence atteint, 3 on revient
     // 1.1.75 : routage libre du multi-effet (vue PATCH), fil de messages
     Route::Model fxRoute;
+    // 1.1.85 : ENTREES / SORTIES d'une Console changees : les prises du patch suivent (cables en trop retires)
+    struct ConsolePortWatch : juce::AudioProcessorValueTreeState::Listener, juce::AsyncUpdater
+    {
+        explicit ConsolePortWatch (AxoneProcessor& o) : owner (o) {}
+        ~ConsolePortWatch() override { cancelPendingUpdate(); }
+        void parameterChanged (const juce::String&, float) override { triggerAsyncUpdate(); }
+        void handleAsyncUpdate() override { owner.syncConsolePorts(); if (owner.fxRoute.custom) owner.publishRoute(); ++owner.fxVersion; }
+        AxoneProcessor& owner;
+    } consoleWatch { *this };
     std::vector<int> shownFx() const;
     Route::Model routeView() const;                                    // custom : fxRoute ; sinon la chaine actuelle
     bool editRoute (const std::function<void (Route::Model&)>& fn);    // false : refuse (boucle)
@@ -335,6 +344,7 @@ public:
     juce::String routeString() const;
     void setRouteString (const juce::String& s);
     void publishRoute();
+    void syncConsolePorts();   // 1.1.85 : nombre d'entrees / sorties des Consoles -> Route::gConIn / gConOut
 
     // ---- Studio de tables (1.1.60) : la table en cours (gardee tant que le plugin est ouvert)
     // et l'ecoute de l'image affichee (une note tenue, a cote du synthe)

@@ -302,7 +302,7 @@ private:
             { TR (U8 ("Dynamique et \xc3\xa9galisation")), { Fx::COMP, Fx::EQ, Fx::GEQ } },
             { "Modulation", { Fx::CHORUS, Fx::PHASER, Fx::FLANGER, Fx::DIMENSION } },
             { TR ("Espace"), { Fx::DELAY, Fx::RACK, Fx::REVERSE, Fx::REVERB } },
-            { TR ("Routage"), { Fx::SPLIT } } };
+            { TR ("Routage"), { Fx::SPLIT, Fx::CONSOLE } } };
         for (auto& gr : groups)
         {
             m.addSectionHeader (gr.first);
@@ -1382,7 +1382,7 @@ private:
                 if (type() >= Fx::kFirstMore && type() != Fx::GEQ)
                 {
                     const auto& d = Fx::moreDef (type());
-                    for (int i = 0; i < d.nKnobs; ++i) (d.knobs[i].main ? mainKnobs : smallKnobs).push_back (i);
+                    for (int i = 0; i < (type() == Fx::CONSOLE ? 2 : d.nKnobs); ++i) (d.knobs[i].main ? mainKnobs : smallKnobs).push_back (i);   // Console : seuls ENTREES et SORTIES sont des knobs (les niveaux sont des faders)
                 }
                 break;
         }
@@ -1500,7 +1500,7 @@ private:
             seg ((pre + "mode").toRawUTF8());
             if (type() == Fx::GEQ) knob ("gq_out", TR ("SORTIE"), 64);
             else
-                for (int i = 0; i < d.nKnobs; ++i)
+                for (int i = 0; i < (type() == Fx::CONSOLE ? 2 : d.nKnobs); ++i)
                     knob ((pre + d.knobs[i].key).toRawUTF8(), TR (juce::String::fromUTF8 (d.knobs[i].label)), 64);
         }
         else

@@ -8,7 +8,7 @@
 //==============================================================================
 enum Unit_ { uPct = 0, uHz, uMs, uDb, uInt, uPan };
 struct KnobDef { const char* key; const char* name; const char* label; float lo, hi, def, centre; int unit; bool main; };
-constexpr int kMaxKnobs = 11, kFirstMore = 6;
+constexpr int kMaxKnobs = 20, kFirstMore = 6;
 struct Def
 {
     const char* prefix;      // 2 lettres : "wa_on", "wa2_pos"
@@ -120,6 +120,18 @@ inline const Def& moreDef (int type)
             { "buzz", "Buzz", "BUZZ", 0, 1, 0.2f, 0, uPct, true }, { "hiss", "Souffle", "SOUFFLE", 0, 1, 0.35f, 0, uPct, true },
             { "crackle", "Crachotements", "CRACKLE", 0, 1, 0.25f, 0, uPct, true }, { "sat", "Saturation", "SATURA", 0, 1, 0.5f, 0, uPct, true },
             { "wear", "Usure", "USURE", 0, 1, 0.4f, 0, uPct, true }, { "mix", "Mix", "MIX", 0, 1, 1, 0, uPct, true } } },
+        // 1.1.85 : Console (n entrees, m sorties, un niveau par prise). Derniere : les identifiants des autres ne bougent pas.
+        { "co", "console", "Console", "CONSOLE", 0xffcfe3ee, 0xff5aa9c9, 0xff1d4a63,
+          { "Console" }, 0, 18,
+          { { "ni", "Entrees", "ENTR\xc3\x89" "ES", 1, 8, 4, 0, uInt, true }, { "no", "Sorties", "SORTIES", 1, 8, 4, 0, uInt, true },
+            { "i1", "Entree 1", "E1", -60, 12, 0, 0, uDb, false }, { "i2", "Entree 2", "E2", -60, 12, 0, 0, uDb, false },
+            { "i3", "Entree 3", "E3", -60, 12, 0, 0, uDb, false }, { "i4", "Entree 4", "E4", -60, 12, 0, 0, uDb, false },
+            { "i5", "Entree 5", "E5", -60, 12, 0, 0, uDb, false }, { "i6", "Entree 6", "E6", -60, 12, 0, 0, uDb, false },
+            { "i7", "Entree 7", "E7", -60, 12, 0, 0, uDb, false }, { "i8", "Entree 8", "E8", -60, 12, 0, 0, uDb, false },
+            { "o1", "Sortie 1", "S1", -60, 12, 0, 0, uDb, false }, { "o2", "Sortie 2", "S2", -60, 12, 0, 0, uDb, false },
+            { "o3", "Sortie 3", "S3", -60, 12, 0, 0, uDb, false }, { "o4", "Sortie 4", "S4", -60, 12, 0, 0, uDb, false },
+            { "o5", "Sortie 5", "S5", -60, 12, 0, 0, uDb, false }, { "o6", "Sortie 6", "S6", -60, 12, 0, 0, uDb, false },
+            { "o7", "Sortie 7", "S7", -60, 12, 0, 0, uDb, false }, { "o8", "Sortie 8", "S8", -60, 12, 0, 0, uDb, false } } },
     };
     return D[juce::jlimit (0, (int) (sizeof (D) / sizeof (D[0])) - 1, type - kFirstMore)];
 }
@@ -559,6 +571,15 @@ struct CassetteFx : More
 };
 
 //------------------------------------------------------------------------------
+// 1.1.85 : Console. En chaine (sans patch libre) : un simple niveau (entree 1 x sortie 1). Dans le patch,
+// les operations ConIn / ConMix / ConOut de la Chaine font le travail (voir processGraph).
+struct ConsoleFx : More
+{
+    static float lin (float d) noexcept { return d <= -59.5f ? 0.0f : db (d); }
+    void tick (float& l, float& r, int, float) override { const float g = lin (p[2]) * lin (p[10]); l *= g; r *= g; }
+};
+
+//------------------------------------------------------------------------------
 inline std::unique_ptr<More> makeMore (int type)
 {
     switch (type - kFirstMore)
@@ -574,6 +595,7 @@ inline std::unique_ptr<More> makeMore (int type)
         case 8:  return std::make_unique<FilterFx>();
         case 9:  return std::make_unique<GraphicEqFx>();
         case 11: return std::make_unique<CassetteFx>();   // 10 : le Splitter (traite par la chaine)
+        case 12: return std::make_unique<ConsoleFx>();
         default: return {};   // le Splitter est traite par la chaine
     }
 }
