@@ -4,7 +4,7 @@
               addUsingNamespaceToJuceHeader="0" jucerFormatVersion="1"
               defines="JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1" companyName="Side Key System"
               companyEmail="https://sidekey.fr" companyWebsite="https://sidekey.fr"
-              version="1.1.82" bundleIdentifier="com.SideKeySystem.Axone"
+              version="1.1.83" bundleIdentifier="com.SideKeySystem.Axone"
               displaySplashScreen="0" pluginFormats="buildVST3,buildStandalone" pluginName="Axone"
               pluginDesc="Wavetable Synth" pluginManufacturer="Side Key System"
               pluginManufacturerCode="SdKy" pluginCode="Axne"
@@ -90,6 +90,22 @@
       <FILE id="AxgAb3" name="about_signature_sunny.png" compile="0" resource="1" file="Source/about_signature_sunny.png"/>
       <FILE id="AxgAb4" name="about_sidekey_monogram.png" compile="0" resource="1" file="Source/about_sidekey_monogram.png"/>
       <FILE id="AxgAbout" name="AboutPage.h" compile="0" resource="0" file="Source/AboutPage.h"/>
+      <FILE id="AxgFn11248" name="Bass__Boom Sub 808.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Boom Sub 808.axpreset"/>
+      <FILE id="AxgFn2391" name="Bass__Stepped Wobble.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Stepped Wobble.axpreset"/>
+      <FILE id="AxgFn727764" name="Arp__303 bullpop.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Arp__303 bullpop.axpreset"/>
+      <FILE id="AxgFn311967" name="Arp__Kepler Arp.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Arp__Kepler Arp.axpreset"/>
+      <FILE id="AxgFn486451" name="Arp__MOG Major Run Rework.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Arp__MOG Major Run Rework.axpreset"/>
+      <FILE id="AxgFn348873" name="Bass__Brewpoint.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Brewpoint.axpreset"/>
+      <FILE id="AxgFn217887" name="Bass__Cyber Criminal.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Cyber Criminal.axpreset"/>
+      <FILE id="AxgFn957101" name="Bass__Daft Tronage.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Daft Tronage.axpreset"/>
+      <FILE id="AxgFn702918" name="Bass__MOG Deep Round rework.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__MOG Deep Round rework.axpreset"/>
+      <FILE id="AxgFn703460" name="Bass__MOG Fat Bass rework.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__MOG Fat Bass rework.axpreset"/>
+      <FILE id="AxgFn7090" name="Bass__Mog B.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Mog B.axpreset"/>
+      <FILE id="AxgFn839981" name="Bass__Mr Oizo.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Mr Oizo.axpreset"/>
+      <FILE id="AxgFn353742" name="Bass__Neuro Zorg.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Neuro Zorg.axpreset"/>
+      <FILE id="AxgFn176344" name="Bass__Revolution.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Revolution.axpreset"/>
+      <FILE id="AxgFn419737" name="Bass__Roswel Balder.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Roswel Balder.axpreset"/>
+      <FILE id="AxgFn800384" name="Bass__Velvet Dub rework.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Velvet Dub rework.axpreset"/>
       <FILE id="AxgFq0" name="Arp__Neuron Arp.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Arp__Neuron Arp.axpreset"/>
       <FILE id="AxgFq1" name="Bass__Cassette Saw Bass.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Cassette Saw Bass.axpreset"/>
       <FILE id="AxgFq2" name="Bass__Dusty Round.axpreset" compile="0" resource="1" file="Source/PresetsFactory/Bass__Dusty Round.axpreset"/>

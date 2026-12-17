@@ -19,7 +19,7 @@ juce::StringArray AxoneProcessor::presetSections()
     for (auto& d : presetRoot().findChildFiles (juce::File::findDirectories, false))
     {
         const auto n = d.getFileName();
-        if (n != TR ("Usine") && ! s.contains (n)) user.add (n);
+        if (n != "Usine" && ! s.contains (n)) user.add (n);   // 1.1.82 : le dossier d'usine s'appelle toujours Usine (le nom affiche seul est traduit)
     }
     user.sortNatural();
     s.addArray (user);
@@ -29,7 +29,7 @@ juce::StringArray AxoneProcessor::presetSections()
 bool AxoneProcessor::createSection (const juce::String& name)
 {
     const auto clean = juce::File::createLegalFileName (name.trim());
-    if (clean.isEmpty() || clean == TR ("Usine") || clean == kNoSection || presetSections().contains (clean)) return false;
+    if (clean.isEmpty() || clean == "Usine" || clean == kNoSection || presetSections().contains (clean)) return false;
     presetsChanged();
     return presetRoot().getChildFile (clean).createDirectory().wasOk();
 }
@@ -61,7 +61,7 @@ bool AxoneProcessor::loadInitPreset()
             auto patch = juce::ValueTree::fromXml (*xml);
             if (! patch.hasType ("AxonePatch")) return false;
             applyPatch (patch);
-            presetFile = presetRoot().getChildFile (TR ("Usine")).getChildFile ("Init").getChildFile ("Init.axpreset");
+            presetFile = presetRoot().getChildFile ("Usine").getChildFile ("Init").getChildFile ("Init.axpreset");
             if (presetAuthor.isEmpty()) { presetAuthor = kFactoryAuthor; presetSite = kFactorySite; }
             return true;
         }
@@ -223,7 +223,7 @@ bool AxoneProcessor::loadPreset (const juce::File& f)
     if (! patch.hasType ("AxonePatch")) return false;
     applyPatch (patch);
     presetFile = f;
-    if (presetAuthor.isEmpty() && f.isAChildOf (presetRoot().getChildFile (TR ("Usine"))))   // l'usine : Side Key System
+    if (presetAuthor.isEmpty() && f.isAChildOf (presetRoot().getChildFile ("Usine")))   // l'usine : Side Key System
     {
         presetAuthor = kFactoryAuthor;
         if (presetSite.isEmpty()) presetSite = kFactorySite;
@@ -286,7 +286,7 @@ std::vector<AxoneProcessor::PresetInfo> AxoneProcessor::scanPresets() const
         p.file = f;
         p.name = f.getFileNameWithoutExtension();
         p.category = f.getParentDirectory() == root ? juce::String() : f.getParentDirectory().getFileName();   // a la racine : sans section
-        p.factory = f.isAChildOf (root.getChildFile (TR ("Usine")));
+        p.factory = f.isAChildOf (root.getChildFile ("Usine"));
         p.date = f.getLastModificationTime();
         readPresetMeta (p);
         out.push_back (p);
@@ -877,7 +877,32 @@ namespace
 void AxoneProcessor::ensureFactoryPresets()
 {
     presetsChanged();
-    const auto root = presetRoot().getChildFile (TR ("Usine"));
+    const auto root = presetRoot().getChildFile ("Usine");
+    // 1.1.82 : depuis la 1.1.81 le dossier d'usine portait le nom traduit (Factory en anglais) : deux copies des sons d'usine,
+    // dont l'une apparaissait comme des sons "utilisateur" supprimables, recreees au demarrage. On fusionne dans Usine.
+    {
+        const auto old = presetRoot().getChildFile ("Factory");
+        if (old.isDirectory())
+        {
+            for (auto& f : old.findChildFiles (juce::File::findFiles, true, "*.axpreset"))
+            {
+                const auto twin = root.getChildFile (f.getRelativePathFrom (old));
+                if (twin.existsAsFile()) f.deleteFile();   // meme son dans Usine (la version d'usine d'aujourd'hui fait foi)
+            }
+            for (auto& d : old.findChildFiles (juce::File::findDirectories, true))
+                if (d.getNumberOfChildFiles (juce::File::findFilesAndDirectories) == 0) d.deleteRecursively();
+            if (old.getNumberOfChildFiles (juce::File::findFilesAndDirectories) == 0) old.deleteRecursively();
+            // les etoiles posees sur l'ancien chemin suivent
+            auto rf = ratingsFile();
+            if (auto xml = juce::XmlDocument::parse (rf))
+            {
+                bool changed = false;
+                for (auto* e : xml->getChildIterator())
+                    if (e->getStringAttribute ("file").startsWith ("Factory/")) { e->setAttribute ("file", "Usine/" + e->getStringAttribute ("file").fromFirstOccurrenceOf ("/", false, false)); changed = true; }
+                if (changed) xml->writeTo (rf);
+            }
+        }
+    }
     // sons refaits par l'utilisateur et le son Init (1.1.35), embarques : "<Section>__<Nom>.axpreset"
     for (int i = 0; i < BinaryData::namedResourceListSize; ++i)
     {

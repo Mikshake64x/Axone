@@ -577,6 +577,7 @@ void AxoneProcessor::loadPrefs()
     presetSortCol = juce::jlimit (0, 4, x->getIntAttribute ("presetSortCol", presetSortCol));
     presetSortDesc = x->getBoolAttribute ("presetSortDesc", presetSortDesc);
     presetFilter = x->getStringAttribute ("presetFilter", presetFilter);
+    if (presetFilter == "Factory") presetFilter = "Usine";
     patchPositions = x->getStringAttribute ("patchPos", patchPositions);
     authorName = x->getStringAttribute ("authorName", authorName);
     authorSite = x->getStringAttribute ("authorSite", authorSite);
@@ -1398,6 +1399,7 @@ void AxoneProcessor::setStateInformation (const void* data, int size)
         patchPositions = extra.getProperty ("patchPos").toString();
         presetCategory = extra.getProperty ("presetCategory").toString();
         presetFilter = extra.getProperty ("presetFilter").toString();
+        if (presetFilter == "Factory") presetFilter = "Usine";
         presetFile = juce::File (extra.getProperty ("presetFile").toString());
         migrateLink (extra.getProperty ("version").toString());
         ++presetVersion;
