@@ -1545,6 +1545,21 @@ bool GpuOscilloscopeDisplay::capture()
         const int warm=juce::jmin(search/4, (int)(sr*0.01));   // mise en route du filtre ignorée
 
         period=estimatePeriod(fetch, warm, sr);   // 0 = pas de hauteur nette
+        // Période stable d'une capture à l'autre : sur un son complexe (accord,
+        // unisson désaccordé) l'estimation sautait entre la période et son double.
+        const double fbNowMs=frameClockMs();
+        const double fbDt=juce::jlimit(1.0, 250.0, fbLastMs>0.0 ? fbNowMs-fbLastMs : 16.7);
+        fbLastMs=fbNowMs;
+        if(period>1.0 && fbPeriod>1.0){
+            const double r=period/fbPeriod;
+            if(std::abs(r-1.0)<0.03){ fbPeriod+=(period-fbPeriod)*0.2; period=fbPeriod; fbCandMs=0.0; }
+            else {
+                bool related=false;
+                for(double k : { 2.0, 3.0, 0.5, 1.0/3.0 }) if(std::abs(r/k-1.0)<0.03) related=true;
+                if(related && (fbCandMs+=fbDt)<400.0) period=fbPeriod;   // saut au double / à la moitié : attend 400 ms
+                else { fbPeriod=period; fbCandMs=0.0; fbPhaseOk=false; }  // nouvelle note, ou saut confirmé
+            }
+        } else if(period>1.0){ fbPeriod=period; fbCandMs=0.0; fbPhaseOk=false; }
         if(period>1.0){
             // Calage sur la PHASE DE LA FONDAMENTALE (corrélation complexe à 1/P
             // sur les 4 dernières périodes, fenêtre de Hann) : la fenêtre commence
@@ -1567,6 +1582,18 @@ bool GpuOscilloscopeDisplay::capture()
             const double phi=std::atan2(im, re);
             const double i0=(-juce::MathConstants<double>::halfPi-phi)/w0;   // passage montant (modulo P)
             startPos=i0+std::floor((maxStart-i0)/period)*period;
+            // départ lissé (~200 ms, boucle à verrouillage de phase) : suit la
+            // dérive réelle du son sans trembler.
+            if(fbPhaseOk){
+                const double m=std::round((startPos-fbLastStart)/period);
+                const double pred=fbLastStart+m*period;
+                const double e=startPos-pred;
+                const double k=1.0-std::exp(-fbDt/200.0);
+                double sp=pred+k*e;
+                while(sp>maxStart) sp-=period;   // jamais au-delà des échantillons arrivés
+                startPos=sp;
+            }
+            fbLastStart=startPos; fbPhaseOk=true;
         } else {
             // pas de hauteur nette : front le plus récent (montée à 60 % de la crête)
             float rp=0.f;
@@ -1608,11 +1635,25 @@ bool GpuOscilloscopeDisplay::capture()
     if(period>1.0){
         const int p0=(int)std::llround(startPos-period-(double)baseAbs);
         const float f=(float)juce::jlimit(0.0, 1.0, (maxStart-startPos)/period);   // poids de la plus récente
+        // Fondu seulement entre deux périodes qui se ressemblent (corrélation
+        // >= 0,98 : entier ; 0,90 à 0,98 : dosé ; en dessous : vrais échantillons),
+        // sinon on dessinait deux ondes superposées.
+        float sim=0.f;
         if(p0>=0 && p0<trigPt && f<1.f){
-            const float g=1.f-f;
+            double xy=0.0, xx=0.0, yy=0.0;
             for(int i=0;i<n;++i){
-                bufL[(size_t)i]=f*bufL[(size_t)i]+g*rawL[(size_t)(p0+i)];
-                bufR[(size_t)i]=f*bufR[(size_t)i]+g*rawR[(size_t)(p0+i)];
+                const double x=lockSig[(size_t)(trigPt+i)], y=lockSig[(size_t)(p0+i)];
+                xy+=x*y; xx+=x*x; yy+=y*y;
+            }
+            const double c=(xx>1.0e-12 && yy>1.0e-12) ? xy/std::sqrt(xx*yy) : 0.0;
+            sim=(float)juce::jlimit(0.0, 1.0, (c-0.90)/0.08);
+        }
+        if(p0>=0 && p0<trigPt && f<1.f && sim>0.f){
+            const float g=(1.f-f)*sim;
+            const float fw=1.f-g;
+            for(int i=0;i<n;++i){
+                bufL[(size_t)i]=fw*bufL[(size_t)i]+g*rawL[(size_t)(p0+i)];
+                bufR[(size_t)i]=fw*bufR[(size_t)i]+g*rawR[(size_t)(p0+i)];
             }
         }
     }

@@ -233,6 +233,9 @@ private:
     // balayage des fenêtres longues restent à chaque image.
     std::atomic<int>   refreshHzA { 0 };
     double lastCaptureMs { 0.0 };   // thread GL
+    // calage sur la fondamentale, stabilisé d'une capture à l'autre
+    double fbPeriod { 0.0 }, fbCandMs { 0.0 }, fbLastMs { 0.0 }, fbLastStart { 0.0 };
+    bool   fbPhaseOk { false };
 
     // fond : image (résolution physique) envoyée en texture
     juce::SpinLock   bgLock;
